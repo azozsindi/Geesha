@@ -235,10 +235,17 @@ export function AdminDashboard({
               try {
                 await signInAdminWithGoogle();
               } catch (err) {
-                showNotice(
-                  'error',
-                  err instanceof Error ? err.message : 'Sign-in failed'
-                );
+                const msg = err instanceof Error ? err.message : 'Sign-in failed';
+                if (msg.includes('unauthorized-domain')) {
+                  showNotice(
+                    'error',
+                    lang === 'ar'
+                      ? `يرجى إضافة النطاق (${window.location.hostname}) إلى Authorized domains في إعدادات Firebase Authentication.`
+                      : `Please add "${window.location.hostname}" to Authorized domains in Firebase Authentication settings.`
+                  );
+                } else {
+                  showNotice('error', msg);
+                }
               }
             }}
             className="w-full inline-flex items-center justify-center gap-2.5 px-5 py-3 bg-[#111113] hover:bg-[#27272A] text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
@@ -247,7 +254,7 @@ export function AdminDashboard({
             <span>{t(lang, 'signInGoogle')}</span>
           </button>
           {feedback?.type === 'error' && (
-            <p className="mt-4 text-xs text-[#111113] font-medium">{feedback.text}</p>
+            <p className="mt-4 text-xs text-[#111113] font-medium leading-relaxed">{feedback.text}</p>
           )}
         </div>
       </div>

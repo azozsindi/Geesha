@@ -30,11 +30,26 @@ import { AdminDashboard } from './components/AdminDashboard';
 
 function readInitialView(): AppView {
   if (typeof window === 'undefined') return 'menu';
+
+  // 1. Clean path-based routing (/admin, /cashier, /qr)
+  const cleanPath = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+  if (cleanPath === '/admin' || cleanPath.startsWith('/admin/')) return 'admin';
+  if (cleanPath === '/cashier' || cleanPath.startsWith('/cashier/')) return 'cashier';
+  if (cleanPath === '/qr' || cleanPath.startsWith('/qr/')) return 'qr';
+
+  // 2. Hash fallback (#/admin, #admin)
+  const cleanHash = window.location.hash.replace(/^#\/?/, '').replace(/\/+$/, '').toLowerCase();
+  if (cleanHash === 'admin') return 'admin';
+  if (cleanHash === 'cashier') return 'cashier';
+  if (cleanHash === 'qr') return 'qr';
+
+  // 3. Query param fallback (?view=admin)
   const params = new URLSearchParams(window.location.search);
   const v = params.get('view');
   if (v === 'qr' || v === 'cashier' || v === 'admin' || v === 'menu') {
     return v;
   }
+
   return 'menu';
 }
 
@@ -74,24 +89,32 @@ function AppContent() {
     window.localStorage.setItem('qisha_lang', lang);
   }, [lang]);
 
-  // Keep browser history & URL query synced
+  // Keep browser history & clean URL path synced
   useEffect(() => {
-    const onPopState = () => {
+    const syncRoute = () => {
       setView(readInitialView());
     };
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    window.addEventListener('popstate', syncRoute);
+    window.addEventListener('hashchange', syncRoute);
+    return () => {
+      window.removeEventListener('popstate', syncRoute);
+      window.removeEventListener('hashchange', syncRoute);
+    };
   }, []);
 
   const navigate = (nextView: AppView) => {
     setView(nextView);
-    const url = new URL(window.location.href);
-    if (nextView === 'menu') {
-      url.searchParams.delete('view');
-    } else {
-      url.searchParams.set('view', nextView);
+    const nextPath =
+      nextView === 'admin'
+        ? '/admin'
+        : nextView === 'cashier'
+        ? '/cashier'
+        : nextView === 'qr'
+        ? '/qr'
+        : '/';
+    if (window.location.pathname !== nextPath || window.location.search || window.location.hash) {
+      window.history.pushState({}, '', nextPath);
     }
-    window.history.pushState({}, '', url.toString());
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -191,7 +214,7 @@ function AppContent() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FAFAFA] text-[#111113]">
-      {/* Top Navigation Bar — strict 3-zone contract */}
+      {/* Top Header: Clean Customer Header on /, Management Nav ONLY on /admin */}
       <header className="bg-white border-b border-[#E6E6E8] sticky top-0 z-30 no-print">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-6">
           {/* Zone 1: Brand Wordmark + Official Logo */}
@@ -206,8 +229,51 @@ function AppContent() {
             </span>
           </button>
 
-          {/* Zone 2: 4 Clean Single-Line Navigation Links */}
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-[#5C5C62]">
+          {/* Zone 2: Management Links shown ONLY on /admin route */}
+          {view === 'admin' && (
+            <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-[#5C5C62]">
+              {(
+                [
+                  { id: 'menu', label: t(lang, 'navMenu') },
+                  { id: 'qr', label: t(lang, 'navQr') },
+                  { id: 'cashier', label: t(lang, 'navCashier') },
+                  { id: 'admin', label: t(lang, 'navAdmin') },
+                ] as const
+              ).map((link) => {
+                const active = view === link.id;
+                return (
+                  <button
+                    key={link.id}
+                    type="button"
+                    onClick={() => navigate(link.id)}
+                    className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer border-b-2 ${
+                      active
+                        ? 'text-[#111113] font-semibold border-[#111113]'
+                        : 'border-transparent hover:text-[#111113]'
+                    }`}
+                  >
+                    {link.label}
+                  </button>
+                );
+              })}
+            </nav>
+          )}
+
+          {/* Zone 3: Language Toggle */}
+          <div className="shrink-0">
+            <button
+              type="button"
+              onClick={toggleLanguage}
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#111113] hover:bg-[#27272A] rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              {t(lang, 'switchLang')}
+            </button>
+          </div>
+        </div>
+
+        {/* Compact Mobile Navigation Row — shown ONLY on /admin route */}
+        {view === 'admin' && (
+          <div className="md:hidden border-t border-[#F0F0F2] px-4 py-2 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
             {(
               [
                 { id: 'menu', label: t(lang, 'navMenu') },
@@ -222,55 +288,16 @@ function AppContent() {
                   key={link.id}
                   type="button"
                   onClick={() => navigate(link.id)}
-                  className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer border-b-2 ${
-                    active
-                      ? 'text-[#111113] font-semibold border-[#111113]'
-                      : 'border-transparent hover:text-[#111113]'
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap shrink-0 cursor-pointer ${
+                    active ? 'bg-[#111113] text-white' : 'text-[#5C5C62]'
                   }`}
                 >
                   {link.label}
                 </button>
               );
             })}
-          </nav>
-
-          {/* Zone 3: Single Primary Action (Language Toggle) */}
-          <div className="shrink-0">
-            <button
-              type="button"
-              onClick={toggleLanguage}
-              className="px-4 py-2 text-xs font-semibold text-white bg-[#111113] hover:bg-[#27272A] rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              {t(lang, 'switchLang')}
-            </button>
           </div>
-        </div>
-
-        {/* Compact Mobile Navigation Row */}
-        <div className="md:hidden border-t border-[#F0F0F2] px-4 py-2 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
-          {(
-            [
-              { id: 'menu', label: t(lang, 'navMenu') },
-              { id: 'qr', label: t(lang, 'navQr') },
-              { id: 'cashier', label: t(lang, 'navCashier') },
-              { id: 'admin', label: t(lang, 'navAdmin') },
-            ] as const
-          ).map((link) => {
-            const active = view === link.id;
-            return (
-              <button
-                key={link.id}
-                type="button"
-                onClick={() => navigate(link.id)}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap shrink-0 cursor-pointer ${
-                  active ? 'bg-[#111113] text-white' : 'text-[#5C5C62]'
-                }`}
-              >
-                {link.label}
-              </button>
-            );
-          })}
-        </div>
+        )}
       </header>
 
       {/* Main Active View */}

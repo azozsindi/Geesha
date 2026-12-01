@@ -11,15 +11,30 @@ interface QrStudioPanelProps {
   onOpenQrMenu: () => void;
 }
 
+const PRODUCTION_BASE_URL = 'https://geesha.vercel.app';
+
 export function QrStudioPanel({ lang, onOpenQrMenu }: QrStudioPanelProps) {
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
-  const [copied, setCopied] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [exporting, setExporting] = useState<'png' | 'pdf' | null>(null);
 
-  const qrUrl = useMemo(() => {
-    if (typeof window === 'undefined') return '';
-    return `${window.location.origin}/?view=qr`;
+  const baseUrl = useMemo(() => {
+    if (typeof window === 'undefined') return PRODUCTION_BASE_URL;
+    const host = window.location.hostname;
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host.includes('run.app') ||
+      host === 'geesha.vercel.app'
+    ) {
+      return PRODUCTION_BASE_URL;
+    }
+    return window.location.origin;
   }, []);
+
+  const qrUrl = `${baseUrl}/`;
+  const adminUrl = `${baseUrl}/admin`;
+  const cashierUrl = `${baseUrl}/cashier`;
 
   useEffect(() => {
     if (!qrUrl) return;
@@ -132,7 +147,7 @@ export function QrStudioPanel({ lang, onOpenQrMenu }: QrStudioPanelProps) {
     const truncatedUrl = qrUrl.length > 62 ? `${qrUrl.slice(0, 62)}...` : qrUrl;
     ctx.fillText(truncatedUrl, W / 2, 1460);
 
-    // Bottom crimson hairline
+    // Bottom jet black hairline
     ctx.fillStyle = '#111113';
     ctx.fillRect(W / 2 - 60, 1525, 120, 6);
 
@@ -144,7 +159,7 @@ export function QrStudioPanel({ lang, onOpenQrMenu }: QrStudioPanelProps) {
     try {
       const canvas = await renderBrandedPosterCanvas();
       const link = document.createElement('a');
-      link.download = 'qisha-pizza-qr-menu.png';
+      link.download = 'geeshas-bite-qr-menu.png';
       link.href = canvas.toDataURL('image/png');
       link.click();
     } finally {
@@ -165,17 +180,17 @@ export function QrStudioPanel({ lang, onOpenQrMenu }: QrStudioPanelProps) {
       const pageW = pdf.internal.pageSize.getWidth();
       const pageH = pdf.internal.pageSize.getHeight();
       pdf.addImage(imgData, 'JPEG', 0, 0, pageW, pageH);
-      pdf.save('qisha-pizza-qr-menu.pdf');
+      pdf.save('geeshas-bite-qr-menu.pdf');
     } finally {
       setExporting(null);
     }
   };
 
-  const handleCopy = async () => {
+  const handleCopy = async (key: string, value: string) => {
     try {
-      await navigator.clipboard.writeText(qrUrl);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 2000);
     } catch {
       // Fallback
     }
@@ -227,28 +242,52 @@ export function QrStudioPanel({ lang, onOpenQrMenu }: QrStudioPanelProps) {
 
         {/* Controls & Export Actions */}
         <div className="lg:col-span-7 space-y-5 no-print">
-          {/* Permanent URL Box */}
-          <div className="bg-white border border-[#E6E6E8] rounded-xl p-5 space-y-3">
-            <label className="block text-xs font-semibold text-[#5C5C62]">
-              {t(lang, 'qrPermanentLink')}
-            </label>
-            <div className="flex flex-col sm:flex-row gap-2">
-              <input
-                type="text"
-                readOnly
-                dir="ltr"
-                value={qrUrl}
-                className="flex-1 px-3.5 py-2.5 text-xs font-mono-num bg-[#FAFAFA] border border-[#E6E6E8] rounded-lg text-[#111113]"
-              />
-              <button
-                type="button"
-                onClick={handleCopy}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#111113] hover:bg-[#27272A] text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                <span>{copied ? t(lang, 'copied') : t(lang, 'copyLink')}</span>
-              </button>
-            </div>
+          {/* Official Permanent Links */}
+          <div className="bg-white border border-[#E6E6E8] rounded-xl p-5 space-y-4">
+            {[
+              {
+                key: 'menu',
+                label: lang === 'ar' ? 'رابط المنيو العام للعملاء (QR)' : 'Public Customer Menu Link (QR)',
+                url: qrUrl,
+              },
+              {
+                key: 'admin',
+                label: lang === 'ar' ? 'رابط لوحة الإدارة الخاص' : 'Private Admin Dashboard Link',
+                url: adminUrl,
+              },
+              {
+                key: 'cashier',
+                label: lang === 'ar' ? 'رابط شاشة عرض الكاشير' : 'Cashier Display Link',
+                url: cashierUrl,
+              },
+            ].map((item) => (
+              <div key={item.key} className="space-y-1.5">
+                <label className="block text-xs font-semibold text-[#5C5C62]">
+                  {item.label}
+                </label>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    dir="ltr"
+                    value={item.url}
+                    className="flex-1 px-3.5 py-2.5 text-xs font-mono-num bg-[#FAFAFA] border border-[#E6E6E8] rounded-lg text-[#111113]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(item.key, item.url)}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#111113] hover:bg-[#27272A] text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    {copiedKey === item.key ? (
+                      <Check className="w-4 h-4" />
+                    ) : (
+                      <Copy className="w-4 h-4" />
+                    )}
+                    <span>{copiedKey === item.key ? t(lang, 'copied') : t(lang, 'copyLink')}</span>
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
 
           {/* Download & Print Actions */}

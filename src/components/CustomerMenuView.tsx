@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, Eye, QrCode, Search, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Eye, Search, SlidersHorizontal, X } from 'lucide-react';
 import {
   type AppView,
   type Language,
@@ -167,16 +167,6 @@ export function CustomerMenuView({
                     <span>{t(lang, 'heroExploreMenu')}</span>
                     <DirectionArrow className="w-4 h-4" />
                   </a>
-                  {onNavigate && (
-                    <button
-                      type="button"
-                      onClick={() => onNavigate('qr')}
-                      className="inline-flex items-center gap-2 px-5 py-3 bg-white hover:bg-[#F3F3F5] text-[#111113] border border-[#D4D4D8] text-sm font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                    >
-                      <QrCode className="w-4 h-4" />
-                      <span>{t(lang, 'heroOpenQr')}</span>
-                    </button>
-                  )}
                 </div>
               </div>
 
