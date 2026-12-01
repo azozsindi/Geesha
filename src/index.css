@@ -1,0 +1,61 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-ar: 'IBM Plex Sans Arabic', system-ui, -apple-system, sans-serif;
+    --font-display: 'Outfit', 'IBM Plex Sans Arabic', system-ui, sans-serif;
+    --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+    --brand-accent: #111113;
+    --brand-accent-hover: #27272A;
+    --brand-ink: #111113;
+    --brand-canvas: #FAFAFA;
+  }
+
+  html {
+    font-family: var(--font-ar);
+    scroll-behavior: smooth;
+  }
+
+  html[dir='ltr'] {
+    font-family: 'Outfit', 'IBM Plex Sans Arabic', system-ui, sans-serif;
+  }
+
+  body {
+    background-color: var(--brand-canvas);
+    color: var(--brand-ink);
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Clean scrollbar hiding for horizontal category rails */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  body {
+    background: #ffffff !important;
+  }
+}

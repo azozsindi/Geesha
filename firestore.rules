@@ -1,0 +1,398 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Primitive Definitions
+    // =========================================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email.lower() == 'azozsindi23@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidOptionalNumber(val, minVal, maxVal) {
+      return val == null || ((val is int || val is float) && val >= minVal && val <= maxVal);
+    }
+
+    function isValidProductIdsList(listVal) {
+      return listVal is list &&
+        listVal.size() <= 30 &&
+        (listVal.size() == 0 || isValidId(listVal[0]));
+    }
+
+    // =========================================================================
+    // Validation Blueprints (Synchronized with firebase-blueprint.json)
+    // =========================================================================
+
+    function isValidAdminUser(data, adminId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == adminId &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        (data.role == 'owner' || data.role == 'manager') &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCategory(data, categoryId) {
+      return data.keys().hasAll([
+          'id', 'nameAr', 'nameEn', 'subtitleAr', 'subtitleEn',
+          'imageUrl', 'sortOrder', 'visible', 'ownerUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'nameAr', 'nameEn', 'subtitleAr', 'subtitleEn',
+          'imageUrl', 'sortOrder', 'visible', 'ownerUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == categoryId &&
+        data.nameAr is string && data.nameAr.size() >= 1 && data.nameAr.size() <= 100 &&
+        data.nameEn is string && data.nameEn.size() >= 1 && data.nameEn.size() <= 100 &&
+        data.subtitleAr is string && data.subtitleAr.size() <= 160 &&
+        data.subtitleEn is string && data.subtitleEn.size() <= 160 &&
+        data.imageUrl is string && data.imageUrl.size() <= 150000 &&
+        (data.sortOrder is int || data.sortOrder is float) && data.sortOrder >= 0 && data.sortOrder <= 10000 &&
+        data.visible is bool &&
+        isValidId(data.ownerUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data, productId) {
+      return data.keys().hasAll([
+          'id', 'categoryId', 'nameAr', 'nameEn', 'descriptionAr', 'descriptionEn',
+          'price', 'volumeMl', 'volumeApprox', 'imageUrl', 'isPlaceholderImage',
+          'available', 'visible', 'isApproved', 'needsNameReview', 'supportsModifiers',
+          'sortOrder', 'ownerUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'categoryId', 'nameAr', 'nameEn', 'descriptionAr', 'descriptionEn',
+          'price', 'volumeMl', 'volumeApprox', 'imageUrl', 'isPlaceholderImage',
+          'available', 'visible', 'isApproved', 'needsNameReview', 'supportsModifiers',
+          'sortOrder', 'ownerUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == productId &&
+        isValidId(data.categoryId) &&
+        data.nameAr is string && data.nameAr.size() >= 1 && data.nameAr.size() <= 120 &&
+        data.nameEn is string && data.nameEn.size() >= 1 && data.nameEn.size() <= 120 &&
+        data.descriptionAr is string && data.descriptionAr.size() <= 400 &&
+        data.descriptionEn is string && data.descriptionEn.size() <= 400 &&
+        isValidOptionalNumber(data.price, 0, 100000) &&
+        isValidOptionalNumber(data.volumeMl, 1, 10000) &&
+        data.volumeApprox is bool &&
+        data.imageUrl is string && data.imageUrl.size() <= 150000 &&
+        data.isPlaceholderImage is bool &&
+        data.available is bool &&
+        data.visible is bool &&
+        data.isApproved is bool &&
+        data.needsNameReview is bool &&
+        data.supportsModifiers is bool &&
+        (data.sortOrder is int || data.sortOrder is float) && data.sortOrder >= 0 && data.sortOrder <= 10000 &&
+        isValidId(data.ownerUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidModifier(data, modifierId) {
+      return data.keys().hasAll([
+          'id', 'type', 'nameAr', 'nameEn', 'price', 'productIds',
+          'active', 'isApproved', 'sortOrder', 'ownerUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'type', 'nameAr', 'nameEn', 'price', 'productIds',
+          'active', 'isApproved', 'sortOrder', 'ownerUid', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == modifierId &&
+        (data.type == 'flavor' || data.type == 'topping' || data.type == 'option') &&
+        data.nameAr is string && data.nameAr.size() >= 1 && data.nameAr.size() <= 100 &&
+        data.nameEn is string && data.nameEn.size() >= 1 && data.nameEn.size() <= 100 &&
+        isValidOptionalNumber(data.price, 0, 10000) &&
+        isValidProductIdsList(data.productIds) &&
+        data.active is bool &&
+        data.isApproved is bool &&
+        (data.sortOrder is int || data.sortOrder is float) && data.sortOrder >= 0 && data.sortOrder <= 10000 &&
+        isValidId(data.ownerUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMenuSettings(data) {
+      return data.keys().hasAll([
+          'storeNameAr', 'storeNameEn', 'currency', 'defaultToppingPrice',
+          'publishedVersion', 'hasUnpublishedChanges', 'lastPublishedAt',
+          'updatedBy', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'storeNameAr', 'storeNameEn', 'currency', 'defaultToppingPrice',
+          'publishedVersion', 'hasUnpublishedChanges', 'lastPublishedAt',
+          'updatedBy', 'updatedAt'
+        ]) &&
+        data.storeNameAr is string && data.storeNameAr.size() >= 1 && data.storeNameAr.size() <= 100 &&
+        data.storeNameEn is string && data.storeNameEn.size() >= 1 && data.storeNameEn.size() <= 100 &&
+        data.currency == 'SAR' &&
+        (data.defaultToppingPrice is int || data.defaultToppingPrice is float) &&
+        data.defaultToppingPrice >= 0 && data.defaultToppingPrice <= 1000 &&
+        (data.publishedVersion is int || data.publishedVersion is float) &&
+        data.publishedVersion >= 0 && data.publishedVersion <= 1000000 &&
+        data.hasUnpublishedChanges is bool &&
+        data.lastPublishedAt is timestamp &&
+        isValidId(data.updatedBy) &&
+        data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection 1: /admins/{adminId} (PII Isolated - Admin Only)
+    // =========================================================================
+    match /admins/{adminId} {
+      allow get: if isVerifiedUser() && isValidId(adminId) && (request.auth.uid == adminId || isAdmin());
+      allow list: if isBootstrappedAdmin();
+      allow create: if isVerifiedUser() && isValidId(adminId) &&
+        isValidAdminUser(incoming(), adminId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isVerifiedUser() && isValidId(adminId) &&
+        isValidAdminUser(incoming(), adminId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'role', 'updatedAt']) &&
+        isAdmin();
+      allow delete: if isVerifiedUser() && isValidId(adminId) && isBootstrappedAdmin();
+    }
+
+    // =========================================================================
+    // Collection 2: /categories/{categoryId} (Working Draft - Admin Only)
+    // =========================================================================
+    match /categories/{categoryId} {
+      allow get: if isVerifiedUser() && isValidId(categoryId) && isAdmin();
+      allow list: if isBootstrappedAdmin() || (isVerifiedUser() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isVerifiedUser() && isValidId(categoryId) &&
+        isValidCategory(incoming(), categoryId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isVerifiedUser() && isValidId(categoryId) &&
+        isValidCategory(incoming(), categoryId) &&
+        incoming().id == existing().id &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'nameAr', 'nameEn', 'subtitleAr', 'subtitleEn', 'imageUrl', 'sortOrder', 'visible', 'updatedAt'
+          ])
+        ) &&
+        isAdmin();
+      allow delete: if isVerifiedUser() && isValidId(categoryId) && isAdmin();
+    }
+
+    // =========================================================================
+    // Collection 3: /products/{productId} (Working Draft - Admin Only)
+    // =========================================================================
+    match /products/{productId} {
+      allow get: if isVerifiedUser() && isValidId(productId) && isAdmin();
+      allow list: if isBootstrappedAdmin() || (isVerifiedUser() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isVerifiedUser() && isValidId(productId) &&
+        isValidProduct(incoming(), productId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin() &&
+        existsAfter(/databases/$(database)/documents/categories/$(incoming().categoryId));
+      allow update: if isVerifiedUser() && isValidId(productId) &&
+        isValidProduct(incoming(), productId) &&
+        incoming().id == existing().id &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'categoryId', 'nameAr', 'nameEn', 'descriptionAr', 'descriptionEn',
+            'price', 'volumeMl', 'volumeApprox', 'imageUrl', 'isPlaceholderImage',
+            'available', 'visible', 'isApproved', 'needsNameReview', 'supportsModifiers',
+            'sortOrder', 'updatedAt'
+          ])
+        ) &&
+        isAdmin() &&
+        existsAfter(/databases/$(database)/documents/categories/$(incoming().categoryId));
+      allow delete: if isVerifiedUser() && isValidId(productId) && isAdmin();
+    }
+
+    // =========================================================================
+    // Collection 4: /modifiers/{modifierId} (Working Draft - Admin Only)
+    // =========================================================================
+    match /modifiers/{modifierId} {
+      allow get: if isVerifiedUser() && isValidId(modifierId) && isAdmin();
+      allow list: if isBootstrappedAdmin() || (isVerifiedUser() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isVerifiedUser() && isValidId(modifierId) &&
+        isValidModifier(incoming(), modifierId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isVerifiedUser() && isValidId(modifierId) &&
+        isValidModifier(incoming(), modifierId) &&
+        incoming().id == existing().id &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'type', 'nameAr', 'nameEn', 'price', 'productIds',
+            'active', 'isApproved', 'sortOrder', 'updatedAt'
+          ])
+        ) &&
+        isAdmin();
+      allow delete: if isVerifiedUser() && isValidId(modifierId) && isAdmin();
+    }
+
+    // =========================================================================
+    // Collection 5: /published_categories/{categoryId} (Public Customer Menu)
+    // =========================================================================
+    match /published_categories/{categoryId} {
+      allow get: if isValidId(categoryId) && (existing().visible == true || isAdmin());
+      allow list: if resource.data.visible == true || isBootstrappedAdmin();
+      allow create: if isVerifiedUser() && isValidId(categoryId) &&
+        isValidCategory(incoming(), categoryId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isVerifiedUser() && isValidId(categoryId) &&
+        isValidCategory(incoming(), categoryId) &&
+        incoming().id == existing().id &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'nameAr', 'nameEn', 'subtitleAr', 'subtitleEn', 'imageUrl', 'sortOrder', 'visible', 'updatedAt'
+          ])
+        ) &&
+        isAdmin();
+      allow delete: if isVerifiedUser() && isValidId(categoryId) && isAdmin();
+    }
+
+    // =========================================================================
+    // Collection 6: /published_products/{productId} (Public Approved Menu)
+    // =========================================================================
+    match /published_products/{productId} {
+      allow get: if isValidId(productId) && ((existing().visible == true && existing().isApproved == true) || isAdmin());
+      allow list: if (resource.data.visible == true && resource.data.isApproved == true) || isBootstrappedAdmin();
+      allow create: if isVerifiedUser() && isValidId(productId) &&
+        isValidProduct(incoming(), productId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin() &&
+        existsAfter(/databases/$(database)/documents/published_categories/$(incoming().categoryId));
+      allow update: if isVerifiedUser() && isValidId(productId) &&
+        isValidProduct(incoming(), productId) &&
+        incoming().id == existing().id &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'categoryId', 'nameAr', 'nameEn', 'descriptionAr', 'descriptionEn',
+            'price', 'volumeMl', 'volumeApprox', 'imageUrl', 'isPlaceholderImage',
+            'available', 'visible', 'isApproved', 'needsNameReview', 'supportsModifiers',
+            'sortOrder', 'updatedAt'
+          ])
+        ) &&
+        isAdmin() &&
+        existsAfter(/databases/$(database)/documents/published_categories/$(incoming().categoryId));
+      allow delete: if isVerifiedUser() && isValidId(productId) && isAdmin();
+    }
+
+    // =========================================================================
+    // Collection 7: /published_modifiers/{modifierId} (Public Approved Options)
+    // =========================================================================
+    match /published_modifiers/{modifierId} {
+      allow get: if isValidId(modifierId) && ((existing().active == true && existing().isApproved == true) || isAdmin());
+      allow list: if (resource.data.active == true && resource.data.isApproved == true) || isBootstrappedAdmin();
+      allow create: if isVerifiedUser() && isValidId(modifierId) &&
+        isValidModifier(incoming(), modifierId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isVerifiedUser() && isValidId(modifierId) &&
+        isValidModifier(incoming(), modifierId) &&
+        incoming().id == existing().id &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'type', 'nameAr', 'nameEn', 'price', 'productIds',
+            'active', 'isApproved', 'sortOrder', 'updatedAt'
+          ])
+        ) &&
+        isAdmin();
+      allow delete: if isVerifiedUser() && isValidId(modifierId) && isAdmin();
+    }
+
+    // =========================================================================
+    // Collection 8: /menu_settings/{settingId} (Store Settings & Publish Sync)
+    // =========================================================================
+    match /menu_settings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'main';
+      allow list: if isBootstrappedAdmin();
+      allow create: if isVerifiedUser() && isValidId(settingId) && settingId == 'main' &&
+        isValidMenuSettings(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isVerifiedUser() && isValidId(settingId) && settingId == 'main' &&
+        isValidMenuSettings(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'storeNameAr', 'storeNameEn', 'currency', 'defaultToppingPrice',
+          'publishedVersion', 'hasUnpublishedChanges', 'lastPublishedAt',
+          'updatedBy', 'updatedAt'
+        ]) &&
+        isAdmin();
+      allow delete: if false;
+    }
+  }
+}

@@ -1,0 +1,367 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized administrator record for QISHA PIZZA dashboard access.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "manager"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Menu category for QISHA PIZZA food truck items.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nameAr": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "nameEn": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "subtitleAr": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "subtitleEn": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 150000
+        },
+        "sortOrder": {
+          "type": "number"
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "nameAr",
+        "nameEn",
+        "subtitleAr",
+        "subtitleEn",
+        "imageUrl",
+        "sortOrder",
+        "visible",
+        "ownerUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Food truck menu item with optional price, volume, image, modifiers, and approval state.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "categoryId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nameAr": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "nameEn": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "descriptionAr": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "descriptionEn": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "price": {
+          "type": "number",
+          "description": "Price in SAR, or null when unspecified."
+        },
+        "volumeMl": {
+          "type": "number",
+          "description": "Volume in milliliters, or null when not applicable."
+        },
+        "volumeApprox": {
+          "type": "boolean"
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 150000
+        },
+        "isPlaceholderImage": {
+          "type": "boolean"
+        },
+        "available": {
+          "type": "boolean"
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "isApproved": {
+          "type": "boolean"
+        },
+        "needsNameReview": {
+          "type": "boolean"
+        },
+        "supportsModifiers": {
+          "type": "boolean"
+        },
+        "sortOrder": {
+          "type": "number"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "categoryId",
+        "nameAr",
+        "nameEn",
+        "descriptionAr",
+        "descriptionEn",
+        "price",
+        "volumeMl",
+        "volumeApprox",
+        "imageUrl",
+        "isPlaceholderImage",
+        "available",
+        "visible",
+        "isApproved",
+        "needsNameReview",
+        "supportsModifiers",
+        "sortOrder",
+        "ownerUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Modifier": {
+      "title": "Modifier",
+      "description": "Flavor, topping, extra, or option linked to specific menu products.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["flavor", "topping", "option"]
+        },
+        "nameAr": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "nameEn": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "price": {
+          "type": "number"
+        },
+        "productIds": {
+          "type": "array",
+          "description": "Bounded list (max 30) of linked product IDs."
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "isApproved": {
+          "type": "boolean"
+        },
+        "sortOrder": {
+          "type": "number"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "nameAr",
+        "nameEn",
+        "price",
+        "productIds",
+        "active",
+        "isApproved",
+        "sortOrder",
+        "ownerUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MenuSettings": {
+      "title": "MenuSettings",
+      "description": "Global menu settings and publish state for QISHA PIZZA.",
+      "type": "object",
+      "properties": {
+        "storeNameAr": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "storeNameEn": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["SAR"]
+        },
+        "defaultToppingPrice": {
+          "type": "number"
+        },
+        "publishedVersion": {
+          "type": "number"
+        },
+        "hasUnpublishedChanges": {
+          "type": "boolean"
+        },
+        "lastPublishedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "storeNameAr",
+        "storeNameEn",
+        "currency",
+        "defaultToppingPrice",
+        "publishedVersion",
+        "hasUnpublishedChanges",
+        "lastPublishedAt",
+        "updatedBy",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized admin accounts for QISHA PIZZA dashboard."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Working draft menu categories managed in the admin dashboard."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Working draft menu products managed in the admin dashboard."
+    },
+    "/modifiers/{modifierId}": {
+      "schema": { "$ref": "#/entities/Modifier" },
+      "description": "Working draft flavors, toppings, and options managed in the admin dashboard."
+    },
+    "/published_categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Published menu categories displayed on Customer Menu, QR Menu, and Cashier Display."
+    },
+    "/published_products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Published approved menu products displayed on Customer Menu, QR Menu, and Cashier Display."
+    },
+    "/published_modifiers/{modifierId}": {
+      "schema": { "$ref": "#/entities/Modifier" },
+      "description": "Published approved flavors, toppings, and options displayed publicly."
+    },
+    "/menu_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/MenuSettings" },
+      "description": "Global store configuration and publish synchronization state."
+    }
+  }
+}

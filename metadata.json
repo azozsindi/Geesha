@@ -1,0 +1,6 @@
+{
+  "name": "قيشا بيتزا | QISHA PIZZA",
+  "description": "نظام المنيو الإلكتروني ومنيو QR ولوحة تحكم الإدارة وشاشة الكاشير لمشروع فود ترك قيشا بيتزا | QISHA PIZZA.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,1994 @@
+import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import type { User } from 'firebase/auth';
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  Check,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  FolderKanban,
+  Layers,
+  LogIn,
+  LogOut,
+  Package,
+  Pencil,
+  Plus,
+  QrCode,
+  RotateCcw,
+  Save,
+  Search,
+  ShieldAlert,
+  Sliders,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import {
+  SCHEMA_LIMITS,
+  type AppView,
+  type Language,
+  type MenuCategory,
+  type MenuModifier,
+  type MenuProduct,
+  type MenuSettings,
+  type ModifierType,
+} from '../types/menu';
+import { t } from '../i18n/translations';
+import { signInAdminWithGoogle, signOutAdmin } from '../lib/firebase';
+import { compressImageFile } from '../lib/imageUtils';
+import {
+  createCategory,
+  createModifier,
+  createProduct,
+  deleteCategory,
+  deleteModifier,
+  deleteProduct,
+  publishDraftToLive,
+  restoreDraftFromPublished,
+  restoreFactoryDefaults,
+  swapCategoryOrder,
+  swapProductOrder,
+  updateCategory,
+  updateDefaultToppingPrice,
+  updateModifier,
+  updateProduct,
+} from '../lib/menuService';
+import { ProductImage } from './ProductImage';
+import { BrandLogo } from './BrandLogo';
+import { QrStudioPanel } from './QrStudioPanel';
+import { CustomerMenuView } from './CustomerMenuView';
+
+type AdminTab = 'products' | 'categories' | 'modifiers' | 'qr' | 'publish';
+
+interface AdminDashboardProps {
+  lang: Language;
+  user: User | null;
+  authLoading: boolean;
+  isAdmin: boolean;
+  draftLoading: boolean;
+  categories: MenuCategory[];
+  products: MenuProduct[];
+  modifiers: MenuModifier[];
+  settings: MenuSettings | null;
+  onToggleLanguage: () => void;
+  onNavigate: (view: AppView) => void;
+}
+
+export function AdminDashboard({
+  lang,
+  user,
+  authLoading,
+  isAdmin,
+  draftLoading,
+  categories,
+  products,
+  modifiers,
+  settings,
+  onToggleLanguage,
+  onNavigate,
+}: AdminDashboardProps) {
+  const [activeTab, setActiveTab] = useState<AdminTab>('products');
+  const [previewOpen, setPreviewOpen] = useState(false);
+
+  // Filters
+  const [productCatFilter, setProductCatFilter] = useState<string>('all');
+  const [productSearch, setProductSearch] = useState('');
+  const [modifierTypeFilter, setModifierTypeFilter] = useState<'all' | ModifierType>('all');
+
+  // Feedback toast & busy states
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // Modals state
+  const [productModalOpen, setProductModalOpen] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<MenuProduct | null>(null);
+  const [productForm, setProductForm] = useState({
+    categoryId: '',
+    nameAr: '',
+    nameEn: '',
+    descriptionAr: '',
+    descriptionEn: '',
+    price: '',
+    volumeMl: '',
+    volumeApprox: false,
+    imageUrl: '',
+    isPlaceholderImage: true,
+    available: true,
+    visible: true,
+    isApproved: true,
+    needsNameReview: false,
+    supportsModifiers: false,
+  });
+
+  const [categoryModalOpen, setCategoryModalOpen] = useState(false);
+  const [editingCategory, setEditingCategory] = useState<MenuCategory | null>(null);
+  const [categoryForm, setCategoryForm] = useState({
+    nameAr: '',
+    nameEn: '',
+    subtitleAr: '',
+    subtitleEn: '',
+    imageUrl: '',
+    visible: true,
+  });
+
+  const [modifierModalOpen, setModifierModalOpen] = useState(false);
+  const [editingModifier, setEditingModifier] = useState<MenuModifier | null>(null);
+  const [modifierForm, setModifierForm] = useState({
+    type: 'topping' as ModifierType,
+    nameAr: '',
+    nameEn: '',
+    price: '3',
+    productIds: [] as string[],
+    active: true,
+    isApproved: true,
+  });
+
+  const [confirmDialog, setConfirmDialog] = useState<{
+    title: string;
+    message: string;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
+
+  const [toppingPriceInput, setToppingPriceInput] = useState<string>('');
+
+  const showNotice = (type: 'success' | 'error', text: string) => {
+    setFeedback({ type, text });
+    setTimeout(() => {
+      setFeedback((prev) => (prev?.text === text ? null : prev));
+    }, 4500);
+  };
+
+  const defaultToppingPrice = settings?.defaultToppingPrice ?? 3;
+
+  const pendingItemsCount = useMemo(() => {
+    const pCount = products.filter((p) => !p.isApproved || p.needsNameReview).length;
+    const mCount = modifiers.filter((m) => !m.isApproved).length;
+    return pCount + mCount;
+  }, [products, modifiers]);
+
+  const hasLegacyDraftCatalog = useMemo(() => {
+    return (
+      products.some(
+        (p) =>
+          p.id === 'prod_snack_second' ||
+          p.id === 'prod_cup_crunch' ||
+          p.id === 'prod_special_item'
+      ) || modifiers.some((m) => m.id === 'mod_bowl_opt_1')
+    );
+  }, [products, modifiers]);
+
+  const filteredProducts = useMemo(() => {
+    const q = productSearch.trim().toLowerCase();
+    return products
+      .filter((p) => {
+        if (productCatFilter !== 'all' && p.categoryId !== productCatFilter) return false;
+        if (!q) return true;
+        return (
+          p.nameAr.toLowerCase().includes(q) ||
+          p.nameEn.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => {
+        const catA = categories.find((c) => c.id === a.categoryId)?.sortOrder ?? 999;
+        const catB = categories.find((c) => c.id === b.categoryId)?.sortOrder ?? 999;
+        if (catA !== catB) return catA - catB;
+        return a.sortOrder - b.sortOrder;
+      });
+  }, [products, categories, productCatFilter, productSearch]);
+
+  const filteredModifiers = useMemo(() => {
+    return modifiers
+      .filter((m) => (modifierTypeFilter === 'all' ? true : m.type === modifierTypeFilter))
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+  }, [modifiers, modifierTypeFilter]);
+
+  // =========================================================================
+  // Auth Gate Screens
+  // =========================================================================
+
+  if (authLoading) {
+    return (
+      <div className="min-h-[70vh] flex items-center justify-center p-6">
+        <div className="text-sm text-[#5C5C62]">{t(lang, 'loadingAdmin')}</div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="min-h-[80vh] flex items-center justify-center p-6 bg-[#FAFAFA]">
+        <div className="max-w-md w-full bg-white border border-[#E6E6E8] rounded-2xl p-8 text-center">
+          <div className="flex justify-center mb-5">
+            <BrandLogo lang={lang} variant="dual" heightClass="h-12" />
+          </div>
+          <h1 className="text-2xl font-bold text-[#111113] mb-2">
+            {t(lang, 'adminLoginTitle')}
+          </h1>
+          <p className="text-sm text-[#5C5C62] leading-relaxed mb-7">
+            {t(lang, 'adminLoginSubtitle')}
+          </p>
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                await signInAdminWithGoogle();
+              } catch (err) {
+                showNotice(
+                  'error',
+                  err instanceof Error ? err.message : 'Sign-in failed'
+                );
+              }
+            }}
+            className="w-full inline-flex items-center justify-center gap-2.5 px-5 py-3 bg-[#111113] hover:bg-[#27272A] text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
+          >
+            <LogIn className="w-4 h-4" />
+            <span>{t(lang, 'signInGoogle')}</span>
+          </button>
+          {feedback?.type === 'error' && (
+            <p className="mt-4 text-xs text-[#111113] font-medium">{feedback.text}</p>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAdmin) {
+    return (
+      <div className="min-h-[80vh] flex items-center justify-center p-6 bg-[#FAFAFA]">
+        <div className="max-w-md w-full bg-white border border-[#E6E6E8] rounded-2xl p-8 text-center">
+          <ShieldAlert className="w-10 h-10 text-[#111113] mx-auto mb-4" />
+          <h1 className="text-xl font-bold text-[#111113] mb-2">
+            {t(lang, 'accessDeniedTitle')}
+          </h1>
+          <p className="text-sm text-[#5C5C62] leading-relaxed mb-4">
+            {t(lang, 'accessDeniedDesc')}
+          </p>
+          <p className="text-xs font-mono-num text-[#71717A] mb-6">{user.email}</p>
+          <button
+            type="button"
+            onClick={() => signOutAdmin()}
+            className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#111113] text-white text-sm font-semibold rounded-lg hover:bg-[#27272A] transition-colors cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>{t(lang, 'signOut')}</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // Pre-Publish Live Draft Preview Mode
+  // =========================================================================
+
+  if (previewOpen) {
+    return (
+      <CustomerMenuView
+        mode="preview"
+        lang={lang}
+        categories={categories}
+        products={products}
+        modifiers={modifiers}
+        defaultToppingPrice={defaultToppingPrice}
+        loading={draftLoading}
+        onToggleLanguage={onToggleLanguage}
+        onExitPreview={() => setPreviewOpen(false)}
+      />
+    );
+  }
+
+  // =========================================================================
+  // Action Handlers
+  // =========================================================================
+
+  const openNewProductModal = () => {
+    setEditingProduct(null);
+    setProductForm({
+      categoryId: categories[0]?.id || 'cat_signature',
+      nameAr: '',
+      nameEn: '',
+      descriptionAr: '',
+      descriptionEn: '',
+      price: '',
+      volumeMl: '',
+      volumeApprox: false,
+      imageUrl: '',
+      isPlaceholderImage: true,
+      available: true,
+      visible: true,
+      isApproved: true,
+      needsNameReview: false,
+      supportsModifiers: false,
+    });
+    setProductModalOpen(true);
+  };
+
+  const openEditProductModal = (prod: MenuProduct) => {
+    setEditingProduct(prod);
+    setProductForm({
+      categoryId: prod.categoryId,
+      nameAr: prod.nameAr,
+      nameEn: prod.nameEn,
+      descriptionAr: prod.descriptionAr,
+      descriptionEn: prod.descriptionEn,
+      price: prod.price !== null ? String(prod.price) : '',
+      volumeMl: prod.volumeMl !== null ? String(prod.volumeMl) : '',
+      volumeApprox: prod.volumeApprox,
+      imageUrl: prod.imageUrl,
+      isPlaceholderImage: prod.isPlaceholderImage,
+      available: prod.available,
+      visible: prod.visible,
+      isApproved: prod.isApproved,
+      needsNameReview: prod.needsNameReview,
+      supportsModifiers: prod.supportsModifiers,
+    });
+    setProductModalOpen(true);
+  };
+
+  const handleProductImageUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBusyAction('upload-product-img');
+    try {
+      const dataUrl = await compressImageFile(file);
+      setProductForm((prev) => ({
+        ...prev,
+        imageUrl: dataUrl,
+        isPlaceholderImage: false,
+      }));
+    } catch (err) {
+      showNotice('error', err instanceof Error ? err.message : 'Image upload failed');
+    } finally {
+      setBusyAction(null);
+      e.target.value = '';
+    }
+  };
+
+  const handleSaveProduct = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!productForm.nameAr.trim() || !productForm.nameEn.trim()) {
+      showNotice('error', lang === 'ar' ? 'يرجى إدخال اسم المنتج بالعربية والإنجليزية.' : 'Please enter both Arabic and English names.');
+      return;
+    }
+    const parsedPrice = productForm.price.trim() === '' ? null : Number(productForm.price);
+    const parsedVol = productForm.volumeMl.trim() === '' ? null : Number(productForm.volumeMl);
+    if (parsedPrice !== null && (Number.isNaN(parsedPrice) || parsedPrice < 0)) {
+      showNotice('error', lang === 'ar' ? 'يرجى إدخال سعر صحيح.' : 'Please enter a valid price.');
+      return;
+    }
+
+    setBusyAction('save-product');
+    try {
+      const catProds = products.filter((p) => p.categoryId === productForm.categoryId);
+      const nextSort =
+        catProds.length > 0 ? Math.max(...catProds.map((p) => p.sortOrder)) + 1 : 1;
+
+      if (editingProduct) {
+        await updateProduct(
+          editingProduct.id,
+          {
+            categoryId: productForm.categoryId,
+            nameAr: productForm.nameAr.trim(),
+            nameEn: productForm.nameEn.trim(),
+            descriptionAr: productForm.descriptionAr.trim(),
+            descriptionEn: productForm.descriptionEn.trim(),
+            price: parsedPrice,
+            volumeMl: parsedVol,
+            volumeApprox: productForm.volumeApprox,
+            imageUrl: productForm.imageUrl,
+            isPlaceholderImage: productForm.isPlaceholderImage || !productForm.imageUrl,
+            available: productForm.available,
+            visible: productForm.visible,
+            isApproved: productForm.isApproved,
+            needsNameReview: productForm.needsNameReview,
+            supportsModifiers: productForm.supportsModifiers,
+          },
+          user.uid
+        );
+      } else {
+        await createProduct(
+          {
+            categoryId: productForm.categoryId,
+            nameAr: productForm.nameAr.trim(),
+            nameEn: productForm.nameEn.trim(),
+            descriptionAr: productForm.descriptionAr.trim(),
+            descriptionEn: productForm.descriptionEn.trim(),
+            price: parsedPrice,
+            volumeMl: parsedVol,
+            volumeApprox: productForm.volumeApprox,
+            imageUrl: productForm.imageUrl,
+            isPlaceholderImage: productForm.isPlaceholderImage || !productForm.imageUrl,
+            available: productForm.available,
+            visible: productForm.visible,
+            isApproved: productForm.isApproved,
+            needsNameReview: productForm.needsNameReview,
+            supportsModifiers: productForm.supportsModifiers,
+            sortOrder: nextSort,
+          },
+          user.uid
+        );
+      }
+      setProductModalOpen(false);
+      showNotice('success', lang === 'ar' ? 'تم حفظ المنتج في المسودة.' : 'Product saved to draft.');
+    } catch (err) {
+      showNotice('error', err instanceof Error ? err.message : 'Save failed');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const openNewCategoryModal = () => {
+    setEditingCategory(null);
+    setCategoryForm({
+      nameAr: '',
+      nameEn: '',
+      subtitleAr: '',
+      subtitleEn: '',
+      imageUrl: '',
+      visible: true,
+    });
+    setCategoryModalOpen(true);
+  };
+
+  const openEditCategoryModal = (cat: MenuCategory) => {
+    setEditingCategory(cat);
+    setCategoryForm({
+      nameAr: cat.nameAr,
+      nameEn: cat.nameEn,
+      subtitleAr: cat.subtitleAr,
+      subtitleEn: cat.subtitleEn,
+      imageUrl: cat.imageUrl,
+      visible: cat.visible,
+    });
+    setCategoryModalOpen(true);
+  };
+
+  const handleCategoryImageUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBusyAction('upload-cat-img');
+    try {
+      const dataUrl = await compressImageFile(file);
+      setCategoryForm((prev) => ({ ...prev, imageUrl: dataUrl }));
+    } catch (err) {
+      showNotice('error', err instanceof Error ? err.message : 'Image upload failed');
+    } finally {
+      setBusyAction(null);
+      e.target.value = '';
+    }
+  };
+
+  const handleSaveCategory = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!categoryForm.nameAr.trim() || !categoryForm.nameEn.trim()) {
+      showNotice('error', lang === 'ar' ? 'يرجى إدخال اسم القسم بالعربية والإنجليزية.' : 'Please enter category names.');
+      return;
+    }
+    setBusyAction('save-category');
+    try {
+      if (editingCategory) {
+        await updateCategory(
+          editingCategory.id,
+          {
+            nameAr: categoryForm.nameAr.trim(),
+            nameEn: categoryForm.nameEn.trim(),
+            subtitleAr: categoryForm.subtitleAr.trim(),
+            subtitleEn: categoryForm.subtitleEn.trim(),
+            imageUrl: categoryForm.imageUrl,
+            visible: categoryForm.visible,
+          },
+          user.uid
+        );
+      } else {
+        const nextSort =
+          categories.length > 0 ? Math.max(...categories.map((c) => c.sortOrder)) + 1 : 1;
+        await createCategory(
+          {
+            nameAr: categoryForm.nameAr.trim(),
+            nameEn: categoryForm.nameEn.trim(),
+            subtitleAr: categoryForm.subtitleAr.trim(),
+            subtitleEn: categoryForm.subtitleEn.trim(),
+            imageUrl: categoryForm.imageUrl,
+            visible: categoryForm.visible,
+            sortOrder: nextSort,
+          },
+          user.uid
+        );
+      }
+      setCategoryModalOpen(false);
+      showNotice('success', lang === 'ar' ? 'تم حفظ القسم.' : 'Category saved.');
+    } catch (err) {
+      showNotice('error', err instanceof Error ? err.message : 'Save failed');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const openNewModifierModal = () => {
+    setEditingModifier(null);
+    setModifierForm({
+      type: 'topping',
+      nameAr: '',
+      nameEn: '',
+      price: String(defaultToppingPrice),
+      productIds: ['prod_signature'],
+      active: true,
+      isApproved: true,
+    });
+    setModifierModalOpen(true);
+  };
+
+  const openEditModifierModal = (mod: MenuModifier) => {
+    setEditingModifier(mod);
+    setModifierForm({
+      type: mod.type,
+      nameAr: mod.nameAr,
+      nameEn: mod.nameEn,
+      price: mod.price !== null ? String(mod.price) : '',
+      productIds: mod.productIds,
+      active: mod.active,
+      isApproved: mod.isApproved,
+    });
+    setModifierModalOpen(true);
+  };
+
+  const handleSaveModifier = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!modifierForm.nameAr.trim() || !modifierForm.nameEn.trim()) {
+      showNotice('error', lang === 'ar' ? 'يرجى إدخال الاسم بالعربية والإنجليزية.' : 'Please enter modifier names.');
+      return;
+    }
+    const parsedPrice = modifierForm.price.trim() === '' ? null : Number(modifierForm.price);
+    setBusyAction('save-modifier');
+    try {
+      if (editingModifier) {
+        await updateModifier(
+          editingModifier.id,
+          {
+            type: modifierForm.type,
+            nameAr: modifierForm.nameAr.trim(),
+            nameEn: modifierForm.nameEn.trim(),
+            price: parsedPrice,
+            productIds: modifierForm.productIds,
+            active: modifierForm.active,
+            isApproved: modifierForm.isApproved,
+          },
+          user.uid
+        );
+      } else {
+        const nextSort =
+          modifiers.length > 0 ? Math.max(...modifiers.map((m) => m.sortOrder)) + 1 : 1;
+        await createModifier(
+          {
+            type: modifierForm.type,
+            nameAr: modifierForm.nameAr.trim(),
+            nameEn: modifierForm.nameEn.trim(),
+            price: parsedPrice,
+            productIds: modifierForm.productIds,
+            active: modifierForm.active,
+            isApproved: modifierForm.isApproved,
+            sortOrder: nextSort,
+          },
+          user.uid
+        );
+      }
+      setModifierModalOpen(false);
+      showNotice('success', lang === 'ar' ? 'تم حفظ الإضافة / الخيار.' : 'Modifier saved.');
+    } catch (err) {
+      showNotice('error', err instanceof Error ? err.message : 'Save failed');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handlePublish = async () => {
+    setBusyAction('publish');
+    try {
+      await publishDraftToLive(categories, products, modifiers, settings, user.uid);
+      showNotice('success', t(lang, 'publishSuccess'));
+    } catch (err) {
+      showNotice('error', err instanceof Error ? err.message : 'Publish failed');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const navItems: { id: AdminTab; label: string; icon: typeof Package }[] = [
+    { id: 'products', label: t(lang, 'tabProducts'), icon: Package },
+    { id: 'categories', label: t(lang, 'tabCategories'), icon: FolderKanban },
+    { id: 'modifiers', label: t(lang, 'tabModifiers'), icon: Sliders },
+    { id: 'qr', label: t(lang, 'tabQr'), icon: QrCode },
+    { id: 'publish', label: t(lang, 'tabPublish'), icon: Layers },
+  ];
+
+  return (
+    <div className="min-h-[calc(100vh-64px)] bg-[#FAFAFA] flex flex-col lg:flex-row">
+      {/* Sidebar Navigation */}
+      <aside className="lg:w-64 bg-white border-b lg:border-b-0 lg:border-e border-[#E6E6E8] shrink-0 no-print">
+        <div className="p-4 lg:p-5 flex lg:flex-col gap-2 overflow-x-auto lg:overflow-visible no-scrollbar">
+          <div className="hidden lg:block pb-4 mb-2 border-b border-[#F0F0F2]">
+            <div className="text-sm font-bold text-[#111113]">{t(lang, 'adminTitle')}</div>
+            <div className="text-xs text-[#71717A] truncate mt-0.5">{user.email}</div>
+          </div>
+
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                className={`inline-flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 lg:w-full ${
+                  active
+                    ? 'bg-[#111113] text-white'
+                    : 'text-[#5C5C62] hover:bg-[#F3F3F5] hover:text-[#111113]'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+
+          <div className="hidden lg:block pt-4 mt-auto border-t border-[#F0F0F2]">
+            <button
+              type="button"
+              onClick={() => signOutAdmin()}
+              className="w-full inline-flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg text-sm font-medium text-[#5C5C62] hover:bg-[#F4F4F5] hover:text-[#111113] transition-colors cursor-pointer"
+            >
+              <LogOut className="w-4 h-4 shrink-0" />
+              <span>{t(lang, 'signOut')}</span>
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <div className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 space-y-6">
+        {/* Top Publish Control Strip */}
+        <div className="bg-white border border-[#E6E6E8] rounded-xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 no-print">
+          <div className="flex items-start sm:items-center gap-3">
+            {settings?.hasUnpublishedChanges ? (
+              <AlertTriangle className="w-5 h-5 text-[#111113] shrink-0 mt-0.5 sm:mt-0" />
+            ) : (
+              <CheckCircle2 className="w-5 h-5 text-[#111113] shrink-0 mt-0.5 sm:mt-0" />
+            )}
+            <div>
+              <div className="text-sm font-semibold text-[#111113]">
+                {settings?.hasUnpublishedChanges
+                  ? t(lang, 'unpublishedBanner')
+                  : t(lang, 'publishedUpToDate')}
+              </div>
+              <div className="text-xs text-[#71717A] mt-0.5 tabular-nums">
+                {t(lang, 'publishVersion')}: #{settings?.publishedVersion ?? 1}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setPreviewOpen(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-white hover:bg-[#F3F3F5] text-[#111113] border border-[#D4D4D8] text-xs sm:text-sm font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Eye className="w-4 h-4" />
+              <span>{t(lang, 'previewDraft')}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={busyAction === 'publish'}
+              onClick={handlePublish}
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 bg-[#111113] hover:bg-[#27272A] disabled:opacity-60 text-white text-xs sm:text-sm font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Save className="w-4 h-4" />
+              <span>
+                {busyAction === 'publish' ? t(lang, 'publishing') : t(lang, 'publishChanges')}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {/* Inline Feedback Toast */}
+        {feedback && (
+          <div
+            className={`px-4 py-3 rounded-lg border text-sm font-medium flex items-center justify-between gap-3 no-print ${
+              feedback.type === 'success'
+                ? 'bg-white border-[#111113] text-[#111113]'
+                : 'bg-[#111113] border-[#111113] text-white'
+            }`}
+          >
+            <span>{feedback.text}</span>
+            <button
+              type="button"
+              onClick={() => setFeedback(null)}
+              className="cursor-pointer opacity-70 hover:opacity-100"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        {/* One-Click Sync Banner if Firestore still holds pre-sheet draft items */}
+        {hasLegacyDraftCatalog && (
+          <div className="bg-white border border-[#111113] rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 no-print">
+            <div>
+              <div className="text-sm font-bold text-[#111113]">
+                {t(lang, 'syncNewMenuTitle')}
+              </div>
+              <p className="text-xs text-[#5C5C62] mt-1 leading-relaxed">
+                {t(lang, 'syncNewMenuDesc')}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={busyAction === 'sync-official'}
+              onClick={async () => {
+                setBusyAction('sync-official');
+                try {
+                  await restoreFactoryDefaults(settings, user.uid);
+                  showNotice(
+                    'success',
+                    lang === 'ar'
+                      ? 'تم تحديث قاعدة البيانات بالمنيو الرسمي والصوصات العشرة ونشرها تلقائياً.'
+                      : 'Database updated and published with the confirmed menu & 10 house sauces.'
+                  );
+                } catch (err) {
+                  showNotice('error', err instanceof Error ? err.message : 'Sync failed');
+                } finally {
+                  setBusyAction(null);
+                }
+              }}
+              className="px-4 py-2.5 bg-[#111113] hover:bg-[#27272A] disabled:opacity-60 text-white text-xs sm:text-sm font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              {busyAction === 'sync-official' ? '...' : t(lang, 'syncNewMenuBtn')}
+            </button>
+          </div>
+        )}
+
+        {/* Pending Review Alert */}
+        {pendingItemsCount > 0 && (activeTab === 'products' || activeTab === 'modifiers') && (
+          <div className="bg-[#F4F4F5] border border-[#D4D4D8] rounded-xl px-4 py-3.5 flex items-start gap-3 no-print">
+            <AlertTriangle className="w-4 h-4 text-[#111113] shrink-0 mt-0.5" />
+            <div className="text-xs sm:text-sm text-[#111113]">
+              <span className="font-semibold">
+                {t(lang, 'pendingReviewTitle')} ({pendingItemsCount}):{' '}
+              </span>
+              <span className="text-[#5C5C62]">{t(lang, 'pendingReviewDesc')}</span>
+            </div>
+          </div>
+        )}
+
+        {/* ================================================================= */}
+        {/* TAB 1: PRODUCTS MANAGEMENT */}
+        {/* ================================================================= */}
+        {activeTab === 'products' && (
+          <div className="space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative w-full sm:w-60">
+                  <Search className="w-4 h-4 text-[#71717A] absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={productSearch}
+                    onChange={(e) => setProductSearch(e.target.value)}
+                    placeholder={t(lang, 'searchPlaceholder')}
+                    className="w-full ps-9 pe-3 py-2 text-sm bg-white border border-[#E6E6E8] rounded-lg focus:outline-none focus:border-[#111113]"
+                  />
+                </div>
+                <select
+                  value={productCatFilter}
+                  onChange={(e) => setProductCatFilter(e.target.value)}
+                  className="px-3 py-2 text-sm bg-white border border-[#E6E6E8] rounded-lg focus:outline-none focus:border-[#111113]"
+                >
+                  <option value="all">{t(lang, 'allCategories')}</option>
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {lang === 'ar' ? c.nameAr : c.nameEn}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <button
+                type="button"
+                onClick={openNewProductModal}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#111113] hover:bg-[#27272A] text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{t(lang, 'addProduct')}</span>
+              </button>
+            </div>
+
+            <div className="bg-white border border-[#E6E6E8] rounded-xl overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-[#E6E6E8] bg-[#FAFAFA] text-xs text-[#5C5C62]">
+                      <th className="py-3 px-4 text-start font-semibold">{t(lang, 'tabProducts')}</th>
+                      <th className="py-3 px-3 text-start font-semibold">{t(lang, 'fieldCategory')}</th>
+                      <th className="py-3 px-3 text-start font-semibold">SAR</th>
+                      <th className="py-3 px-3 text-start font-semibold">{t(lang, 'ml')}</th>
+                      <th className="py-3 px-3 text-start font-semibold">{t(lang, 'available')}</th>
+                      <th className="py-3 px-3 text-start font-semibold">{t(lang, 'approved')}</th>
+                      <th className="py-3 px-4 text-end font-semibold"> </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#F0F0F2]">
+                    {filteredProducts.map((prod) => {
+                      const cat = categories.find((c) => c.id === prod.categoryId);
+                      const sameCatProds = products
+                        .filter((p) => p.categoryId === prod.categoryId)
+                        .sort((a, b) => a.sortOrder - b.sortOrder);
+                      const idxInCat = sameCatProds.findIndex((p) => p.id === prod.id);
+
+                      return (
+                        <tr key={prod.id} className="hover:bg-[#FAFAFA] transition-colors">
+                          <td className="py-3 px-4">
+                            <div className="flex items-center gap-3">
+                              <div className="w-12 h-10 rounded-md overflow-hidden border border-[#E6E6E8] shrink-0">
+                                <ProductImage
+                                  src={prod.imageUrl}
+                                  alt={prod.nameAr}
+                                  isPlaceholder={prod.isPlaceholderImage}
+                                  lang={lang}
+                                  compact
+                                  className="w-full h-full"
+                                />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="font-semibold text-[#111113] truncate">
+                                  {lang === 'ar' ? prod.nameAr : prod.nameEn}
+                                </div>
+                                <div className="text-xs text-[#71717A] truncate">
+                                  {lang === 'ar' ? prod.nameEn : prod.nameAr}
+                                  {prod.needsNameReview && (
+                                    <span className="text-[#111113] font-medium ms-1.5">
+                                      · {t(lang, 'fieldNeedsNameReview')}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 text-xs text-[#5C5C62] whitespace-nowrap">
+                            {cat ? (lang === 'ar' ? cat.nameAr : cat.nameEn) : '—'}
+                          </td>
+                          <td className="py-3 px-3 font-mono-num font-semibold text-[#111113] whitespace-nowrap">
+                            {prod.price !== null ? `${prod.price} SAR` : t(lang, 'priceUnspecified')}
+                          </td>
+                          <td className="py-3 px-3 font-mono-num text-xs text-[#5C5C62] whitespace-nowrap">
+                            {prod.volumeMl !== null
+                              ? `${prod.volumeApprox ? '~' : ''}${prod.volumeMl} ml`
+                              : '—'}
+                          </td>
+                          <td className="py-3 px-3 whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateProduct(prod.id, { available: !prod.available }, user.uid)
+                              }
+                              className={`text-xs font-semibold cursor-pointer ${
+                                prod.available ? 'text-[#111113]' : 'text-[#71717A] line-through'
+                              }`}
+                            >
+                              {prod.available ? t(lang, 'available') : t(lang, 'unavailable')}
+                            </button>
+                          </td>
+                          <td className="py-3 px-3 whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateProduct(
+                                  prod.id,
+                                  { isApproved: !prod.isApproved },
+                                  user.uid
+                                )
+                              }
+                              className={`text-xs font-semibold cursor-pointer ${
+                                prod.isApproved ? 'text-[#111113]' : 'text-[#71717A]'
+                              }`}
+                            >
+                              {prod.isApproved ? t(lang, 'approved') : t(lang, 'pendingApproval')}
+                            </button>
+                          </td>
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            <div className="flex items-center justify-end gap-1">
+                              <button
+                                type="button"
+                                title={t(lang, 'moveUp')}
+                                disabled={idxInCat <= 0}
+                                onClick={() =>
+                                  swapProductOrder(prod, sameCatProds[idxInCat - 1], user.uid)
+                                }
+                                className="p-1.5 text-[#5C5C62] hover:text-[#111113] disabled:opacity-25 cursor-pointer"
+                              >
+                                <ArrowUp className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                title={t(lang, 'moveDown')}
+                                disabled={idxInCat >= sameCatProds.length - 1}
+                                onClick={() =>
+                                  swapProductOrder(prod, sameCatProds[idxInCat + 1], user.uid)
+                                }
+                                className="p-1.5 text-[#5C5C62] hover:text-[#111113] disabled:opacity-25 cursor-pointer"
+                              >
+                                <ArrowDown className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                title={prod.visible ? t(lang, 'visibleLabel') : t(lang, 'hiddenLabel')}
+                                onClick={() =>
+                                  updateProduct(prod.id, { visible: !prod.visible }, user.uid)
+                                }
+                                className="p-1.5 text-[#5C5C62] hover:text-[#111113] cursor-pointer"
+                              >
+                                {prod.visible ? (
+                                  <Eye className="w-4 h-4" />
+                                ) : (
+                                  <EyeOff className="w-4 h-4 text-[#A1A1AA]" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                title={t(lang, 'editProduct')}
+                                onClick={() => openEditProductModal(prod)}
+                                className="p-1.5 text-[#5C5C62] hover:text-[#111113] cursor-pointer"
+                              >
+                                <Pencil className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                title={t(lang, 'deleteProduct')}
+                                onClick={() =>
+                                  setConfirmDialog({
+                                    title: t(lang, 'deleteProduct'),
+                                    message: t(lang, 'confirmDeleteProductMsg'),
+                                    onConfirm: async () => {
+                                      await deleteProduct(prod.id, user.uid);
+                                      showNotice(
+                                        'success',
+                                        lang === 'ar' ? 'تم حذف المنتج.' : 'Product deleted.'
+                                      );
+                                    },
+                                  })
+                                }
+                                className="p-1.5 text-[#5C5C62] hover:text-[#111113] cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ================================================================= */}
+        {/* TAB 2: CATEGORIES MANAGEMENT */}
+        {/* ================================================================= */}
+        {activeTab === 'categories' && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-lg font-bold text-[#111113]">{t(lang, 'tabCategories')}</h2>
+              <button
+                type="button"
+                onClick={openNewCategoryModal}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-[#111113] hover:bg-[#27272A] text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{t(lang, 'addCategory')}</span>
+              </button>
+            </div>
+
+            <div className="bg-white border border-[#E6E6E8] rounded-xl divide-y divide-[#F0F0F2]">
+              {categories.map((cat, idx) => {
+                const count = products.filter((p) => p.categoryId === cat.id).length;
+                return (
+                  <div
+                    key={cat.id}
+                    className="p-4 flex flex-wrap items-center justify-between gap-4 hover:bg-[#FAFAFA]"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="font-mono-num text-xs text-[#71717A] w-6">
+                        {String(idx + 1).padStart(2, '0')}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[#111113]">
+                          {cat.nameAr}{' '}
+                          <span className="text-[#71717A] font-display font-normal">
+                            / {cat.nameEn}
+                          </span>
+                        </div>
+                        <div className="text-xs text-[#5C5C62] mt-0.5">
+                          <span className="tabular-nums">
+                            {count} {lang === 'ar' ? 'منتج' : 'items'}
+                          </span>
+                          {' · '}
+                          <span className={cat.visible ? 'text-[#111113] font-medium' : 'text-[#71717A]'}>
+                            {cat.visible ? t(lang, 'visibleLabel') : t(lang, 'hiddenLabel')}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => swapCategoryOrder(cat, categories[idx - 1], user.uid)}
+                        className="p-2 text-[#5C5C62] hover:text-[#111113] disabled:opacity-25 cursor-pointer"
+                      >
+                        <ArrowUp className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === categories.length - 1}
+                        onClick={() => swapCategoryOrder(cat, categories[idx + 1], user.uid)}
+                        className="p-2 text-[#5C5C62] hover:text-[#111113] disabled:opacity-25 cursor-pointer"
+                      >
+                        <ArrowDown className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateCategory(cat.id, { visible: !cat.visible }, user.uid)
+                        }
+                        className="p-2 text-[#5C5C62] hover:text-[#111113] cursor-pointer"
+                      >
+                        {cat.visible ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openEditCategoryModal(cat)}
+                        className="p-2 text-[#5C5C62] hover:text-[#111113] cursor-pointer"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (count > 0) {
+                            showNotice('error', t(lang, 'categoryHasProductsError'));
+                            return;
+                          }
+                          setConfirmDialog({
+                            title: t(lang, 'deleteCategory'),
+                            message: t(lang, 'confirmDeleteCategoryMsg'),
+                            onConfirm: async () => {
+                              await deleteCategory(cat.id, user.uid);
+                              showNotice(
+                                'success',
+                                lang === 'ar' ? 'تم حذف القسم.' : 'Category deleted.'
+                              );
+                            },
+                          });
+                        }}
+                        className="p-2 text-[#5C5C62] hover:text-[#111113] cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* ================================================================= */}
+        {/* TAB 3: MODIFIERS (FLAVORS, TOPPINGS & EXTRAS, OPTIONS) */}
+        {/* ================================================================= */}
+        {activeTab === 'modifiers' && (
+          <div className="space-y-5">
+            {/* Standard Topping Price Setting */}
+            <div className="bg-white border border-[#E6E6E8] rounded-xl p-5 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+              <div className="space-y-1.5">
+                <label className="block text-sm font-semibold text-[#111113]">
+                  {t(lang, 'defaultToppingPriceLabel')}
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    value={toppingPriceInput || String(defaultToppingPrice)}
+                    onChange={(e) => setToppingPriceInput(e.target.value)}
+                    className="w-28 px-3 py-2 text-sm font-mono-num bg-[#FAFAFA] border border-[#E6E6E8] rounded-lg"
+                  />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const val = Number(toppingPriceInput || defaultToppingPrice);
+                      await updateDefaultToppingPrice(val, user.uid);
+                      showNotice('success', lang === 'ar' ? 'تم تحديث سعر الإضافة.' : 'Topping price updated.');
+                    }}
+                    className="px-4 py-2 bg-[#111113] text-white text-xs font-semibold rounded-lg hover:bg-[#27272A] cursor-pointer"
+                  >
+                    {t(lang, 'save')}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={openNewModifierModal}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#111113] hover:bg-[#27272A] text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{t(lang, 'addModifier')}</span>
+              </button>
+            </div>
+
+            {/* Type filter segmented buttons */}
+            <div className="flex items-center gap-1.5">
+              {(['all', 'flavor', 'topping', 'option'] as const).map((typeKey) => (
+                <button
+                  key={typeKey}
+                  type="button"
+                  onClick={() => setModifierTypeFilter(typeKey)}
+                  className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                    modifierTypeFilter === typeKey
+                      ? 'bg-[#111113] text-white'
+                      : 'bg-white border border-[#E6E6E8] text-[#5C5C62] hover:text-[#111113]'
+                  }`}
+                >
+                  {typeKey === 'all'
+                    ? t(lang, 'allCategories')
+                    : typeKey === 'flavor'
+                    ? t(lang, 'modifierTypeFlavor')
+                    : typeKey === 'topping'
+                    ? t(lang, 'modifierTypeTopping')
+                    : t(lang, 'modifierTypeOption')}
+                </button>
+              ))}
+            </div>
+
+            <div className="bg-white border border-[#E6E6E8] rounded-xl divide-y divide-[#F0F0F2]">
+              {filteredModifiers.length === 0 ? (
+                <div className="p-8 text-center text-sm text-[#5C5C62]">
+                  {t(lang, 'noModifiersYet')}
+                </div>
+              ) : (
+                filteredModifiers.map((mod) => {
+                  const linkedNames = mod.productIds
+                    .map((pid) => {
+                      const p = products.find((item) => item.id === pid);
+                      return p ? (lang === 'ar' ? p.nameAr : p.nameEn) : null;
+                    })
+                    .filter(Boolean)
+                    .join(' · ');
+
+                  return (
+                    <div
+                      key={mod.id}
+                      className="p-4 flex flex-wrap items-center justify-between gap-4 hover:bg-[#FAFAFA]"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[#111113]">
+                          {mod.nameAr}{' '}
+                          <span className="text-[#71717A] font-display font-normal">
+                            / {mod.nameEn}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-[#5C5C62] mt-1">
+                          <span>
+                            {mod.type === 'flavor'
+                              ? t(lang, 'modifierTypeFlavor')
+                              : mod.type === 'topping'
+                              ? t(lang, 'modifierTypeTopping')
+                              : t(lang, 'modifierTypeOption')}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono-num font-semibold text-[#111113]">
+                            {mod.price !== null ? `${mod.price} SAR` : t(lang, 'priceUnspecified')}
+                          </span>
+                          {linkedNames && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span>{linkedNames}</span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateModifier(mod.id, { active: !mod.active }, user.uid)
+                          }
+                          className={`text-xs font-semibold cursor-pointer ${
+                            mod.active ? 'text-[#111113]' : 'text-[#71717A] line-through'
+                          }`}
+                        >
+                          {mod.active ? t(lang, 'active') : t(lang, 'inactive')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateModifier(mod.id, { isApproved: !mod.isApproved }, user.uid)
+                          }
+                          className={`text-xs font-semibold cursor-pointer ${
+                            mod.isApproved ? 'text-[#111113]' : 'text-[#71717A]'
+                          }`}
+                        >
+                          {mod.isApproved ? t(lang, 'approved') : t(lang, 'pendingApproval')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openEditModifierModal(mod)}
+                          className="p-1.5 text-[#5C5C62] hover:text-[#111113] cursor-pointer"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setConfirmDialog({
+                              title: t(lang, 'deleteModifier'),
+                              message: t(lang, 'confirmDeleteModifierMsg'),
+                              onConfirm: async () => {
+                                await deleteModifier(mod.id, user.uid);
+                                showNotice(
+                                  'success',
+                                  lang === 'ar' ? 'تم حذف الخيار.' : 'Modifier deleted.'
+                                );
+                              },
+                            })
+                          }
+                          className="p-1.5 text-[#5C5C62] hover:text-[#111113] cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ================================================================= */}
+        {/* TAB 4: QR MENU & PRINT STUDIO */}
+        {/* ================================================================= */}
+        {activeTab === 'qr' && (
+          <QrStudioPanel lang={lang} onOpenQrMenu={() => onNavigate('qr')} />
+        )}
+
+        {/* ================================================================= */}
+        {/* TAB 5: PUBLISH & DATA RESTORE */}
+        {/* ================================================================= */}
+        {activeTab === 'publish' && (
+          <div className="space-y-6">
+            <h2 className="text-xl font-bold text-[#111113]">
+              {t(lang, 'publishCenterTitle')}
+            </h2>
+
+            {/* Clean Catalog Metrics */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-white border border-[#E6E6E8] rounded-xl p-4">
+                <div className="text-xs text-[#5C5C62]">{t(lang, 'totalProducts')}</div>
+                <div className="font-mono-num text-2xl font-bold text-[#111113] mt-1">
+                  {products.length}
+                </div>
+              </div>
+              <div className="bg-white border border-[#E6E6E8] rounded-xl p-4">
+                <div className="text-xs text-[#5C5C62]">{t(lang, 'approvedProducts')}</div>
+                <div className="font-mono-num text-2xl font-bold text-[#111113] mt-1">
+                  {products.filter((p) => p.isApproved && p.visible).length}
+                </div>
+              </div>
+              <div className="bg-white border border-[#E6E6E8] rounded-xl p-4">
+                <div className="text-xs text-[#5C5C62]">{t(lang, 'totalCategories')}</div>
+                <div className="font-mono-num text-2xl font-bold text-[#111113] mt-1">
+                  {categories.length}
+                </div>
+              </div>
+              <div className="bg-white border border-[#E6E6E8] rounded-xl p-4">
+                <div className="text-xs text-[#5C5C62]">{t(lang, 'activeModifiers')}</div>
+                <div className="font-mono-num text-2xl font-bold text-[#111113] mt-1">
+                  {modifiers.filter((m) => m.active && m.isApproved).length}
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {/* Restore Last Published Version */}
+              <div className="bg-white border border-[#E6E6E8] rounded-xl p-6 flex flex-col justify-between gap-4">
+                <div>
+                  <h3 className="text-base font-bold text-[#111113]">
+                    {t(lang, 'discardDraftTitle')}
+                  </h3>
+                  <p className="text-sm text-[#5C5C62] mt-1.5 leading-relaxed">
+                    {t(lang, 'discardDraftDesc')}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setConfirmDialog({
+                      title: t(lang, 'discardDraftTitle'),
+                      message: t(lang, 'discardDraftDesc'),
+                      onConfirm: async () => {
+                        await restoreDraftFromPublished(user.uid);
+                        showNotice(
+                          'success',
+                          lang === 'ar'
+                            ? 'تمت استعادة آخر نسخة منشورة.'
+                            : 'Draft restored from last published version.'
+                        );
+                      },
+                    })
+                  }
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-white hover:bg-[#F3F3F5] text-[#111113] border border-[#D4D4D8] text-sm font-semibold rounded-lg transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span>{t(lang, 'discardDraftBtn')}</span>
+                </button>
+              </div>
+
+              {/* Restore Official Default Catalog */}
+              <div className="bg-white border border-[#E6E6E8] rounded-xl p-6 flex flex-col justify-between gap-4">
+                <div>
+                  <h3 className="text-base font-bold text-[#111113]">
+                    {t(lang, 'factoryResetTitle')}
+                  </h3>
+                  <p className="text-sm text-[#5C5C62] mt-1.5 leading-relaxed">
+                    {t(lang, 'factoryResetDesc')}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setConfirmDialog({
+                      title: t(lang, 'factoryResetTitle'),
+                      message: t(lang, 'factoryResetDesc'),
+                      onConfirm: async () => {
+                        await restoreFactoryDefaults(settings, user.uid);
+                        showNotice(
+                          'success',
+                          lang === 'ar'
+                            ? 'تمت استعادة بيانات المنيو الأساسية.'
+                            : 'Official default catalog restored.'
+                        );
+                      },
+                    })
+                  }
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#111113] hover:bg-[#27272A] text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span>{t(lang, 'factoryResetBtn')}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* =================================================================== */}
+      {/* PRODUCT ADD / EDIT MODAL */}
+      {/* =================================================================== */}
+      {productModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          onClick={() => setProductModalOpen(false)}
+        >
+          <div
+            className="bg-white border border-[#E6E6E8] rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-[#E6E6E8] flex items-center justify-between">
+              <h3 className="text-lg font-bold text-[#111113]">
+                {editingProduct ? t(lang, 'editProduct') : t(lang, 'addProduct')}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setProductModalOpen(false)}
+                className="p-1.5 text-[#5C5C62] hover:text-[#111113] cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveProduct} className="p-6 space-y-5">
+              {/* Image Upload & Live Preview */}
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+                <div className="sm:col-span-5 rounded-xl overflow-hidden border border-[#E6E6E8]">
+                  <ProductImage
+                    src={productForm.imageUrl}
+                    alt={productForm.nameAr || 'Preview'}
+                    isPlaceholder={productForm.isPlaceholderImage || !productForm.imageUrl}
+                    lang={lang}
+                    compact
+                    className="aspect-[4/3] w-full"
+                  />
+                </div>
+                <div className="sm:col-span-7 space-y-2.5">
+                  <label className="block text-xs font-semibold text-[#5C5C62]">
+                    {t(lang, 'fieldImage')}
+                  </label>
+                  <label className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#111113] hover:bg-[#27272A] text-white text-xs font-semibold rounded-lg cursor-pointer transition-colors">
+                    <Upload className="w-4 h-4" />
+                    <span>
+                      {busyAction === 'upload-product-img' ? '...' : t(lang, 'uploadImage')}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleProductImageUpload}
+                      className="hidden"
+                    />
+                  </label>
+                  {productForm.imageUrl && !productForm.isPlaceholderImage && (
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setProductForm((prev) => ({
+                            ...prev,
+                            imageUrl: '',
+                            isPlaceholderImage: true,
+                          }))
+                        }
+                        className="text-xs text-[#5C5C62] hover:text-[#111113] underline cursor-pointer"
+                      >
+                        {t(lang, 'removeImage')}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-[#5C5C62] mb-1">
+                    {t(lang, 'fieldNameAr')} *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={SCHEMA_LIMITS.PRODUCT_NAME_MAX}
+                    value={productForm.nameAr}
+                    onChange={(e) => setProductForm({ ...productForm, nameAr: e.target.value })}
+                    className="w-full px-3.5 py-2 text-sm border border-[#E6E6E8] rounded-lg focus:outline-none focus:border-[#111113]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#5C5C62] mb-1">
+                    {t(lang, 'fieldNameEn')} *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    dir="ltr"
+                    maxLength={SCHEMA_LIMITS.PRODUCT_NAME_MAX}
+                    value={productForm.nameEn}
+                    onChange={(e) => setProductForm({ ...productForm, nameEn: e.target.value })}
+                    className="w-full px-3.5 py-2 text-sm border border-[#E6E6E8] rounded-lg focus:outline-none focus:border-[#111113]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-[#5C5C62] mb-1">
+                    {t(lang, 'fieldCategory')}
+                  </label>
+                  <select
+                    value={productForm.categoryId}
+                    onChange={(e) =>
+                      setProductForm({ ...productForm, categoryId: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-sm border border-[#E6E6E8] rounded-lg bg-white"
+                  >
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {lang === 'ar' ? c.nameAr : c.nameEn}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#5C5C62] mb-1">
+                    {t(lang, 'fieldPrice')}
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    value={productForm.price}
+                    onChange={(e) => setProductForm({ ...productForm, price: e.target.value })}
+                    placeholder="—"
+                    className="w-full px-3.5 py-2 text-sm font-mono-num border border-[#E6E6E8] rounded-lg"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#5C5C62] mb-1">
+                    {t(lang, 'fieldVolume')}
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="10000"
+                    value={productForm.volumeMl}
+                    onChange={(e) => setProductForm({ ...productForm, volumeMl: e.target.value })}
+                    placeholder="500"
+                    className="w-full px-3.5 py-2 text-sm font-mono-num border border-[#E6E6E8] rounded-lg"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-[#5C5C62] mb-1">
+                    {t(lang, 'fieldDescAr')}
+                  </label>
+                  <textarea
+                    rows={2}
+                    maxLength={SCHEMA_LIMITS.PRODUCT_DESC_MAX}
+                    value={productForm.descriptionAr}
+                    onChange={(e) =>
+                      setProductForm({ ...productForm, descriptionAr: e.target.value })
+                    }
+                    className="w-full px-3.5 py-2 text-sm border border-[#E6E6E8] rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#5C5C62] mb-1">
+                    {t(lang, 'fieldDescEn')}
+                  </label>
+                  <textarea
+                    rows={2}
+                    dir="ltr"
+                    maxLength={SCHEMA_LIMITS.PRODUCT_DESC_MAX}
+                    value={productForm.descriptionEn}
+                    onChange={(e) =>
+                      setProductForm({ ...productForm, descriptionEn: e.target.value })
+                    }
+                    className="w-full px-3.5 py-2 text-sm border border-[#E6E6E8] rounded-lg"
+                  />
+                </div>
+              </div>
+
+              {/* Checkboxes */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-2 border-t border-[#F0F0F2] text-xs">
+                {[
+                  { key: 'available', label: t(lang, 'fieldAvailable') },
+                  { key: 'visible', label: t(lang, 'fieldVisible') },
+                  { key: 'isApproved', label: t(lang, 'fieldApproved') },
+                  { key: 'supportsModifiers', label: t(lang, 'fieldSupportsModifiers') },
+                  { key: 'volumeApprox', label: t(lang, 'fieldVolumeApprox') },
+                  { key: 'needsNameReview', label: t(lang, 'fieldNeedsNameReview') },
+                ].map((opt) => (
+                  <label key={opt.key} className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(productForm[opt.key as keyof typeof productForm])}
+                      onChange={(e) =>
+                        setProductForm({
+                          ...productForm,
+                          [opt.key]: e.target.checked,
+                        })
+                      }
+                      className="rounded border-[#D4D4D8] accent-[#111113]"
+                    />
+                    <span className="text-[#111113]">{opt.label}</span>
+                  </label>
+                ))}
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-[#E6E6E8]">
+                <button
+                  type="button"
+                  onClick={() => setProductModalOpen(false)}
+                  className="px-4 py-2.5 text-sm font-medium text-[#5C5C62] hover:text-[#111113] cursor-pointer"
+                >
+                  {t(lang, 'cancel')}
+                </button>
+                <button
+                  type="submit"
+                  disabled={busyAction === 'save-product'}
+                  className="px-5 py-2.5 bg-[#111113] hover:bg-[#27272A] text-white text-sm font-semibold rounded-lg cursor-pointer"
+                >
+                  {busyAction === 'save-product' ? t(lang, 'saving') : t(lang, 'save')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* CATEGORY ADD / EDIT MODAL */}
+      {/* =================================================================== */}
+      {categoryModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          onClick={() => setCategoryModalOpen(false)}
+        >
+          <div
+            className="bg-white border border-[#E6E6E8] rounded-2xl max-w-lg w-full"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-[#E6E6E8] flex items-center justify-between">
+              <h3 className="text-lg font-bold text-[#111113]">
+                {editingCategory ? t(lang, 'editCategory') : t(lang, 'addCategory')}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCategoryModalOpen(false)}
+                className="p-1.5 text-[#5C5C62] hover:text-[#111113] cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveCategory} className="p-6 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-[#5C5C62] mb-1">
+                  {t(lang, 'fieldNameAr')} *
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={SCHEMA_LIMITS.CATEGORY_NAME_MAX}
+                  value={categoryForm.nameAr}
+                  onChange={(e) => setCategoryForm({ ...categoryForm, nameAr: e.target.value })}
+                  className="w-full px-3.5 py-2 text-sm border border-[#E6E6E8] rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#5C5C62] mb-1">
+                  {t(lang, 'fieldNameEn')} *
+                </label>
+                <input
+                  type="text"
+                  required
+                  dir="ltr"
+                  maxLength={SCHEMA_LIMITS.CATEGORY_NAME_MAX}
+                  value={categoryForm.nameEn}
+                  onChange={(e) => setCategoryForm({ ...categoryForm, nameEn: e.target.value })}
+                  className="w-full px-3.5 py-2 text-sm border border-[#E6E6E8] rounded-lg"
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[#5C5C62] mb-1">
+                    {t(lang, 'fieldSubtitleAr')}
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={SCHEMA_LIMITS.CATEGORY_SUBTITLE_MAX}
+                    value={categoryForm.subtitleAr}
+                    onChange={(e) =>
+                      setCategoryForm({ ...categoryForm, subtitleAr: e.target.value })
+                    }
+                    className="w-full px-3.5 py-2 text-sm border border-[#E6E6E8] rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#5C5C62] mb-1">
+                    {t(lang, 'fieldSubtitleEn')}
+                  </label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    maxLength={SCHEMA_LIMITS.CATEGORY_SUBTITLE_MAX}
+                    value={categoryForm.subtitleEn}
+                    onChange={(e) =>
+                      setCategoryForm({ ...categoryForm, subtitleEn: e.target.value })
+                    }
+                    className="w-full px-3.5 py-2 text-sm border border-[#E6E6E8] rounded-lg"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 pt-2">
+                <label className="inline-flex items-center gap-2 text-xs cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={categoryForm.visible}
+                    onChange={(e) =>
+                      setCategoryForm({ ...categoryForm, visible: e.target.checked })
+                    }
+                    className="accent-[#111113]"
+                  />
+                  <span>{t(lang, 'fieldVisible')}</span>
+                </label>
+
+                <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#111113] hover:text-[#5C5C62] cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{t(lang, 'uploadImage')}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleCategoryImageUpload}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-[#E6E6E8]">
+                <button
+                  type="button"
+                  onClick={() => setCategoryModalOpen(false)}
+                  className="px-4 py-2 text-sm text-[#5C5C62] cursor-pointer"
+                >
+                  {t(lang, 'cancel')}
+                </button>
+                <button
+                  type="submit"
+                  disabled={busyAction === 'save-category'}
+                  className="px-5 py-2.5 bg-[#111113] hover:bg-[#27272A] text-white text-sm font-semibold rounded-lg cursor-pointer"
+                >
+                  {busyAction === 'save-category' ? t(lang, 'saving') : t(lang, 'save')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* MODIFIER ADD / EDIT MODAL */}
+      {/* =================================================================== */}
+      {modifierModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          onClick={() => setModifierModalOpen(false)}
+        >
+          <div
+            className="bg-white border border-[#E6E6E8] rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-[#E6E6E8] flex items-center justify-between">
+              <h3 className="text-lg font-bold text-[#111113]">
+                {editingModifier ? t(lang, 'editModifier') : t(lang, 'addModifier')}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setModifierModalOpen(false)}
+                className="p-1.5 text-[#5C5C62] hover:text-[#111113] cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveModifier} className="p-6 space-y-4">
+              <div className="grid grid-cols-3 gap-2">
+                {(['flavor', 'topping', 'option'] as const).map((typeVal) => (
+                  <button
+                    key={typeVal}
+                    type="button"
+                    onClick={() =>
+                      setModifierForm((prev) => ({
+                        ...prev,
+                        type: typeVal,
+                        price:
+                          typeVal === 'topping' && prev.price === ''
+                            ? String(defaultToppingPrice)
+                            : prev.price,
+                      }))
+                    }
+                    className={`py-2 text-xs font-semibold rounded-lg border cursor-pointer ${
+                      modifierForm.type === typeVal
+                        ? 'bg-[#111113] text-white border-[#111113]'
+                        : 'bg-white text-[#5C5C62] border-[#E6E6E8]'
+                    }`}
+                  >
+                    {typeVal === 'flavor'
+                      ? t(lang, 'modifierTypeFlavor')
+                      : typeVal === 'topping'
+                      ? t(lang, 'modifierTypeTopping')
+                      : t(lang, 'modifierTypeOption')}
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[#5C5C62] mb-1">
+                    {t(lang, 'fieldNameAr')} *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={SCHEMA_LIMITS.MODIFIER_NAME_MAX}
+                    value={modifierForm.nameAr}
+                    onChange={(e) => setModifierForm({ ...modifierForm, nameAr: e.target.value })}
+                    className="w-full px-3.5 py-2 text-sm border border-[#E6E6E8] rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#5C5C62] mb-1">
+                    {t(lang, 'fieldNameEn')} *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    dir="ltr"
+                    maxLength={SCHEMA_LIMITS.MODIFIER_NAME_MAX}
+                    value={modifierForm.nameEn}
+                    onChange={(e) => setModifierForm({ ...modifierForm, nameEn: e.target.value })}
+                    className="w-full px-3.5 py-2 text-sm border border-[#E6E6E8] rounded-lg"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#5C5C62] mb-1">
+                  {t(lang, 'fieldPrice')}
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  value={modifierForm.price}
+                  onChange={(e) => setModifierForm({ ...modifierForm, price: e.target.value })}
+                  className="w-full px-3.5 py-2 text-sm font-mono-num border border-[#E6E6E8] rounded-lg"
+                />
+              </div>
+
+              {/* Linked Products Picker */}
+              <div>
+                <label className="block text-xs font-semibold text-[#5C5C62] mb-2">
+                  {t(lang, 'linkedProducts')}
+                </label>
+                <div className="max-h-40 overflow-y-auto border border-[#E6E6E8] rounded-lg divide-y divide-[#F4F4F6]">
+                  {products.map((p) => {
+                    const checked = modifierForm.productIds.includes(p.id);
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() =>
+                          setModifierForm((prev) => ({
+                            ...prev,
+                            productIds: checked
+                              ? prev.productIds.filter((id) => id !== p.id)
+                              : [...prev.productIds, p.id],
+                          }))
+                        }
+                        className="w-full px-3 py-2 flex items-center justify-between text-xs hover:bg-[#FAFAFA] cursor-pointer"
+                      >
+                        <span className="font-medium text-[#111113]">
+                          {lang === 'ar' ? p.nameAr : p.nameEn}
+                        </span>
+                        <span
+                          className={`w-4 h-4 rounded flex items-center justify-center border ${
+                            checked
+                              ? 'bg-[#111113] border-[#111113] text-white'
+                              : 'border-[#D4D4D8]'
+                          }`}
+                        >
+                          {checked && <Check className="w-3 h-3" />}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-5 pt-2 text-xs">
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={modifierForm.active}
+                    onChange={(e) =>
+                      setModifierForm({ ...modifierForm, active: e.target.checked })
+                    }
+                    className="accent-[#111113]"
+                  />
+                  <span>{t(lang, 'active')}</span>
+                </label>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={modifierForm.isApproved}
+                    onChange={(e) =>
+                      setModifierForm({ ...modifierForm, isApproved: e.target.checked })
+                    }
+                    className="accent-[#111113]"
+                  />
+                  <span>{t(lang, 'fieldApproved')}</span>
+                </label>
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-[#E6E6E8]">
+                <button
+                  type="button"
+                  onClick={() => setModifierModalOpen(false)}
+                  className="px-4 py-2 text-sm text-[#5C5C62] cursor-pointer"
+                >
+                  {t(lang, 'cancel')}
+                </button>
+                <button
+                  type="submit"
+                  disabled={busyAction === 'save-modifier'}
+                  className="px-5 py-2.5 bg-[#111113] hover:bg-[#27272A] text-white text-sm font-semibold rounded-lg cursor-pointer"
+                >
+                  {busyAction === 'save-modifier' ? t(lang, 'saving') : t(lang, 'save')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* CONFIRMATION DIALOG */}
+      {/* =================================================================== */}
+      {confirmDialog && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          onClick={() => setConfirmDialog(null)}
+        >
+          <div
+            className="bg-white border border-[#E6E6E8] rounded-xl max-w-sm w-full p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-base font-bold text-[#111113]">{confirmDialog.title}</h3>
+            <p className="text-sm text-[#5C5C62] leading-relaxed">{confirmDialog.message}</p>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDialog(null)}
+                className="px-4 py-2 text-sm text-[#5C5C62] cursor-pointer"
+              >
+                {t(lang, 'cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const fn = confirmDialog.onConfirm;
+                  setConfirmDialog(null);
+                  try {
+                    await fn();
+                  } catch (err) {
+                    showNotice('error', err instanceof Error ? err.message : 'Action failed');
+                  }
+                }}
+                className="px-4 py-2 bg-[#111113] hover:bg-[#27272A] text-white text-sm font-semibold rounded-lg cursor-pointer"
+              >
+                {t(lang, 'confirmAction')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
