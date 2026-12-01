@@ -34,7 +34,6 @@ export function QrStudioPanel({ lang, onOpenQrMenu }: QrStudioPanelProps) {
 
   const qrUrl = `${baseUrl}/`;
   const adminUrl = `${baseUrl}/admin`;
-  const cashierUrl = `${baseUrl}/cashier`;
 
   useEffect(() => {
     if (!qrUrl) return;
@@ -254,11 +253,6 @@ export function QrStudioPanel({ lang, onOpenQrMenu }: QrStudioPanelProps) {
                 key: 'admin',
                 label: lang === 'ar' ? 'رابط لوحة الإدارة الخاص' : 'Private Admin Dashboard Link',
                 url: adminUrl,
-              },
-              {
-                key: 'cashier',
-                label: lang === 'ar' ? 'رابط شاشة عرض الكاشير' : 'Cashier Display Link',
-                url: cashierUrl,
               },
             ].map((item) => (
               <div key={item.key} className="space-y-1.5">

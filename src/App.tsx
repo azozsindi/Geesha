@@ -248,7 +248,6 @@ function AppContent() {
                 [
                   { id: 'menu', label: t(lang, 'navMenu') },
                   { id: 'qr', label: t(lang, 'navQr') },
-                  { id: 'cashier', label: t(lang, 'navCashier') },
                   { id: 'admin', label: t(lang, 'navAdmin') },
                 ] as const
               ).map((link) => {
@@ -288,7 +287,6 @@ function AppContent() {
               [
                 { id: 'menu', label: t(lang, 'navMenu') },
                 { id: 'qr', label: t(lang, 'navQr') },
-                { id: 'cashier', label: t(lang, 'navCashier') },
                 { id: 'admin', label: t(lang, 'navAdmin') },
               ] as const
             ).map((link) => {

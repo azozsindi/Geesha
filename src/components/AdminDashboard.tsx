@@ -16,7 +16,6 @@ import {
   LogIn,
   LogOut,
   MailCheck,
-  Monitor,
   Package,
   Pencil,
   Plus,
@@ -1014,15 +1013,15 @@ export function AdminDashboard({
 
           <div className="hidden lg:block pt-4 mt-2 border-t border-[#F0F0F2] space-y-1.5">
             <div className="px-3.5 text-[11px] font-semibold text-[#71717A] mb-1">
-              {lang === 'ar' ? 'شاشات العرض' : 'Display Views'}
+              {lang === 'ar' ? 'روابط المنيو' : 'Menu Links'}
             </div>
             <button
               type="button"
-              onClick={() => onNavigate('cashier')}
+              onClick={() => onNavigate('menu')}
               className="w-full inline-flex items-center gap-2.5 px-3.5 py-2 rounded-lg text-sm font-medium text-[#5C5C62] hover:bg-[#F3F3F5] hover:text-[#111113] transition-colors cursor-pointer"
             >
-              <Monitor className="w-4 h-4 shrink-0" />
-              <span>{t(lang, 'navCashier')}</span>
+              <ExternalLink className="w-4 h-4 shrink-0" />
+              <span>{t(lang, 'navMenu')}</span>
             </button>
             <button
               type="button"
@@ -1031,14 +1030,6 @@ export function AdminDashboard({
             >
               <QrCode className="w-4 h-4 shrink-0" />
               <span>{t(lang, 'navQr')}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('menu')}
-              className="w-full inline-flex items-center gap-2.5 px-3.5 py-2 rounded-lg text-sm font-medium text-[#5C5C62] hover:bg-[#F3F3F5] hover:text-[#111113] transition-colors cursor-pointer"
-            >
-              <ExternalLink className="w-4 h-4 shrink-0" />
-              <span>{t(lang, 'navMenu')}</span>
             </button>
           </div>
 

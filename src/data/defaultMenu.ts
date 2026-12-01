@@ -19,7 +19,43 @@ const IMG = {
   icedTea: '/src/assets/images/qisha_iced_tea_1796159145751.jpg',
   mojito: '/src/assets/images/qisha_mojito_cup_1796159145268.jpg',
   fries: '/src/assets/images/qisha_crispy_fries_1796159146437.jpg',
+  lahoh: '/src/assets/images/geesha_lahoh_bowl_1796164953279.jpg',
+  pancake: '/src/assets/images/geesha_pancake_bowl_1796164955033.jpg',
+  cheesecake: '/src/assets/images/geesha_cheesecake_cup_1796164954463.jpg',
 } as const;
+
+export const DEFAULT_PRODUCT_IMAGES: Record<string, string> = {
+  prod_signature: IMG.signature,
+  prod_drink_hibiscus: IMG.hibiscus,
+  prod_drink_ice_tea: IMG.icedTea,
+  prod_drink_mojito: IMG.mojito,
+  prod_snack_fries: IMG.fries,
+  prod_snack_lahoh: IMG.lahoh,
+  prod_snack_pancake: IMG.pancake,
+  prod_special_cheesecake: IMG.cheesecake,
+  prod_cup_hibiscus: IMG.hibiscus,
+  prod_cup_mojito: IMG.mojito,
+  prod_cup_iced_tea: IMG.icedTea,
+};
+
+export const PRODUCT_ALLERGENS_META: Record<string, { ar: string; en: string }> = {
+  prod_special_cheesecake: {
+    ar: 'بيض، حليب (لاكتوز)، دقيق (غلوتين)، جبن',
+    en: 'Eggs, Milk (Lactose), Flour (Gluten), Cheese',
+  },
+  prod_snack_fries: {
+    ar: 'زيت فول سوداني',
+    en: 'Peanut oil',
+  },
+  prod_snack_lahoh: {
+    ar: 'دقيق القمح (غلوتين)',
+    en: 'Wheat flour (Gluten)',
+  },
+  prod_snack_pancake: {
+    ar: 'حليب (لاكتوز)، دقيق (غلوتين)',
+    en: 'Milk (Lactose), Flour (Gluten)',
+  },
+};
 
 export const SAUCE_INGREDIENTS_META: Record<string, { ar: string; en: string }> = {
   mod_sauce_chocolate: {
@@ -61,6 +97,33 @@ export const SAUCE_INGREDIENTS_META: Record<string, { ar: string; en: string }> 
   mod_sauce_spicy_chili: {
     ar: 'فلفل حار · ليمون · مايونيز',
     en: 'Hot chili · Lemon · Mayonnaise',
+  },
+};
+
+export const SIGNATURE_CHOICE_INGREDIENTS_META: Record<string, { ar: string; en: string }> = {
+  mod_sig_cup_hibiscus: {
+    ar: 'كركديه · سكر · ليمون · سيروب رمان',
+    en: 'Hibiscus · Sugar · Lemon · Pomegranate syrup',
+  },
+  mod_sig_cup_mojito: {
+    ar: 'مشروب طاقة · ليمون · نعناع · بيرة · مياه غازية',
+    en: 'Energy drink · Lemon · Mint · Malt beverage · Sparkling water',
+  },
+  mod_sig_cup_iced_tea: {
+    ar: 'شاي · سكر · ليمون · سيروب نكهات',
+    en: 'Tea · Sugar · Lemon · Flavored syrup',
+  },
+  mod_sig_bowl_lahoh: {
+    ar: 'دقيق كامل (أبيض + بر) · حلبة · بصل / ثوم',
+    en: 'Whole & white wheat flour · Fenugreek · Onion & garlic',
+  },
+  mod_sig_bowl_pancake: {
+    ar: 'حليب · دقيق · سكر · زيت',
+    en: 'Milk · Flour · Sugar · Oil',
+  },
+  mod_sig_bowl_fries: {
+    ar: 'بهارات حارة · خضروات · زيت زيتون · زيت فول سوداني',
+    en: 'Spicy seasoning · Vegetables · Olive oil · Peanut oil',
   },
 };
 
@@ -141,12 +204,12 @@ export function buildDefaultProducts(ownerUid = 'system'): MenuProduct[] {
     {
       id: 'prod_signature',
       categoryId: 'cat_signature',
-      nameAr: 'Signature',
+      nameAr: 'سيجنتشر',
       nameEn: 'Signature',
       descriptionAr:
-        'كومبو قيشا بايتز: اختر كوب (~400 مل: كركديه، موهيتو، أو آيس تي) + بول (500 مل: لحوح، بان كيك، أو بطاطس) مع إمكانية إضافة الصوصات.',
+        'اختر كوب مشروب (~400 مل) + بول سناك (500 مل) بسعر واحد، مع إمكانية إضافة علب الصوصات.',
       descriptionEn:
-        'Signature combo: choose 1 Cup (~400 ml: Hibiscus, Mojito, or Iced Tea) + 1 Bowl (500 ml: Lahoh, Pancake, or Fries) with optional 60 ml sauces.',
+        'Choose 1 Cold Cup (~400 ml) + 1 Snack Bowl (500 ml) in one stacked combo, plus optional 60 ml sauces.',
       price: 24,
       volumeMl: null,
       volumeApprox: false,
@@ -254,8 +317,8 @@ export function buildDefaultProducts(ownerUid = 'system'): MenuProduct[] {
       price: 9,
       volumeMl: 500,
       volumeApprox: false,
-      imageUrl: '',
-      isPlaceholderImage: true,
+      imageUrl: IMG.lahoh,
+      isPlaceholderImage: false,
       available: true,
       visible: true,
       isApproved: true,
@@ -274,8 +337,8 @@ export function buildDefaultProducts(ownerUid = 'system'): MenuProduct[] {
       price: 12,
       volumeMl: 500,
       volumeApprox: false,
-      imageUrl: '',
-      isPlaceholderImage: true,
+      imageUrl: IMG.pancake,
+      isPlaceholderImage: false,
       available: true,
       visible: true,
       isApproved: true,
@@ -298,8 +361,8 @@ export function buildDefaultProducts(ownerUid = 'system'): MenuProduct[] {
       price: 23,
       volumeMl: 375,
       volumeApprox: false,
-      imageUrl: '',
-      isPlaceholderImage: true,
+      imageUrl: IMG.cheesecake,
+      isPlaceholderImage: false,
       available: true,
       visible: true,
       isApproved: true,
