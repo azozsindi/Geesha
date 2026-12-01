@@ -8,10 +8,12 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  ExternalLink,
   FolderKanban,
   Layers,
   LogIn,
   LogOut,
+  Monitor,
   Package,
   Pencil,
   Plus,
@@ -659,6 +661,36 @@ export function AdminDashboard({
               </button>
             );
           })}
+
+          <div className="hidden lg:block pt-4 mt-2 border-t border-[#F0F0F2] space-y-1.5">
+            <div className="px-3.5 text-[11px] font-semibold text-[#71717A] mb-1">
+              {lang === 'ar' ? 'شاشات العرض' : 'Display Views'}
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('cashier')}
+              className="w-full inline-flex items-center gap-2.5 px-3.5 py-2 rounded-lg text-sm font-medium text-[#5C5C62] hover:bg-[#F3F3F5] hover:text-[#111113] transition-colors cursor-pointer"
+            >
+              <Monitor className="w-4 h-4 shrink-0" />
+              <span>{t(lang, 'navCashier')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('qr')}
+              className="w-full inline-flex items-center gap-2.5 px-3.5 py-2 rounded-lg text-sm font-medium text-[#5C5C62] hover:bg-[#F3F3F5] hover:text-[#111113] transition-colors cursor-pointer"
+            >
+              <QrCode className="w-4 h-4 shrink-0" />
+              <span>{t(lang, 'navQr')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('menu')}
+              className="w-full inline-flex items-center gap-2.5 px-3.5 py-2 rounded-lg text-sm font-medium text-[#5C5C62] hover:bg-[#F3F3F5] hover:text-[#111113] transition-colors cursor-pointer"
+            >
+              <ExternalLink className="w-4 h-4 shrink-0" />
+              <span>{t(lang, 'navMenu')}</span>
+            </button>
+          </div>
 
           <div className="hidden lg:block pt-4 mt-auto border-t border-[#F0F0F2]">
             <button

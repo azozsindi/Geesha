@@ -229,8 +229,8 @@ function AppContent() {
             </span>
           </button>
 
-          {/* Zone 2: Management Links shown ONLY on /admin route */}
-          {view === 'admin' && (
+          {/* Zone 2: Management Links shown ONLY inside authenticated /admin dashboard */}
+          {view === 'admin' && isAdmin && (
             <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-[#5C5C62]">
               {(
                 [
@@ -271,8 +271,8 @@ function AppContent() {
           </div>
         </div>
 
-        {/* Compact Mobile Navigation Row — shown ONLY on /admin route */}
-        {view === 'admin' && (
+        {/* Compact Mobile Navigation Row — shown ONLY inside authenticated /admin dashboard */}
+        {view === 'admin' && isAdmin && (
           <div className="md:hidden border-t border-[#F0F0F2] px-4 py-2 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
             {(
               [

@@ -25,6 +25,16 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
+          // Generate static SPA route entry points so /admin, /cashier, and /qr
+          // never return 404 on Vercel or static hosting.
+          const rootHtml = path.resolve(distDir, 'index.html');
+          if (fs.existsSync(rootHtml)) {
+            for (const route of ['admin', 'cashier', 'qr']) {
+              const routeDir = path.resolve(distDir, route);
+              fs.mkdirSync(routeDir, {recursive: true});
+              fs.copyFileSync(rootHtml, path.resolve(routeDir, 'index.html'));
+            }
+          }
         },
       },
     ],
