@@ -15,7 +15,7 @@ import {
   buildDefaultSettings,
 } from './data/defaultMenu';
 import { t } from './i18n/translations';
-import { auth } from './lib/firebase';
+import { auth, refreshAdminSession } from './lib/firebase';
 import {
   ensureCatalogSeeded,
   subscribeAdminDraft,
@@ -168,6 +168,20 @@ function AppContent() {
     return () => unsub();
   }, [authLoading, user, isAdmin]);
 
+  const handleAuthRefresh = async () => {
+    const refreshed = await refreshAdminSession();
+    setUser(refreshed ? ({ ...refreshed } as User) : null);
+    if (refreshed) {
+      const adminOk = await verifyIsAdmin(refreshed);
+      setIsAdmin(adminOk);
+      if (adminOk) {
+        await ensureCatalogSeeded(refreshed.uid);
+      }
+    } else {
+      setIsAdmin(false);
+    }
+  };
+
   // Official baseline fallback strictly until first Admin login seeds Firestore
   const fallbackCats = useMemo(() => buildDefaultCategories(), []);
   const fallbackProds = useMemo(() => buildDefaultProducts(), []);
@@ -181,8 +195,8 @@ function AppContent() {
   const effectiveToppingPrice =
     pubSettings?.defaultToppingPrice ?? fallbackSettings.defaultToppingPrice;
 
-  // Standalone Mobile QR Menu (zero clutter, zero admin nav)
-  if (view === 'qr') {
+  // Standalone Digital Customer Menu on / and /qr (pure menu — NOT a website)
+  if (view === 'menu' || view === 'qr') {
     return (
       <CustomerMenuView
         mode="qr"
@@ -197,7 +211,7 @@ function AppContent() {
     );
   }
 
-  // Standalone Cashier / Digital Menu Board Display
+  // Standalone Cashier / Digital Menu Board Display on /cashier
   if (view === 'cashier') {
     return (
       <CashierDisplayView
@@ -212,15 +226,14 @@ function AppContent() {
     );
   }
 
+  // Admin Dashboard (/admin)
   return (
     <div className="min-h-screen flex flex-col bg-[#FAFAFA] text-[#111113]">
-      {/* Top Header: Clean Customer Header on /, Management Nav ONLY on /admin */}
       <header className="bg-white border-b border-[#E6E6E8] sticky top-0 z-30 no-print">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-6">
-          {/* Zone 1: Brand Wordmark + Official Logo */}
           <button
             type="button"
-            onClick={() => navigate('menu')}
+            onClick={() => navigate('admin')}
             className="flex items-center gap-3 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <BrandLogo lang={lang} heightClass="h-9 sm:h-10" />
@@ -229,8 +242,7 @@ function AppContent() {
             </span>
           </button>
 
-          {/* Zone 2: Management Links shown ONLY inside authenticated /admin dashboard */}
-          {view === 'admin' && isAdmin && (
+          {isAdmin && (
             <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-[#5C5C62]">
               {(
                 [
@@ -259,7 +271,6 @@ function AppContent() {
             </nav>
           )}
 
-          {/* Zone 3: Language Toggle */}
           <div className="shrink-0">
             <button
               type="button"
@@ -271,8 +282,7 @@ function AppContent() {
           </div>
         </div>
 
-        {/* Compact Mobile Navigation Row — shown ONLY inside authenticated /admin dashboard */}
-        {view === 'admin' && isAdmin && (
+        {isAdmin && (
           <div className="md:hidden border-t border-[#F0F0F2] px-4 py-2 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
             {(
               [
@@ -300,34 +310,20 @@ function AppContent() {
         )}
       </header>
 
-      {/* Main Active View */}
-      {view === 'admin' ? (
-        <AdminDashboard
-          lang={lang}
-          user={user}
-          authLoading={authLoading}
-          isAdmin={isAdmin}
-          draftLoading={!draftReady}
-          categories={draftCategories}
-          products={draftProducts}
-          modifiers={draftModifiers}
-          settings={draftSettings}
-          onToggleLanguage={toggleLanguage}
-          onNavigate={navigate}
-        />
-      ) : (
-        <CustomerMenuView
-          mode="home"
-          lang={lang}
-          categories={effectivePubCategories}
-          products={effectivePubProducts}
-          modifiers={effectivePubModifiers}
-          defaultToppingPrice={effectiveToppingPrice}
-          loading={!pubReady}
-          onToggleLanguage={toggleLanguage}
-          onNavigate={navigate}
-        />
-      )}
+      <AdminDashboard
+        lang={lang}
+        user={user}
+        authLoading={authLoading}
+        isAdmin={isAdmin}
+        draftLoading={!draftReady}
+        categories={draftCategories}
+        products={draftProducts}
+        modifiers={draftModifiers}
+        settings={draftSettings}
+        onToggleLanguage={toggleLanguage}
+        onNavigate={navigate}
+        onAuthRefresh={handleAuthRefresh}
+      />
     </div>
   );
 }

@@ -1,19 +1,21 @@
 import { initializeApp } from 'firebase/app';
 import {
+  createUserWithEmailAndPassword,
   getAuth,
-  GoogleAuthProvider,
-  signInWithPopup,
+  reload,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signOut as firebaseSignOut,
   type User,
 } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
+import { BOOTSTRAPPED_ADMIN_EMAIL } from '../types/menu';
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
-export const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export enum OperationType {
   CREATE = 'create',
@@ -67,9 +69,56 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-export async function signInAdminWithGoogle(): Promise<User> {
-  const result = await signInWithPopup(auth, googleProvider);
+/**
+ * Resolves either a short admin username (e.g., "admin" or "geesha")
+ * or a full email address into the Firebase Auth email identifier.
+ */
+export function resolveAdminEmail(usernameOrEmail: string): string {
+  const normalized = usernameOrEmail.trim().toLowerCase();
+  if (!normalized) return '';
+  if (normalized === 'admin' || normalized === 'geesha') {
+    return BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+  }
+  if (normalized.includes('@')) {
+    return normalized;
+  }
+  return `${normalized}@geesha.admin`;
+}
+
+export async function signInAdminWithCredentials(
+  usernameOrEmail: string,
+  password: string
+): Promise<User> {
+  const email = resolveAdminEmail(usernameOrEmail);
+  const result = await signInWithEmailAndPassword(auth, email, password);
   return result.user;
+}
+
+export async function registerAdminWithCredentials(
+  usernameOrEmail: string,
+  password: string
+): Promise<User> {
+  const email = resolveAdminEmail(usernameOrEmail);
+  const result = await createUserWithEmailAndPassword(auth, email, password);
+  await sendEmailVerification(result.user);
+  return result.user;
+}
+
+export async function sendAdminPasswordReset(usernameOrEmail: string): Promise<void> {
+  const email = resolveAdminEmail(usernameOrEmail);
+  await sendPasswordResetEmail(auth, email);
+}
+
+export async function resendAdminVerificationEmail(user: User): Promise<void> {
+  await sendEmailVerification(user);
+}
+
+export async function refreshAdminSession(): Promise<User | null> {
+  const current = auth.currentUser;
+  if (!current) return null;
+  await reload(current);
+  await current.getIdToken(true);
+  return auth.currentUser;
 }
 
 export async function signOutAdmin(): Promise<void> {

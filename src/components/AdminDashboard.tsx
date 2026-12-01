@@ -10,14 +10,18 @@ import {
   EyeOff,
   ExternalLink,
   FolderKanban,
+  KeyRound,
   Layers,
+  Lock,
   LogIn,
   LogOut,
+  MailCheck,
   Monitor,
   Package,
   Pencil,
   Plus,
   QrCode,
+  RefreshCw,
   RotateCcw,
   Save,
   Search,
@@ -25,6 +29,7 @@ import {
   Sliders,
   Trash2,
   Upload,
+  User as UserIcon,
   X,
 } from 'lucide-react';
 import {
@@ -38,7 +43,13 @@ import {
   type ModifierType,
 } from '../types/menu';
 import { t } from '../i18n/translations';
-import { signInAdminWithGoogle, signOutAdmin } from '../lib/firebase';
+import {
+  registerAdminWithCredentials,
+  resendAdminVerificationEmail,
+  sendAdminPasswordReset,
+  signInAdminWithCredentials,
+  signOutAdmin,
+} from '../lib/firebase';
 import { compressImageFile } from '../lib/imageUtils';
 import {
   createCategory,
@@ -76,6 +87,7 @@ interface AdminDashboardProps {
   settings: MenuSettings | null;
   onToggleLanguage: () => void;
   onNavigate: (view: AppView) => void;
+  onAuthRefresh: () => Promise<void>;
 }
 
 export function AdminDashboard({
@@ -90,9 +102,21 @@ export function AdminDashboard({
   settings,
   onToggleLanguage,
   onNavigate,
+  onAuthRefresh,
 }: AdminDashboardProps) {
   const [activeTab, setActiveTab] = useState<AdminTab>('products');
   const [previewOpen, setPreviewOpen] = useState(false);
+
+  // Username & Password Auth Form State
+  const [authMode, setAuthMode] = useState<'login' | 'setup' | 'reset'>('login');
+  const [usernameInput, setUsernameInput] = useState('admin');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [authSubmitting, setAuthSubmitting] = useState(false);
+  const [authNotice, setAuthNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(
+    null
+  );
 
   // Filters
   const [productCatFilter, setProductCatFilter] = useState<string>('all');
@@ -210,6 +234,126 @@ export function AdminDashboard({
   // Auth Gate Screens
   // =========================================================================
 
+  const formatAuthError = (err: unknown): string => {
+    const raw = err instanceof Error ? err.message : String(err);
+    if (raw.includes('auth/invalid-credential') || raw.includes('auth/wrong-password') || raw.includes('auth/user-not-found')) {
+      return lang === 'ar'
+        ? 'اسم المستخدم أو كلمة المرور غير صحيحة. إذا كانت هذه أول مرة تستخدم فيها كلمة المرور اضغط "إعداد كلمة مرور لأول مرة".'
+        : 'Invalid username or password. If this is your first time using password login, click "First-time password setup".';
+    }
+    if (raw.includes('auth/operation-not-allowed')) {
+      return lang === 'ar'
+        ? 'يرجى تفعيل خيار Email/Password في Firebase Console ← Authentication ← Sign-in method أولاً.'
+        : 'Please enable Email/Password in Firebase Console -> Authentication -> Sign-in method first.';
+    }
+    if (raw.includes('auth/email-already-in-use')) {
+      return lang === 'ar'
+        ? 'هذا الحساب مسجل مسبقاً. اضغط "نسيت كلمة المرور؟" لإرسال رابط تعيين كلمة مرور جديدة إلى بريدك.'
+        : 'This account already exists. Click "Forgot password?" to send a password setup link to your email.';
+    }
+    if (raw.includes('auth/weak-password')) {
+      return lang === 'ar'
+        ? 'كلمة المرور ضعيفة جداً، يرجى اختيار كلمة مرور من 8 أحرف على الأقل.'
+        : 'Password is too weak. Please choose at least 8 characters.';
+    }
+    if (raw.includes('auth/too-many-requests')) {
+      return lang === 'ar'
+        ? 'محاولات كثيرة جداً، يرجى الانتظار قليلاً ثم المحاولة مرة أخرى.'
+        : 'Too many attempts. Please wait a moment and try again.';
+    }
+    if (raw.includes('auth/invalid-email')) {
+      return lang === 'ar'
+        ? 'يرجى إدخال اسم مستخدم صحيح (مثل admin) أو بريد إلكتروني صحيح.'
+        : 'Please enter a valid username (e.g. admin) or email address.';
+    }
+    return raw;
+  };
+
+  const handleAuthFormSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setAuthNotice(null);
+
+    if (!usernameInput.trim()) {
+      setAuthNotice({
+        type: 'error',
+        text: lang === 'ar' ? 'يرجى إدخال اسم المستخدم.' : 'Please enter your username.',
+      });
+      return;
+    }
+
+    if (authMode === 'reset') {
+      setAuthSubmitting(true);
+      try {
+        await sendAdminPasswordReset(usernameInput);
+        setAuthNotice({
+          type: 'success',
+          text:
+            lang === 'ar'
+              ? 'تم إرسال رابط تعيين/إعادة تعيين كلمة المرور إلى بريد المدير. افتح بريدك واختر كلمة المرور ثم سجل الدخول هنا.'
+              : 'Password setup/reset link sent to the admin email. Open your inbox to set your password, then sign in here.',
+        });
+      } catch (err) {
+        setAuthNotice({ type: 'error', text: formatAuthError(err) });
+      } finally {
+        setAuthSubmitting(false);
+      }
+      return;
+    }
+
+    if (passwordInput.length < 6) {
+      setAuthNotice({
+        type: 'error',
+        text:
+          lang === 'ar'
+            ? 'كلمة المرور يجب أن لا تقل عن 6 أحرف.'
+            : 'Password must be at least 6 characters.',
+      });
+      return;
+    }
+
+    if (authMode === 'setup') {
+      if (passwordInput.length < 8) {
+        setAuthNotice({
+          type: 'error',
+          text:
+            lang === 'ar'
+              ? 'لاختيار كلمة مرور قوية، استخدم 8 أحرف على الأقل.'
+              : 'Please choose a strong password with at least 8 characters.',
+        });
+        return;
+      }
+      if (passwordInput !== confirmPasswordInput) {
+        setAuthNotice({
+          type: 'error',
+          text: lang === 'ar' ? 'كلمتا المرور غير متطابقتين.' : 'Passwords do not match.',
+        });
+        return;
+      }
+    }
+
+    setAuthSubmitting(true);
+    try {
+      if (authMode === 'setup') {
+        await registerAdminWithCredentials(usernameInput, passwordInput);
+        setAuthNotice({
+          type: 'success',
+          text:
+            lang === 'ar'
+              ? 'تم إنشاء كلمة المرور وإرسال رابط تفعيل إلى البريد الإلكتروني.'
+              : 'Password created and verification link sent to your email.',
+        });
+      } else {
+        await signInAdminWithCredentials(usernameInput, passwordInput);
+      }
+      setPasswordInput('');
+      setConfirmPasswordInput('');
+    } catch (err) {
+      setAuthNotice({ type: 'error', text: formatAuthError(err) });
+    } finally {
+      setAuthSubmitting(false);
+    }
+  };
+
   if (authLoading) {
     return (
       <div className="min-h-[70vh] flex items-center justify-center p-6">
@@ -220,44 +364,248 @@ export function AdminDashboard({
 
   if (!user) {
     return (
+      <div className="min-h-[82vh] flex items-center justify-center p-4 sm:p-6 bg-[#FAFAFA]">
+        <div className="max-w-md w-full bg-white border border-[#E6E6E8] rounded-2xl p-6 sm:p-8">
+          <div className="text-center mb-6">
+            <div className="flex justify-center mb-4">
+              <BrandLogo lang={lang} heightClass="h-12" />
+            </div>
+            <h1 className="text-xl sm:text-2xl font-bold text-[#111113]">
+              {authMode === 'setup'
+                ? t(lang, 'firstTimeSetupLink')
+                : authMode === 'reset'
+                ? t(lang, 'sendResetBtn')
+                : t(lang, 'adminLoginTitle')}
+            </h1>
+            <p className="text-xs sm:text-sm text-[#5C5C62] leading-relaxed mt-1.5">
+              {authMode === 'setup'
+                ? lang === 'ar'
+                  ? 'أنشئ كلمة مرور لحساب المدير (اسم المستخدم الافتراضي: admin).'
+                  : 'Create a password for your admin account (default username: admin).'
+                : authMode === 'reset'
+                ? lang === 'ar'
+                  ? 'أدخل اسم المستخدم (admin) أو بريد المدير لإرسال رابط تعيين كلمة المرور.'
+                  : 'Enter username (admin) or admin email to receive a password setup link.'
+                : t(lang, 'adminLoginSubtitle')}
+            </p>
+          </div>
+
+          <form onSubmit={handleAuthFormSubmit} className="space-y-4">
+            <div>
+              <label className="block text-xs font-semibold text-[#111113] mb-1.5">
+                {t(lang, 'usernameLabel')}
+              </label>
+              <div className="relative">
+                <UserIcon className="w-4 h-4 text-[#71717A] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
+                <input
+                  type="text"
+                  dir="ltr"
+                  autoComplete="username"
+                  required
+                  value={usernameInput}
+                  onChange={(e) => setUsernameInput(e.target.value)}
+                  placeholder={t(lang, 'usernamePlaceholder')}
+                  className="w-full ps-10 pe-3.5 py-2.5 text-sm bg-[#FAFAFA] focus:bg-white border border-[#E6E6E8] focus:border-[#111113] rounded-lg focus:outline-none text-[#111113]"
+                />
+              </div>
+            </div>
+
+            {authMode !== 'reset' && (
+              <div>
+                <label className="block text-xs font-semibold text-[#111113] mb-1.5">
+                  {t(lang, 'passwordLabel')}
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-[#71717A] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    dir="ltr"
+                    autoComplete={authMode === 'setup' ? 'new-password' : 'current-password'}
+                    required
+                    value={passwordInput}
+                    onChange={(e) => setPasswordInput(e.target.value)}
+                    placeholder="••••••••"
+                    className="w-full ps-10 pe-10 py-2.5 text-sm bg-[#FAFAFA] focus:bg-white border border-[#E6E6E8] focus:border-[#111113] rounded-lg focus:outline-none text-[#111113]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    className="absolute top-1/2 -translate-y-1/2 end-3 text-[#71717A] hover:text-[#111113] cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {authMode === 'setup' && (
+              <div>
+                <label className="block text-xs font-semibold text-[#111113] mb-1.5">
+                  {t(lang, 'confirmPasswordLabel')}
+                </label>
+                <div className="relative">
+                  <KeyRound className="w-4 h-4 text-[#71717A] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    dir="ltr"
+                    autoComplete="new-password"
+                    required
+                    value={confirmPasswordInput}
+                    onChange={(e) => setConfirmPasswordInput(e.target.value)}
+                    placeholder="••••••••"
+                    className="w-full ps-10 pe-3.5 py-2.5 text-sm bg-[#FAFAFA] focus:bg-white border border-[#E6E6E8] focus:border-[#111113] rounded-lg focus:outline-none text-[#111113]"
+                  />
+                </div>
+              </div>
+            )}
+
+            {authNotice && (
+              <div
+                className={`p-3 rounded-lg text-xs leading-relaxed border ${
+                  authNotice.type === 'success'
+                    ? 'bg-[#FAFAFA] border-[#111113] text-[#111113]'
+                    : 'bg-[#111113] border-[#111113] text-white'
+                }`}
+              >
+                {authNotice.text}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={authSubmitting}
+              className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#111113] hover:bg-[#27272A] disabled:opacity-60 text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
+            >
+              <LogIn className="w-4 h-4" />
+              <span>
+                {authSubmitting
+                  ? t(lang, 'signingIn')
+                  : authMode === 'setup'
+                  ? t(lang, 'setupPasswordBtn')
+                  : authMode === 'reset'
+                  ? t(lang, 'sendResetBtn')
+                  : t(lang, 'signInBtn')}
+              </span>
+            </button>
+          </form>
+
+          <div className="mt-5 pt-4 border-t border-[#F0F0F2] flex flex-wrap items-center justify-between gap-2 text-xs">
+            {authMode === 'login' ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('setup');
+                    setAuthNotice(null);
+                  }}
+                  className="text-[#5C5C62] hover:text-[#111113] font-medium cursor-pointer"
+                >
+                  {t(lang, 'firstTimeSetupLink')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('reset');
+                    setAuthNotice(null);
+                  }}
+                  className="text-[#5C5C62] hover:text-[#111113] font-medium cursor-pointer"
+                >
+                  {t(lang, 'forgotPasswordLink')}
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('login');
+                  setAuthNotice(null);
+                }}
+                className="text-[#111113] font-semibold cursor-pointer mx-auto"
+              >
+                {t(lang, 'backToSignIn')}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!user.emailVerified) {
+    return (
       <div className="min-h-[80vh] flex items-center justify-center p-6 bg-[#FAFAFA]">
         <div className="max-w-md w-full bg-white border border-[#E6E6E8] rounded-2xl p-8 text-center">
-          <div className="flex justify-center mb-5">
-            <BrandLogo lang={lang} variant="dual" heightClass="h-12" />
-          </div>
-          <h1 className="text-2xl font-bold text-[#111113] mb-2">
-            {t(lang, 'adminLoginTitle')}
+          <MailCheck className="w-10 h-10 text-[#111113] mx-auto mb-4" />
+          <h1 className="text-xl font-bold text-[#111113] mb-2">
+            {lang === 'ar' ? 'تأكيد حساب المدير' : 'Verify Admin Email'}
           </h1>
-          <p className="text-sm text-[#5C5C62] leading-relaxed mb-7">
-            {t(lang, 'adminLoginSubtitle')}
+          <p className="text-sm text-[#5C5C62] leading-relaxed mb-3">
+            {lang === 'ar'
+              ? 'تم إرسال رابط تفعيل إلى بريد المدير لحماية لوحة التحكم. اضغط على الرابط في بريدك ثم اضغط "تم التفعيل" للدخول.'
+              : 'A verification link has been sent to the admin email. Open the link in your inbox, then click "I have verified" below.'}
           </p>
-          <button
-            type="button"
-            onClick={async () => {
-              try {
-                await signInAdminWithGoogle();
-              } catch (err) {
-                const msg = err instanceof Error ? err.message : 'Sign-in failed';
-                if (msg.includes('unauthorized-domain')) {
-                  showNotice(
-                    'error',
-                    lang === 'ar'
-                      ? `يرجى إضافة النطاق (${window.location.hostname}) إلى Authorized domains في إعدادات Firebase Authentication.`
-                      : `Please add "${window.location.hostname}" to Authorized domains in Firebase Authentication settings.`
-                  );
-                } else {
-                  showNotice('error', msg);
-                }
-              }
-            }}
-            className="w-full inline-flex items-center justify-center gap-2.5 px-5 py-3 bg-[#111113] hover:bg-[#27272A] text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
-          >
-            <LogIn className="w-4 h-4" />
-            <span>{t(lang, 'signInGoogle')}</span>
-          </button>
-          {feedback?.type === 'error' && (
-            <p className="mt-4 text-xs text-[#111113] font-medium leading-relaxed">{feedback.text}</p>
+          <p className="text-xs font-mono-num text-[#71717A] mb-6" dir="ltr">
+            {user.email}
+          </p>
+
+          {authNotice && (
+            <div className="mb-4 p-3 rounded-lg text-xs border border-[#111113] bg-[#FAFAFA] text-[#111113]">
+              {authNotice.text}
+            </div>
           )}
+
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              disabled={authSubmitting}
+              onClick={async () => {
+                setAuthSubmitting(true);
+                setAuthNotice(null);
+                try {
+                  await onAuthRefresh();
+                } finally {
+                  setAuthSubmitting(false);
+                }
+              }}
+              className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#111113] hover:bg-[#27272A] text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
+            >
+              <RefreshCw className="w-4 h-4" />
+              <span>{lang === 'ar' ? 'تم التفعيل — دخول الآن' : "I've Verified — Continue"}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={authSubmitting}
+              onClick={async () => {
+                setAuthSubmitting(true);
+                try {
+                  await resendAdminVerificationEmail(user);
+                  setAuthNotice({
+                    type: 'success',
+                    text:
+                      lang === 'ar'
+                        ? 'تم إعادة إرسال رابط التفعيل إلى بريدك.'
+                        : 'Verification email resent.',
+                  });
+                } catch (err) {
+                  setAuthNotice({ type: 'error', text: formatAuthError(err) });
+                } finally {
+                  setAuthSubmitting(false);
+                }
+              }}
+              className="w-full px-5 py-2.5 bg-white hover:bg-[#F3F3F5] text-[#111113] border border-[#D4D4D8] text-sm font-semibold rounded-lg transition-colors cursor-pointer"
+            >
+              {lang === 'ar' ? 'إعادة إرسال رابط التفعيل' : 'Resend Verification Email'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => signOutAdmin()}
+              className="w-full px-5 py-2 text-xs font-medium text-[#5C5C62] hover:text-[#111113] cursor-pointer"
+            >
+              {t(lang, 'signOut')}
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -274,7 +622,9 @@ export function AdminDashboard({
           <p className="text-sm text-[#5C5C62] leading-relaxed mb-4">
             {t(lang, 'accessDeniedDesc')}
           </p>
-          <p className="text-xs font-mono-num text-[#71717A] mb-6">{user.email}</p>
+          <p className="text-xs font-mono-num text-[#71717A] mb-6" dir="ltr">
+            {user.email}
+          </p>
           <button
             type="button"
             onClick={() => signOutAdmin()}

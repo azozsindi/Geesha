@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, Eye, Search, SlidersHorizontal, X } from 'lucide-react';
+import { Eye, Search, SlidersHorizontal, X } from 'lucide-react';
 import {
   type AppView,
   type Language,
@@ -35,7 +35,6 @@ export function CustomerMenuView({
   defaultToppingPrice,
   loading,
   onToggleLanguage,
-  onNavigate,
   onExitPreview,
 }: CustomerMenuViewProps) {
   const [activeCategoryId, setActiveCategoryId] = useState<string>('all');
@@ -87,30 +86,20 @@ export function CustomerMenuView({
     return activeMenuCategories.filter((c) => c.id === activeCategoryId);
   }, [activeMenuCategories, activeCategoryId]);
 
-  const signatureHighlight = useMemo(
-    () =>
-      approvedVisibleProducts.find((p) => p.id === 'prod_signature') ||
-      approvedVisibleProducts[0] ||
-      null,
-    [approvedVisibleProducts]
-  );
-
-  const DirectionArrow = lang === 'ar' ? ArrowLeft : ArrowRight;
-
   return (
     <div className="min-h-screen bg-[#FAFAFA] text-[#111113] flex flex-col">
-      {/* Draft Preview Banner */}
+      {/* Draft Preview Banner (Admin preview only) */}
       {mode === 'preview' && (
-        <div className="bg-[#111113] text-white px-4 py-3 sticky top-0 z-40">
-          <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 text-sm">
+        <div className="bg-[#111113] text-white px-4 py-2.5 sticky top-0 z-40">
+          <div className="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs sm:text-sm">
               <Eye className="w-4 h-4 text-white shrink-0" />
               <span>{t(lang, 'previewModeBanner')}</span>
             </div>
             <button
               type="button"
               onClick={onExitPreview}
-              className="px-4 py-1.5 bg-white text-[#111113] text-xs font-semibold rounded-lg hover:bg-[#F3F3F5] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="px-3.5 py-1.5 bg-white text-[#111113] text-xs font-semibold rounded-lg hover:bg-[#F3F3F5] transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               {t(lang, 'exitPreview')}
             </button>
@@ -118,190 +107,118 @@ export function CustomerMenuView({
         </div>
       )}
 
-      {/* Standalone Mobile QR Menu Compact Header (keeps mobile sticky <= 15% viewport) */}
-      {mode === 'qr' && (
-        <header className="bg-white border-b border-[#E6E6E8] sticky top-0 z-30">
-          <div className="max-w-5xl mx-auto px-4 h-16 flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3 min-w-0">
-              <BrandLogo lang={lang} heightClass="h-9 sm:h-10" className="shrink-0" />
-              <span className="text-sm sm:text-base font-bold text-[#111113] truncate">
-                {t(lang, 'brandFull')}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={onToggleLanguage}
-              className="px-3.5 py-2 text-xs font-semibold text-[#111113] bg-[#F3F3F5] hover:bg-[#E6E6E8] rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              {t(lang, 'switchLang')}
-            </button>
-          </div>
-        </header>
-      )}
-
-      {/* Homepage Editorial Hero */}
-      {mode === 'home' && (
-        <section className="bg-white border-b border-[#E6E6E8]">
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-14">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
-              {/* Brand Copy & Primary Focal Action */}
-              <div className="lg:col-span-6 flex flex-col justify-center">
-                <div className="mb-6">
-                  <BrandLogo lang={lang} variant="dual" heightClass="h-14 sm:h-16" />
-                </div>
-                <p className="text-xs font-medium text-[#5C5C62] mb-2">
-                  {t(lang, 'foodTruckSubtitle')}
-                </p>
-                <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-[#111113] leading-[1.15] [text-wrap:balance] mb-4">
-                  {t(lang, 'brandFull')}
-                </h1>
-                <p className="text-base text-[#5C5C62] leading-relaxed max-w-xl mb-8">
-                  {t(lang, 'heroTagline')}
-                </p>
-
-                <div className="flex flex-wrap items-center gap-3">
-                  <a
-                    href="#menu-catalog"
-                    className="inline-flex items-center gap-2 px-6 py-3 bg-[#111113] hover:bg-[#27272A] text-white text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
-                  >
-                    <span>{t(lang, 'heroExploreMenu')}</span>
-                    <DirectionArrow className="w-4 h-4" />
-                  </a>
-                </div>
+      {/* Compact Digital Menu Header — Direct Menu Branding, Zero Website Chrome */}
+      <header className="bg-white border-b border-[#E6E6E8] sticky top-0 z-30">
+        <div className="max-w-4xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <BrandLogo lang={lang} heightClass="h-8 sm:h-9" className="shrink-0" />
+            <div className="min-w-0 leading-tight">
+              <div className="text-sm font-bold text-[#111113] truncate">
+                {lang === 'ar' ? t(lang, 'brandAr') : t(lang, 'brandEn')}
               </div>
-
-              {/* Signature Studio Showcase */}
-              <div className="lg:col-span-6">
-                {signatureHighlight && (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedProduct(signatureHighlight)}
-                    className="group relative w-full h-full min-h-[260px] lg:min-h-[340px] rounded-xl overflow-hidden border border-[#E6E6E8] bg-[#F3F3F5] text-start cursor-pointer block"
-                  >
-                    <ProductImage
-                      src={signatureHighlight.imageUrl}
-                      alt={lang === 'ar' ? signatureHighlight.nameAr : signatureHighlight.nameEn}
-                      isPlaceholder={signatureHighlight.isPlaceholderImage}
-                      lang={lang}
-                      className="w-full h-full min-h-[260px] lg:min-h-[340px]"
-                    />
-                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent p-6 text-white">
-                      <div className="flex items-end justify-between gap-4">
-                        <div>
-                          <div className="text-xs text-white/80 mb-1">
-                            {lang === 'ar'
-                              ? 'سيجنتشر · كوب ~400 مل + بول 500 مل'
-                              : 'Signature · Cup ~400 ml + Bowl 500 ml'}
-                          </div>
-                          <div className="text-2xl font-bold font-display">
-                            {lang === 'ar'
-                              ? signatureHighlight.nameAr
-                              : signatureHighlight.nameEn}
-                          </div>
-                        </div>
-                        {signatureHighlight.price !== null && (
-                          <div className="font-mono-num text-2xl font-bold text-white shrink-0">
-                            {signatureHighlight.price}{' '}
-                            <span className="text-sm font-medium text-white/85">SAR</span>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </button>
-                )}
+              <div className="text-[11px] text-[#71717A] truncate">
+                {lang === 'ar' ? 'قائمة الطعام' : 'Digital Menu'}
               </div>
             </div>
           </div>
-        </section>
-      )}
 
-      {/* Category Filter Bar & Search */}
-      <section
-        id="menu-catalog"
-        className={`bg-[#FAFAFA] border-b border-[#E6E6E8] ${
-          mode === 'qr' ? 'md:sticky md:top-16 z-20' : 'md:sticky md:top-16 z-20'
-        }`}
-      >
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            {/* Horizontal Category Tabs */}
-            <div
-              className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5"
-              role="tablist"
-              aria-label={t(lang, 'navMenu')}
-            >
+          <button
+            type="button"
+            onClick={onToggleLanguage}
+            className="px-3.5 py-1.5 text-xs font-semibold text-white bg-[#111113] hover:bg-[#27272A] rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            {t(lang, 'switchLang')}
+          </button>
+        </div>
+      </header>
+
+      {/* Menu Category Strip & Instant Search */}
+      <section className="bg-white border-b border-[#E6E6E8] md:sticky md:top-14 z-20">
+        <div className="max-w-4xl mx-auto px-4 py-2.5 space-y-2.5">
+          {/* Search Input */}
+          <div className="relative">
+            <Search className="w-4 h-4 text-[#71717A] absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={t(lang, 'searchPlaceholder')}
+              className="w-full ps-9 pe-8 py-2 text-sm bg-[#FAFAFA] border border-[#E6E6E8] rounded-lg text-[#111113] placeholder:text-[#71717A] focus:outline-none focus:bg-white focus:border-[#111113]"
+            />
+            {searchQuery && (
               <button
                 type="button"
-                role="tab"
-                aria-selected={activeCategoryId === 'all'}
-                onClick={() => setActiveCategoryId('all')}
-                className={`px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeCategoryId === 'all'
-                    ? 'bg-[#111113] text-white'
-                    : 'bg-white text-[#5C5C62] border border-[#E6E6E8] hover:text-[#111113]'
-                }`}
+                onClick={() => setSearchQuery('')}
+                aria-label={t(lang, 'close')}
+                className="absolute top-1/2 -translate-y-1/2 end-2.5 text-[#71717A] hover:text-[#111113] cursor-pointer"
               >
-                {t(lang, 'allCategories')}
+                <X className="w-4 h-4" />
               </button>
-              {activeMenuCategories.map((cat) => {
-                const isSelected = activeCategoryId === cat.id;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={isSelected}
-                    onClick={() => setActiveCategoryId(cat.id)}
-                    className={`px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      isSelected
-                        ? 'bg-[#111113] text-white'
-                        : 'bg-white text-[#5C5C62] border border-[#E6E6E8] hover:text-[#111113]'
-                    }`}
-                  >
-                    {lang === 'ar' ? cat.nameAr : cat.nameEn}
-                  </button>
-                );
-              })}
-            </div>
+            )}
+          </div>
 
-            {/* Clean Search Input */}
-            <div className="relative sm:w-64 shrink-0">
-              <Search className="w-4 h-4 text-[#71717A] absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={t(lang, 'searchPlaceholder')}
-                className="w-full ps-9 pe-8 py-2 text-sm bg-white border border-[#E6E6E8] rounded-lg text-[#111113] placeholder:text-[#71717A] focus:outline-none focus:border-[#111113]"
-              />
-              {searchQuery && (
+          {/* Horizontal Category Tabs */}
+          <div
+            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+            role="tablist"
+            aria-label={t(lang, 'navMenu')}
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeCategoryId === 'all'}
+              onClick={() => setActiveCategoryId('all')}
+              className={`px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                activeCategoryId === 'all'
+                  ? 'bg-[#111113] text-white'
+                  : 'bg-[#FAFAFA] text-[#5C5C62] border border-[#E6E6E8] hover:text-[#111113]'
+              }`}
+            >
+              {t(lang, 'allCategories')}
+            </button>
+            {activeMenuCategories.map((cat) => {
+              const isSelected = activeCategoryId === cat.id;
+              const rawLabel = lang === 'ar' ? cat.nameAr : cat.nameEn;
+              const cleanTabLabel = rawLabel
+                .replace(/\s*[–—\-·|]\s*~?\d+\s*(?:مل|ml)(?=\s|$)/gi, '')
+                .replace(/\s*\(\s*~?\d+\s*(?:مل|ml)\s*\)/gi, '')
+                .replace(/\s+~?\d+\s*(?:مل|ml)(?=\s|$)/gi, '')
+                .trim();
+              return (
                 <button
+                  key={cat.id}
                   type="button"
-                  onClick={() => setSearchQuery('')}
-                  aria-label={t(lang, 'close')}
-                  className="absolute top-1/2 -translate-y-1/2 end-2.5 text-[#71717A] hover:text-[#111113] cursor-pointer"
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => setActiveCategoryId(cat.id)}
+                  className={`px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    isSelected
+                      ? 'bg-[#111113] text-white'
+                      : 'bg-[#FAFAFA] text-[#5C5C62] border border-[#E6E6E8] hover:text-[#111113]'
+                  }`}
                 >
-                  <X className="w-4 h-4" />
+                  {cleanTabLabel}
                 </button>
-              )}
-            </div>
+              );
+            })}
           </div>
         </div>
       </section>
 
-      {/* Main Menu Catalog */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-12">
+      {/* Main Digital Menu List */}
+      <main className="flex-1 max-w-4xl w-full mx-auto px-4 py-5 sm:py-6 space-y-8">
         {loading ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
             {Array.from({ length: 6 }).map((_, idx) => (
               <div
                 key={idx}
-                className="bg-white border border-[#E6E6E8] rounded-xl overflow-hidden animate-pulse"
+                className="bg-white border border-[#E6E6E8] rounded-xl p-3 flex items-center gap-3.5 animate-pulse"
               >
-                <div className="aspect-[4/3] bg-[#EEEEF0]" />
-                <div className="p-4 space-y-3">
-                  <div className="h-4 w-24 bg-[#EEEEF0] rounded" />
-                  <div className="h-5 w-40 bg-[#EEEEF0] rounded" />
+                <div className="w-24 h-24 rounded-lg bg-[#EEEEF0] shrink-0" />
+                <div className="flex-1 space-y-2.5">
+                  <div className="h-4 w-32 bg-[#EEEEF0] rounded" />
+                  <div className="h-3 w-44 bg-[#EEEEF0] rounded" />
+                  <div className="h-4 w-16 bg-[#EEEEF0] rounded" />
                 </div>
               </div>
             ))}
@@ -309,7 +226,7 @@ export function CustomerMenuView({
         ) : (
           <>
             {categoriesToRender.map((category) => {
-              // Special rendering for TOPPINGS & EXTRAS section
+              // Special Menu List for 60ml Sauce Cups / Extras
               if (category.id === 'cat_toppings') {
                 const catTitle = lang === 'ar' ? category.nameAr : category.nameEn;
                 const catSub = lang === 'ar' ? category.subtitleAr : category.subtitleEn;
@@ -328,45 +245,28 @@ export function CustomerMenuView({
                 }
 
                 return (
-                  <section key={category.id} className="space-y-5">
-                    <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-[#E6E6E8]">
+                  <section key={category.id} className="space-y-3">
+                    <div className="flex items-baseline justify-between gap-2 pb-2 border-b border-[#E6E6E8]">
                       <div>
-                        <h2 className="text-xl sm:text-2xl font-bold text-[#111113]">
+                        <h2 className="text-base sm:text-lg font-bold text-[#111113]">
                           {catTitle}
                         </h2>
-                        {catSub && <p className="text-sm text-[#5C5C62] mt-0.5">{catSub}</p>}
+                        {catSub && <p className="text-xs text-[#71717A] mt-0.5">{catSub}</p>}
                       </div>
-                      <span className="font-mono-num text-base font-bold text-[#111113]">
+                      <span className="font-mono-num text-sm font-bold text-[#111113] shrink-0">
                         {defaultToppingPrice} {t(lang, 'sarCode')}
                       </span>
                     </div>
 
-                    <div className="bg-white border border-[#E6E6E8] rounded-xl p-6">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-[#F0F0F2]">
-                        <div>
-                          <h3 className="text-base font-semibold text-[#111113]">
-                            {t(lang, 'toppingStandardRuleTitle')}
-                          </h3>
-                          <p className="text-sm text-[#5C5C62] mt-1">
-                            {t(lang, 'toppingStandardRuleDesc')}
-                          </p>
-                        </div>
-                        <div className="font-mono-num text-2xl font-bold text-[#111113] shrink-0">
-                          {defaultToppingPrice}{' '}
-                          <span className="text-sm font-semibold text-[#5C5C62]">
-                            {t(lang, 'sarCode')}
-                          </span>
-                        </div>
-                      </div>
-
+                    <div className="bg-white border border-[#E6E6E8] rounded-xl px-4 py-2">
                       {approvedToppings.length > 0 ? (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-3 pt-5">
+                        <div className="grid grid-cols-1 md:grid-cols-2 md:gap-x-6 divide-y divide-[#F2F2F4]">
                           {approvedToppings.map((top) => {
                             const meta = SAUCE_INGREDIENTS_META[top.id];
                             return (
                               <div
                                 key={top.id}
-                                className="flex items-start justify-between gap-4 py-2.5 border-b border-[#F4F4F6] text-sm"
+                                className="flex items-start justify-between gap-3 py-3 text-sm"
                               >
                                 <div className="min-w-0">
                                   <div className="font-semibold text-[#111113]">
@@ -386,7 +286,7 @@ export function CustomerMenuView({
                           })}
                         </div>
                       ) : (
-                        <p className="text-xs text-[#5C5C62] pt-4">
+                        <p className="text-xs text-[#5C5C62] py-3">
                           {t(lang, 'noModifiersYet')}
                         </p>
                       )}
@@ -402,19 +302,20 @@ export function CustomerMenuView({
               const catSub = lang === 'ar' ? category.subtitleAr : category.subtitleEn;
 
               return (
-                <section key={category.id} className="space-y-5">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-[#E6E6E8]">
+                <section key={category.id} className="space-y-3">
+                  <div className="flex items-baseline justify-between gap-2 pb-2 border-b border-[#E6E6E8]">
                     <div>
-                      <h2 className="text-xl sm:text-2xl font-bold text-[#111113]">{catTitle}</h2>
-                      {catSub && <p className="text-sm text-[#5C5C62] mt-0.5">{catSub}</p>}
+                      <h2 className="text-base sm:text-lg font-bold text-[#111113]">{catTitle}</h2>
+                      {catSub && <p className="text-xs text-[#71717A] mt-0.5">{catSub}</p>}
                     </div>
-                    <span className="text-xs text-[#71717A] tabular-nums">
+                    <span className="text-[11px] text-[#71717A] tabular-nums shrink-0">
                       {catProducts.length}{' '}
-                      {lang === 'ar' ? 'منتج' : catProducts.length === 1 ? 'item' : 'items'}
+                      {lang === 'ar' ? 'صنف' : catProducts.length === 1 ? 'item' : 'items'}
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {/* Clean Restaurant Digital Menu Cards (Compact Horizontal Rows) */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                     {catProducts.map((product) => {
                       const title = lang === 'ar' ? product.nameAr : product.nameEn;
                       const secondary = lang === 'ar' ? product.nameEn : product.nameAr;
@@ -430,76 +331,77 @@ export function CustomerMenuView({
                         <article
                           key={product.id}
                           onClick={() => setSelectedProduct(product)}
-                          className={`group bg-white border border-[#E6E6E8] rounded-xl overflow-hidden flex flex-col transition-all duration-150 cursor-pointer hover:-translate-y-0.5 hover:border-[#C4C4CA] ${
-                            !product.available ? 'opacity-75' : ''
+                          className={`group bg-white border border-[#E6E6E8] hover:border-[#111113] rounded-xl p-3 flex items-stretch gap-3.5 transition-colors cursor-pointer ${
+                            !product.available ? 'opacity-65' : ''
                           }`}
                         >
-                          <ProductImage
-                            src={product.imageUrl}
-                            alt={title}
-                            isPlaceholder={product.isPlaceholderImage}
-                            lang={lang}
-                            className="aspect-[4/3] w-full"
-                          />
+                          {/* Compact Appetizing Item Photo */}
+                          <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-lg overflow-hidden shrink-0 border border-[#F0F0F2]">
+                            <ProductImage
+                              src={product.imageUrl}
+                              alt={title}
+                              isPlaceholder={product.isPlaceholderImage}
+                              lang={lang}
+                              compact
+                              className="w-full h-full"
+                            />
+                          </div>
 
-                          <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-4">
+                          {/* Menu Item Text & Price */}
+                          <div className="flex-1 min-w-0 flex flex-col justify-between gap-2 py-0.5">
                             <div>
-                              {/* Clean unboxed typographic metadata (Zero-Pill discipline) */}
-                              <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-xs text-[#5C5C62] mb-1.5">
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <h3 className="text-base font-bold text-[#111113] leading-snug truncate">
+                                    {title}
+                                  </h3>
+                                  {secondary && secondary.toLowerCase() !== title.toLowerCase() && (
+                                    <p className="text-[11px] text-[#71717A] font-display truncate">
+                                      {secondary}
+                                    </p>
+                                  )}
+                                </div>
                                 {product.volumeMl !== null && (
-                                  <span className="tabular-nums">
+                                  <span className="text-[11px] font-mono-num text-[#71717A] whitespace-nowrap shrink-0">
                                     {product.volumeApprox ? '~' : ''}
                                     {product.volumeMl} {t(lang, 'ml')}
                                   </span>
                                 )}
-                                {product.volumeMl !== null && <span aria-hidden="true">·</span>}
-                                <span
-                                  className={
-                                    product.available
-                                      ? 'text-[#111113] font-medium'
-                                      : 'text-[#71717A] line-through'
-                                  }
-                                >
-                                  {product.available
-                                    ? t(lang, 'available')
-                                    : t(lang, 'unavailable')}
-                                </span>
                               </div>
 
-                              <h3 className="text-lg font-bold text-[#111113] leading-snug">
-                                {title}
-                              </h3>
-                              {secondary && secondary.toLowerCase() !== title.toLowerCase() && (
-                                <p className="text-xs text-[#71717A] font-display mt-0.5">
-                                  {secondary}
-                                </p>
-                              )}
-
                               {description && (
-                                <p className="text-sm text-[#5C5C62] mt-2 line-clamp-2 leading-relaxed">
+                                <p className="text-xs text-[#5C5C62] mt-1.5 line-clamp-2 leading-relaxed">
                                   {description}
                                 </p>
                               )}
                             </div>
 
-                            <div className="pt-3 border-t border-[#F2F2F4] flex items-center justify-between gap-3">
-                              {product.price !== null ? (
-                                <div className="font-mono-num text-xl font-bold text-[#111113]">
-                                  {product.price}{' '}
-                                  <span className="text-xs font-semibold text-[#5C5C62]">
-                                    {t(lang, 'sarCode')}
+                            <div className="flex items-center justify-between gap-2 pt-1">
+                              <div className="flex items-center gap-2">
+                                {product.price !== null ? (
+                                  <div className="font-mono-num text-base sm:text-lg font-bold text-[#111113]">
+                                    {product.price}{' '}
+                                    <span className="text-[11px] font-semibold text-[#5C5C62]">
+                                      {t(lang, 'sarCode')}
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <span className="text-xs font-medium text-[#71717A]">
+                                    {t(lang, 'priceAtCounter')}
                                   </span>
-                                </div>
-                              ) : (
-                                <div className="text-xs font-medium text-[#71717A]">
-                                  {t(lang, 'priceAtCounter')}
-                                </div>
-                              )}
+                                )}
+
+                                {!product.available && (
+                                  <span className="text-[11px] font-medium text-[#71717A] line-through">
+                                    {t(lang, 'unavailable')}
+                                  </span>
+                                )}
+                              </div>
 
                               {hasLinkedMods && (
-                                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#5C5C62] group-hover:text-[#111113] transition-colors">
-                                  <SlidersHorizontal className="w-3.5 h-3.5" />
-                                  <span>{t(lang, 'viewDetails')}</span>
+                                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#5C5C62] group-hover:text-[#111113] transition-colors shrink-0">
+                                  <SlidersHorizontal className="w-3 h-3" />
+                                  <span>{lang === 'ar' ? 'خيارات' : 'Options'}</span>
                                 </span>
                               )}
                             </div>
@@ -513,7 +415,7 @@ export function CustomerMenuView({
             })}
 
             {filteredProducts.length === 0 && activeCategoryId !== 'cat_toppings' && (
-              <div className="bg-white border border-[#E6E6E8] rounded-xl p-10 text-center">
+              <div className="bg-white border border-[#E6E6E8] rounded-xl p-8 text-center">
                 <p className="text-sm text-[#5C5C62]">
                   {searchQuery.trim() ? t(lang, 'noSearchResults') : t(lang, 'emptyCategory')}
                 </p>
@@ -523,20 +425,10 @@ export function CustomerMenuView({
         )}
       </main>
 
-      {/* Clean Minimal Footer */}
-      <footer className="bg-white border-t border-[#E6E6E8] mt-12">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <BrandLogo lang={lang} heightClass="h-8" />
-            <span className="text-sm font-semibold text-[#111113]">
-              {t(lang, 'footerBuiltFor')}
-            </span>
-          </div>
-          <p className="text-xs text-[#71717A]">
-            © {new Date().getFullYear()} {t(lang, 'brandFull')} · {t(lang, 'footerRights')}
-          </p>
-        </div>
-      </footer>
+      {/* Minimal Menu Footnote */}
+      <div className="py-5 text-center text-[11px] text-[#71717A] border-t border-[#ECECEE] bg-white">
+        {t(lang, 'brandFull')} · {lang === 'ar' ? 'جميع الأسعار بالريال السعودي SAR' : 'All prices in SAR'}
+      </div>
 
       {/* Product Detail & Modifier Selection Modal */}
       <ProductDetailModal
