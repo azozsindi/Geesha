@@ -1,12 +1,22 @@
-import type { Timestamp } from 'firebase/firestore';
-
 export type Language = 'ar' | 'en';
 
 export type AppView = 'menu' | 'qr' | 'cashier' | 'admin';
 
 export type ModifierType = 'flavor' | 'topping' | 'option';
 
-// Synchronized verbatim with firebase-blueprint.json & firestore.rules
+export type MenuTimestamp = string | number | null;
+
+export interface AdminUser {
+  uid: string;
+  username: string;
+}
+
+export interface AdminAuthStatus {
+  configured: boolean;
+  usesEnvCredentials: boolean;
+  defaultUsername: string;
+}
+
 export const SCHEMA_LIMITS = {
   ID_REGEX: /^[a-zA-Z0-9_-]+$/,
   ID_MAX: 128,
@@ -24,8 +34,6 @@ export const SCHEMA_LIMITS = {
 export const OFFICIAL_LOGO_PATH =
   '/assets/aistudio/WhatsApp_Image_2026-12-02_at_12.25.19_AM_9b1b252f.jpeg';
 
-export const BOOTSTRAPPED_ADMIN_EMAIL = 'AzozSindi23@gmail.com';
-
 export interface MenuCategory {
   id: string;
   nameAr: string;
@@ -36,8 +44,8 @@ export interface MenuCategory {
   sortOrder: number;
   visible: boolean;
   ownerUid: string;
-  createdAt?: Timestamp | null;
-  updatedAt?: Timestamp | null;
+  createdAt?: MenuTimestamp;
+  updatedAt?: MenuTimestamp;
 }
 
 export interface MenuProduct {
@@ -59,8 +67,8 @@ export interface MenuProduct {
   supportsModifiers: boolean;
   sortOrder: number;
   ownerUid: string;
-  createdAt?: Timestamp | null;
-  updatedAt?: Timestamp | null;
+  createdAt?: MenuTimestamp;
+  updatedAt?: MenuTimestamp;
 }
 
 export interface MenuModifier {
@@ -74,8 +82,8 @@ export interface MenuModifier {
   isApproved: boolean;
   sortOrder: number;
   ownerUid: string;
-  createdAt?: Timestamp | null;
-  updatedAt?: Timestamp | null;
+  createdAt?: MenuTimestamp;
+  updatedAt?: MenuTimestamp;
 }
 
 export interface MenuSettings {
@@ -85,7 +93,7 @@ export interface MenuSettings {
   defaultToppingPrice: number;
   publishedVersion: number;
   hasUnpublishedChanges: boolean;
-  lastPublishedAt?: Timestamp | null;
+  lastPublishedAt?: MenuTimestamp;
   updatedBy: string;
-  updatedAt?: Timestamp | null;
+  updatedAt?: MenuTimestamp;
 }

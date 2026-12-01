@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
+  type AdminAuthStatus,
+  type AdminUser,
   type AppView,
   type Language,
   type MenuCategory,
@@ -15,13 +16,8 @@ import {
   buildDefaultSettings,
 } from './data/defaultMenu';
 import { t } from './i18n/translations';
-import { auth, refreshAdminSession } from './lib/firebase';
-import {
-  ensureCatalogSeeded,
-  subscribeAdminDraft,
-  subscribePublishedMenu,
-  verifyIsAdmin,
-} from './lib/menuService';
+import { fetchAdminAuthStatus, subscribeAdminAuth } from './lib/authClient';
+import { subscribeAdminDraft, subscribePublishedMenu } from './lib/menuService';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { BrandLogo } from './components/BrandLogo';
 import { CustomerMenuView } from './components/CustomerMenuView';
@@ -31,19 +27,16 @@ import { AdminDashboard } from './components/AdminDashboard';
 function readInitialView(): AppView {
   if (typeof window === 'undefined') return 'menu';
 
-  // 1. Clean path-based routing (/admin, /cashier, /qr)
   const cleanPath = window.location.pathname.replace(/\/+$/, '').toLowerCase();
   if (cleanPath === '/admin' || cleanPath.startsWith('/admin/')) return 'admin';
   if (cleanPath === '/cashier' || cleanPath.startsWith('/cashier/')) return 'cashier';
   if (cleanPath === '/qr' || cleanPath.startsWith('/qr/')) return 'qr';
 
-  // 2. Hash fallback (#/admin, #admin)
   const cleanHash = window.location.hash.replace(/^#\/?/, '').replace(/\/+$/, '').toLowerCase();
   if (cleanHash === 'admin') return 'admin';
   if (cleanHash === 'cashier') return 'cashier';
   if (cleanHash === 'qr') return 'qr';
 
-  // 3. Query param fallback (?view=admin)
   const params = new URLSearchParams(window.location.search);
   const v = params.get('view');
   if (v === 'qr' || v === 'cashier' || v === 'admin' || v === 'menu') {
@@ -63,19 +56,19 @@ function AppContent() {
   const [view, setView] = useState<AppView>(readInitialView);
   const [lang, setLang] = useState<Language>(readInitialLang);
 
-  // Firebase Auth state
-  const [user, setUser] = useState<User | null>(null);
+  // Server-verified in-memory Admin Auth state (zero Firebase, zero localStorage tokens)
+  const [user, setUser] = useState<AdminUser | null>(null);
+  const [authStatus, setAuthStatus] = useState<AdminAuthStatus | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [isAdmin, setIsAdmin] = useState(false);
 
-  // Public published catalog (Firestore live sync)
+  // Public published catalog
   const [pubCategories, setPubCategories] = useState<MenuCategory[]>([]);
   const [pubProducts, setPubProducts] = useState<MenuProduct[]>([]);
   const [pubModifiers, setPubModifiers] = useState<MenuModifier[]>([]);
   const [pubSettings, setPubSettings] = useState<MenuSettings | null>(null);
   const [pubReady, setPubReady] = useState(false);
 
-  // Admin draft catalog (Firestore live sync — subscribed ONLY when authenticated as admin)
+  // Admin draft catalog (fetched ONLY when authenticated as admin)
   const [draftCategories, setDraftCategories] = useState<MenuCategory[]>([]);
   const [draftProducts, setDraftProducts] = useState<MenuProduct[]>([]);
   const [draftModifiers, setDraftModifiers] = useState<MenuModifier[]>([]);
@@ -122,25 +115,27 @@ function AppContent() {
     setLang((prev) => (prev === 'ar' ? 'en' : 'ar'));
   };
 
-  // Subscribe to Firebase Auth & verify Admin access
-  useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (nextUser) => {
-      setUser(nextUser);
-      if (nextUser) {
-        const adminOk = await verifyIsAdmin(nextUser);
-        setIsAdmin(adminOk);
-        if (adminOk) {
-          await ensureCatalogSeeded(nextUser.uid);
-        }
-      } else {
-        setIsAdmin(false);
-      }
+  const refreshAuthStatus = async () => {
+    try {
+      const status = await fetchAdminAuthStatus();
+      setAuthStatus(status);
+    } catch {
+      setAuthStatus({ configured: false, usesEnvCredentials: false, defaultUsername: 'admin' });
+    } finally {
       setAuthLoading(false);
+    }
+  };
+
+  // Subscribe to in-memory auth state & check server auth status
+  useEffect(() => {
+    const unsub = subscribeAdminAuth((nextUser) => {
+      setUser(nextUser);
     });
+    void refreshAuthStatus();
     return () => unsub();
   }, []);
 
-  // Always subscribe to public published menu (zero login required)
+  // Always load public published menu (zero login required)
   useEffect(() => {
     const unsub = subscribePublishedMenu({
       onCategories: setPubCategories,
@@ -152,9 +147,9 @@ function AppContent() {
     return () => unsub();
   }, []);
 
-  // Subscribe to admin draft collections ONLY when auth is ready & verified admin
+  // Load admin draft catalog ONLY when authenticated
   useEffect(() => {
-    if (authLoading || !user || !isAdmin) {
+    if (!user) {
       setDraftReady(false);
       return;
     }
@@ -166,23 +161,11 @@ function AppContent() {
       onReady: () => setDraftReady(true),
     });
     return () => unsub();
-  }, [authLoading, user, isAdmin]);
+  }, [user]);
 
-  const handleAuthRefresh = async () => {
-    const refreshed = await refreshAdminSession();
-    setUser(refreshed ? ({ ...refreshed } as User) : null);
-    if (refreshed) {
-      const adminOk = await verifyIsAdmin(refreshed);
-      setIsAdmin(adminOk);
-      if (adminOk) {
-        await ensureCatalogSeeded(refreshed.uid);
-      }
-    } else {
-      setIsAdmin(false);
-    }
-  };
+  const isAdmin = Boolean(user);
 
-  // Official baseline fallback strictly until first Admin login seeds Firestore
+  // Official baseline fallback when API is unreachable
   const fallbackCats = useMemo(() => buildDefaultCategories(), []);
   const fallbackProds = useMemo(() => buildDefaultProducts(), []);
   const fallbackMods = useMemo(() => buildDefaultModifiers(), []);
@@ -195,7 +178,7 @@ function AppContent() {
   const effectiveToppingPrice =
     pubSettings?.defaultToppingPrice ?? fallbackSettings.defaultToppingPrice;
 
-  // Standalone Digital Customer Menu on / and /qr (pure menu — NOT a website)
+  // Standalone Digital Customer Menu on / and /qr
   if (view === 'menu' || view === 'qr') {
     return (
       <CustomerMenuView
@@ -211,7 +194,7 @@ function AppContent() {
     );
   }
 
-  // Standalone Cashier / Digital Menu Board Display on /cashier
+  // Standalone Cashier Display route
   if (view === 'cashier') {
     return (
       <CashierDisplayView
@@ -311,8 +294,8 @@ function AppContent() {
       <AdminDashboard
         lang={lang}
         user={user}
+        authStatus={authStatus}
         authLoading={authLoading}
-        isAdmin={isAdmin}
         draftLoading={!draftReady}
         categories={draftCategories}
         products={draftProducts}
@@ -320,7 +303,7 @@ function AppContent() {
         settings={draftSettings}
         onToggleLanguage={toggleLanguage}
         onNavigate={navigate}
-        onAuthRefresh={handleAuthRefresh}
+        onAuthStatusRefresh={refreshAuthStatus}
       />
     </div>
   );

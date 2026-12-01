@@ -1,5 +1,4 @@
-import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
-import type { User } from 'firebase/auth';
+import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   AlertTriangle,
   ArrowDown,
@@ -15,16 +14,13 @@ import {
   Lock,
   LogIn,
   LogOut,
-  MailCheck,
   Package,
   Pencil,
   Plus,
   QrCode,
-  RefreshCw,
   RotateCcw,
   Save,
   Search,
-  ShieldAlert,
   Sliders,
   Trash2,
   Upload,
@@ -33,6 +29,8 @@ import {
 } from 'lucide-react';
 import {
   SCHEMA_LIMITS,
+  type AdminAuthStatus,
+  type AdminUser,
   type AppView,
   type Language,
   type MenuCategory,
@@ -43,12 +41,10 @@ import {
 } from '../types/menu';
 import { t } from '../i18n/translations';
 import {
-  registerAdminWithCredentials,
-  resendAdminVerificationEmail,
-  sendAdminPasswordReset,
+  claimFirstRunAdmin,
   signInAdminWithCredentials,
   signOutAdmin,
-} from '../lib/firebase';
+} from '../lib/authClient';
 import { compressImageFile } from '../lib/imageUtils';
 import {
   createCategory,
@@ -76,9 +72,9 @@ type AdminTab = 'products' | 'categories' | 'modifiers' | 'qr' | 'publish';
 
 interface AdminDashboardProps {
   lang: Language;
-  user: User | null;
+  user: AdminUser | null;
+  authStatus: AdminAuthStatus | null;
   authLoading: boolean;
-  isAdmin: boolean;
   draftLoading: boolean;
   categories: MenuCategory[];
   products: MenuProduct[];
@@ -86,14 +82,14 @@ interface AdminDashboardProps {
   settings: MenuSettings | null;
   onToggleLanguage: () => void;
   onNavigate: (view: AppView) => void;
-  onAuthRefresh: () => Promise<void>;
+  onAuthStatusRefresh: () => Promise<void>;
 }
 
 export function AdminDashboard({
   lang,
   user,
+  authStatus,
   authLoading,
-  isAdmin,
   draftLoading,
   categories,
   products,
@@ -101,13 +97,13 @@ export function AdminDashboard({
   settings,
   onToggleLanguage,
   onNavigate,
-  onAuthRefresh,
+  onAuthStatusRefresh,
 }: AdminDashboardProps) {
   const [activeTab, setActiveTab] = useState<AdminTab>('products');
   const [previewOpen, setPreviewOpen] = useState(false);
 
-  // Username & Password Auth Form State
-  const [authMode, setAuthMode] = useState<'login' | 'setup' | 'reset'>('login');
+  // Username & Password Auth Form State (First-run claim when unconfigured, else login)
+  const isFirstRunSetup = authStatus !== null && !authStatus.configured;
   const [usernameInput, setUsernameInput] = useState('admin');
   const [passwordInput, setPasswordInput] = useState('');
   const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
@@ -116,6 +112,12 @@ export function AdminDashboard({
   const [authNotice, setAuthNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
+
+  useEffect(() => {
+    if (authStatus?.defaultUsername) {
+      setUsernameInput(authStatus.defaultUsername);
+    }
+  }, [authStatus?.defaultUsername]);
 
   // Filters
   const [productCatFilter, setProductCatFilter] = useState<string>('all');
@@ -230,40 +232,40 @@ export function AdminDashboard({
   }, [modifiers, modifierTypeFilter]);
 
   // =========================================================================
-  // Auth Gate Screens
+  // Auth Gate Screens (Zero Firebase — Direct Server Username & Password)
   // =========================================================================
 
   const formatAuthError = (err: unknown): string => {
     const raw = err instanceof Error ? err.message : String(err);
-    if (raw.includes('auth/invalid-credential') || raw.includes('auth/wrong-password') || raw.includes('auth/user-not-found')) {
+    if (raw.includes('INVALID_CREDENTIALS')) {
       return lang === 'ar'
-        ? 'اسم المستخدم أو كلمة المرور غير صحيحة. إذا كانت هذه أول مرة تستخدم فيها كلمة المرور اضغط "إعداد كلمة مرور لأول مرة".'
-        : 'Invalid username or password. If this is your first time using password login, click "First-time password setup".';
+        ? 'اسم المستخدم أو كلمة المرور غير صحيحة.'
+        : 'Invalid username or password.';
     }
-    if (raw.includes('auth/operation-not-allowed')) {
-      return lang === 'ar'
-        ? 'يرجى تفعيل خيار Email/Password في Firebase Console ← Authentication ← Sign-in method أولاً.'
-        : 'Please enable Email/Password in Firebase Console -> Authentication -> Sign-in method first.';
-    }
-    if (raw.includes('auth/email-already-in-use')) {
-      return lang === 'ar'
-        ? 'هذا الحساب مسجل مسبقاً. اضغط "نسيت كلمة المرور؟" لإرسال رابط تعيين كلمة مرور جديدة إلى بريدك.'
-        : 'This account already exists. Click "Forgot password?" to send a password setup link to your email.';
-    }
-    if (raw.includes('auth/weak-password')) {
-      return lang === 'ar'
-        ? 'كلمة المرور ضعيفة جداً، يرجى اختيار كلمة مرور من 8 أحرف على الأقل.'
-        : 'Password is too weak. Please choose at least 8 characters.';
-    }
-    if (raw.includes('auth/too-many-requests')) {
+    if (raw.includes('TOO_MANY_ATTEMPTS')) {
       return lang === 'ar'
         ? 'محاولات كثيرة جداً، يرجى الانتظار قليلاً ثم المحاولة مرة أخرى.'
         : 'Too many attempts. Please wait a moment and try again.';
     }
-    if (raw.includes('auth/invalid-email')) {
+    if (raw.includes('WEAK_PASSWORD')) {
       return lang === 'ar'
-        ? 'يرجى إدخال اسم مستخدم صحيح (مثل admin) أو بريد إلكتروني صحيح.'
-        : 'Please enter a valid username (e.g. admin) or email address.';
+        ? 'كلمة المرور يجب أن تكون 8 أحرف على الأقل.'
+        : 'Password must be at least 8 characters.';
+    }
+    if (raw.includes('INVALID_USERNAME')) {
+      return lang === 'ar'
+        ? 'يرجى إدخال اسم مستخدم صحيح (أحرف إنجليزية أو أرقام بدون مسافات).'
+        : 'Please enter a valid username (letters, digits, ., _, -).';
+    }
+    if (raw.includes('ADMIN_ALREADY_CONFIGURED')) {
+      return lang === 'ar'
+        ? 'تم إعداد حساب المدير مسبقاً. يرجى تسجيل الدخول.'
+        : 'Admin account is already set up. Please sign in.';
+    }
+    if (raw.includes('ADMIN_NOT_CONFIGURED')) {
+      return lang === 'ar'
+        ? 'لم يتم إعداد كلمة مرور المدير بعد. يرجى تحديث الصفحة لإعدادها.'
+        : 'Admin password is not configured yet. Refresh to set it up.';
     }
     return raw;
   };
@@ -280,37 +282,7 @@ export function AdminDashboard({
       return;
     }
 
-    if (authMode === 'reset') {
-      setAuthSubmitting(true);
-      try {
-        await sendAdminPasswordReset(usernameInput);
-        setAuthNotice({
-          type: 'success',
-          text:
-            lang === 'ar'
-              ? 'تم إرسال رابط تعيين/إعادة تعيين كلمة المرور إلى بريد المدير. افتح بريدك واختر كلمة المرور ثم سجل الدخول هنا.'
-              : 'Password setup/reset link sent to the admin email. Open your inbox to set your password, then sign in here.',
-        });
-      } catch (err) {
-        setAuthNotice({ type: 'error', text: formatAuthError(err) });
-      } finally {
-        setAuthSubmitting(false);
-      }
-      return;
-    }
-
-    if (passwordInput.length < 6) {
-      setAuthNotice({
-        type: 'error',
-        text:
-          lang === 'ar'
-            ? 'كلمة المرور يجب أن لا تقل عن 6 أحرف.'
-            : 'Password must be at least 6 characters.',
-      });
-      return;
-    }
-
-    if (authMode === 'setup') {
+    if (isFirstRunSetup) {
       if (passwordInput.length < 8) {
         setAuthNotice({
           type: 'error',
@@ -328,25 +300,29 @@ export function AdminDashboard({
         });
         return;
       }
+    } else if (!passwordInput) {
+      setAuthNotice({
+        type: 'error',
+        text: lang === 'ar' ? 'يرجى إدخال كلمة المرور.' : 'Please enter your password.',
+      });
+      return;
     }
 
     setAuthSubmitting(true);
     try {
-      if (authMode === 'setup') {
-        await registerAdminWithCredentials(usernameInput, passwordInput);
-        setAuthNotice({
-          type: 'success',
-          text:
-            lang === 'ar'
-              ? 'تم إنشاء كلمة المرور وإرسال رابط تفعيل إلى البريد الإلكتروني.'
-              : 'Password created and verification link sent to your email.',
-        });
+      if (isFirstRunSetup) {
+        await claimFirstRunAdmin(usernameInput, passwordInput);
+        await onAuthStatusRefresh();
       } else {
         await signInAdminWithCredentials(usernameInput, passwordInput);
       }
       setPasswordInput('');
       setConfirmPasswordInput('');
     } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('ADMIN_ALREADY_CONFIGURED') || msg.includes('ADMIN_NOT_CONFIGURED')) {
+        await onAuthStatusRefresh();
+      }
       setAuthNotice({ type: 'error', text: formatAuthError(err) });
     } finally {
       setAuthSubmitting(false);
@@ -370,21 +346,17 @@ export function AdminDashboard({
               <BrandLogo lang={lang} heightClass="h-12" />
             </div>
             <h1 className="text-xl sm:text-2xl font-bold text-[#111113]">
-              {authMode === 'setup'
-                ? t(lang, 'firstTimeSetupLink')
-                : authMode === 'reset'
-                ? t(lang, 'sendResetBtn')
+              {isFirstRunSetup
+                ? lang === 'ar'
+                  ? 'إعداد حساب المدير لأول مرة'
+                  : 'First-Time Admin Setup'
                 : t(lang, 'adminLoginTitle')}
             </h1>
             <p className="text-xs sm:text-sm text-[#5C5C62] leading-relaxed mt-1.5">
-              {authMode === 'setup'
+              {isFirstRunSetup
                 ? lang === 'ar'
-                  ? 'أنشئ كلمة مرور لحساب المدير (اسم المستخدم الافتراضي: admin).'
-                  : 'Create a password for your admin account (default username: admin).'
-                : authMode === 'reset'
-                ? lang === 'ar'
-                  ? 'أدخل اسم المستخدم (admin) أو بريد المدير لإرسال رابط تعيين كلمة المرور.'
-                  : 'Enter username (admin) or admin email to receive a password setup link.'
+                  ? 'اختر اسم المستخدم وكلمة المرور لحماية لوحة تحكم قيشا بايتز، وسيتم الدخول مباشرة.'
+                  : "Set your admin username and password to secure Geesha's Bite dashboard and sign in immediately."
                 : t(lang, 'adminLoginSubtitle')}
             </p>
           </div>
@@ -403,41 +375,39 @@ export function AdminDashboard({
                   required
                   value={usernameInput}
                   onChange={(e) => setUsernameInput(e.target.value)}
-                  placeholder={t(lang, 'usernamePlaceholder')}
+                  placeholder="admin"
                   className="w-full ps-10 pe-3.5 py-2.5 text-sm bg-[#FAFAFA] focus:bg-white border border-[#E6E6E8] focus:border-[#111113] rounded-lg focus:outline-none text-[#111113]"
                 />
               </div>
             </div>
 
-            {authMode !== 'reset' && (
-              <div>
-                <label className="block text-xs font-semibold text-[#111113] mb-1.5">
-                  {t(lang, 'passwordLabel')}
-                </label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-[#71717A] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    dir="ltr"
-                    autoComplete={authMode === 'setup' ? 'new-password' : 'current-password'}
-                    required
-                    value={passwordInput}
-                    onChange={(e) => setPasswordInput(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full ps-10 pe-10 py-2.5 text-sm bg-[#FAFAFA] focus:bg-white border border-[#E6E6E8] focus:border-[#111113] rounded-lg focus:outline-none text-[#111113]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    className="absolute top-1/2 -translate-y-1/2 end-3 text-[#71717A] hover:text-[#111113] cursor-pointer"
-                  >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#111113] mb-1.5">
+                {t(lang, 'passwordLabel')}
+              </label>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-[#71717A] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  dir="ltr"
+                  autoComplete={isFirstRunSetup ? 'new-password' : 'current-password'}
+                  required
+                  value={passwordInput}
+                  onChange={(e) => setPasswordInput(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full ps-10 pe-10 py-2.5 text-sm bg-[#FAFAFA] focus:bg-white border border-[#E6E6E8] focus:border-[#111113] rounded-lg focus:outline-none text-[#111113]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="absolute top-1/2 -translate-y-1/2 end-3 text-[#71717A] hover:text-[#111113] cursor-pointer"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
               </div>
-            )}
+            </div>
 
-            {authMode === 'setup' && (
+            {isFirstRunSetup && (
               <div>
                 <label className="block text-xs font-semibold text-[#111113] mb-1.5">
                   {t(lang, 'confirmPasswordLabel')}
@@ -479,159 +449,14 @@ export function AdminDashboard({
               <span>
                 {authSubmitting
                   ? t(lang, 'signingIn')
-                  : authMode === 'setup'
-                  ? t(lang, 'setupPasswordBtn')
-                  : authMode === 'reset'
-                  ? t(lang, 'sendResetBtn')
+                  : isFirstRunSetup
+                  ? lang === 'ar'
+                    ? 'حفظ كلمة المرور والدخول'
+                    : 'Save Password & Sign In'
                   : t(lang, 'signInBtn')}
               </span>
             </button>
           </form>
-
-          <div className="mt-5 pt-4 border-t border-[#F0F0F2] flex flex-wrap items-center justify-between gap-2 text-xs">
-            {authMode === 'login' ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthMode('setup');
-                    setAuthNotice(null);
-                  }}
-                  className="text-[#5C5C62] hover:text-[#111113] font-medium cursor-pointer"
-                >
-                  {t(lang, 'firstTimeSetupLink')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthMode('reset');
-                    setAuthNotice(null);
-                  }}
-                  className="text-[#5C5C62] hover:text-[#111113] font-medium cursor-pointer"
-                >
-                  {t(lang, 'forgotPasswordLink')}
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthMode('login');
-                  setAuthNotice(null);
-                }}
-                className="text-[#111113] font-semibold cursor-pointer mx-auto"
-              >
-                {t(lang, 'backToSignIn')}
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (!user.emailVerified) {
-    return (
-      <div className="min-h-[80vh] flex items-center justify-center p-6 bg-[#FAFAFA]">
-        <div className="max-w-md w-full bg-white border border-[#E6E6E8] rounded-2xl p-8 text-center">
-          <MailCheck className="w-10 h-10 text-[#111113] mx-auto mb-4" />
-          <h1 className="text-xl font-bold text-[#111113] mb-2">
-            {lang === 'ar' ? 'تأكيد حساب المدير' : 'Verify Admin Email'}
-          </h1>
-          <p className="text-sm text-[#5C5C62] leading-relaxed mb-3">
-            {lang === 'ar'
-              ? 'تم إرسال رابط تفعيل إلى بريد المدير لحماية لوحة التحكم. اضغط على الرابط في بريدك ثم اضغط "تم التفعيل" للدخول.'
-              : 'A verification link has been sent to the admin email. Open the link in your inbox, then click "I have verified" below.'}
-          </p>
-          <p className="text-xs font-mono-num text-[#71717A] mb-6" dir="ltr">
-            {user.email}
-          </p>
-
-          {authNotice && (
-            <div className="mb-4 p-3 rounded-lg text-xs border border-[#111113] bg-[#FAFAFA] text-[#111113]">
-              {authNotice.text}
-            </div>
-          )}
-
-          <div className="space-y-2.5">
-            <button
-              type="button"
-              disabled={authSubmitting}
-              onClick={async () => {
-                setAuthSubmitting(true);
-                setAuthNotice(null);
-                try {
-                  await onAuthRefresh();
-                } finally {
-                  setAuthSubmitting(false);
-                }
-              }}
-              className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#111113] hover:bg-[#27272A] text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
-            >
-              <RefreshCw className="w-4 h-4" />
-              <span>{lang === 'ar' ? 'تم التفعيل — دخول الآن' : "I've Verified — Continue"}</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={authSubmitting}
-              onClick={async () => {
-                setAuthSubmitting(true);
-                try {
-                  await resendAdminVerificationEmail(user);
-                  setAuthNotice({
-                    type: 'success',
-                    text:
-                      lang === 'ar'
-                        ? 'تم إعادة إرسال رابط التفعيل إلى بريدك.'
-                        : 'Verification email resent.',
-                  });
-                } catch (err) {
-                  setAuthNotice({ type: 'error', text: formatAuthError(err) });
-                } finally {
-                  setAuthSubmitting(false);
-                }
-              }}
-              className="w-full px-5 py-2.5 bg-white hover:bg-[#F3F3F5] text-[#111113] border border-[#D4D4D8] text-sm font-semibold rounded-lg transition-colors cursor-pointer"
-            >
-              {lang === 'ar' ? 'إعادة إرسال رابط التفعيل' : 'Resend Verification Email'}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => signOutAdmin()}
-              className="w-full px-5 py-2 text-xs font-medium text-[#5C5C62] hover:text-[#111113] cursor-pointer"
-            >
-              {t(lang, 'signOut')}
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (!isAdmin) {
-    return (
-      <div className="min-h-[80vh] flex items-center justify-center p-6 bg-[#FAFAFA]">
-        <div className="max-w-md w-full bg-white border border-[#E6E6E8] rounded-2xl p-8 text-center">
-          <ShieldAlert className="w-10 h-10 text-[#111113] mx-auto mb-4" />
-          <h1 className="text-xl font-bold text-[#111113] mb-2">
-            {t(lang, 'accessDeniedTitle')}
-          </h1>
-          <p className="text-sm text-[#5C5C62] leading-relaxed mb-4">
-            {t(lang, 'accessDeniedDesc')}
-          </p>
-          <p className="text-xs font-mono-num text-[#71717A] mb-6" dir="ltr">
-            {user.email}
-          </p>
-          <button
-            type="button"
-            onClick={() => signOutAdmin()}
-            className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#111113] text-white text-sm font-semibold rounded-lg hover:bg-[#27272A] transition-colors cursor-pointer"
-          >
-            <LogOut className="w-4 h-4" />
-            <span>{t(lang, 'signOut')}</span>
-          </button>
         </div>
       </div>
     );
@@ -988,7 +813,9 @@ export function AdminDashboard({
         <div className="p-4 lg:p-5 flex lg:flex-col gap-2 overflow-x-auto lg:overflow-visible no-scrollbar">
           <div className="hidden lg:block pb-4 mb-2 border-b border-[#F0F0F2]">
             <div className="text-sm font-bold text-[#111113]">{t(lang, 'adminTitle')}</div>
-            <div className="text-xs text-[#71717A] truncate mt-0.5">{user.email}</div>
+            <div className="text-xs text-[#71717A] truncate mt-0.5" dir="ltr">
+              @{user.username}
+            </div>
           </div>
 
           {navItems.map((item) => {

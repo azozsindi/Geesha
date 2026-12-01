@@ -1,0 +1,980 @@
+import 'dotenv/config';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import {
+  buildDefaultCategories,
+  buildDefaultModifiers,
+  buildDefaultProducts,
+  buildDefaultSettings,
+} from './src/data/defaultMenu.ts';
+import {
+  SCHEMA_LIMITS,
+  type AdminUser,
+  type MenuCategory,
+  type MenuModifier,
+  type MenuProduct,
+  type MenuSettings,
+} from './src/types/menu.ts';
+
+interface StoredAdminAuth {
+  username: string;
+  salt: string;
+  hash: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface MenuStore {
+  categories: MenuCategory[];
+  products: MenuProduct[];
+  modifiers: MenuModifier[];
+  publishedCategories: MenuCategory[];
+  publishedProducts: MenuProduct[];
+  publishedModifiers: MenuModifier[];
+  settings: MenuSettings;
+}
+
+interface AuthedRequest extends Request {
+  adminUser?: AdminUser;
+}
+
+const PORT = Number(process.env.PORT) || 3000;
+const DATA_DIR = path.resolve(process.cwd(), 'data');
+const MENU_STORE_PATH = path.resolve(DATA_DIR, 'menu-store.json');
+const ADMIN_AUTH_PATH = path.resolve(DATA_DIR, 'admin-auth.json');
+
+// Session signing key: reads process.env.SESSION_SECRET with an in-memory CSPRNG fallback
+const SESSION_SECRET =
+  process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim().length >= 16
+    ? process.env.SESSION_SECRET.trim()
+    : crypto.randomBytes(32).toString('hex');
+
+const TOKEN_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX_ATTEMPTS = 15;
+
+const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+let claimInFlight = false;
+
+// ============================================================================
+// Filesystem Helpers (Fixed Safe Paths inside DATA_DIR)
+// ============================================================================
+
+function ensureDataDir(): void {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+  }
+}
+
+function writeJsonAtomic(filePath: string, data: unknown): void {
+  ensureDataDir();
+  const resolved = path.resolve(filePath);
+  if (!resolved.startsWith(DATA_DIR + path.sep)) {
+    throw new Error('Invalid data path');
+  }
+  const tmpPath = `${resolved}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), { encoding: 'utf8', mode: 0o600 });
+  fs.renameSync(tmpPath, resolved);
+}
+
+// ============================================================================
+// Admin Credential & Session Helpers (scrypt + timingSafeEqual + HMAC Bearer)
+// ============================================================================
+
+function getEnvAdminCredentials(): { username: string; password: string } | null {
+  const password = process.env.ADMIN_PASSWORD?.trim();
+  if (!password) return null;
+  const username = process.env.ADMIN_USERNAME?.trim() || 'admin';
+  return { username, password };
+}
+
+function readStoredAdminAuth(): StoredAdminAuth | null {
+  try {
+    if (!fs.existsSync(ADMIN_AUTH_PATH)) return null;
+    const raw = fs.readFileSync(ADMIN_AUTH_PATH, 'utf8');
+    const parsed = JSON.parse(raw) as Partial<StoredAdminAuth>;
+    if (
+      typeof parsed.username === 'string' &&
+      typeof parsed.salt === 'string' &&
+      typeof parsed.hash === 'string' &&
+      parsed.username.length > 0 &&
+      parsed.salt.length > 0 &&
+      parsed.hash.length > 0
+    ) {
+      return parsed as StoredAdminAuth;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function safeEqualString(a: string, b: string): boolean {
+  const hashA = crypto.createHash('sha256').update(a, 'utf8').digest();
+  const hashB = crypto.createHash('sha256').update(b, 'utf8').digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
+function hashPassword(password: string): { salt: string; hash: string } {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+  return { salt, hash };
+}
+
+function verifyPasswordScrypt(password: string, salt: string, storedHashHex: string): boolean {
+  try {
+    const derived = crypto.scryptSync(password, salt, 64);
+    const stored = Buffer.from(storedHashHex, 'hex');
+    if (derived.length !== stored.length) return false;
+    return crypto.timingSafeEqual(derived, stored);
+  } catch {
+    return false;
+  }
+}
+
+function signSessionToken(user: AdminUser): string {
+  const payload = {
+    uid: user.uid,
+    username: user.username,
+    exp: Date.now() + TOKEN_TTL_MS,
+  };
+  const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(payloadB64)
+    .digest('base64url');
+  return `${payloadB64}.${sig}`;
+}
+
+function verifySessionToken(token: string): AdminUser | null {
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [payloadB64, sig] = parts;
+  if (!payloadB64 || !sig) return null;
+
+  const expectedSig = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(payloadB64)
+    .digest('base64url');
+
+  if (!safeEqualString(sig, expectedSig)) return null;
+
+  try {
+    const parsed = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
+      uid?: unknown;
+      username?: unknown;
+      exp?: unknown;
+    };
+    if (
+      typeof parsed.uid !== 'string' ||
+      typeof parsed.username !== 'string' ||
+      typeof parsed.exp !== 'number' ||
+      parsed.exp <= Date.now()
+    ) {
+      return null;
+    }
+    return { uid: parsed.uid, username: parsed.username };
+  } catch {
+    return null;
+  }
+}
+
+function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction): void {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    res.status(401).json({ error: 'UNAUTHORIZED' });
+    return;
+  }
+  const token = authHeader.slice('Bearer '.length).trim();
+  const user = verifySessionToken(token);
+  if (!user) {
+    res.status(401).json({ error: 'INVALID_OR_EXPIRED_SESSION' });
+    return;
+  }
+  req.adminUser = user;
+  next();
+}
+
+function checkLoginRateLimit(ip: string): boolean {
+  const now = Date.now();
+  const record = loginAttempts.get(ip);
+  if (!record || record.resetAt <= now) {
+    loginAttempts.set(ip, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
+    return true;
+  }
+  record.count += 1;
+  return record.count <= LOGIN_MAX_ATTEMPTS;
+}
+
+// ============================================================================
+// Menu Store Persistence & Validation
+// ============================================================================
+
+function clampString(val: unknown, maxLen: number): string {
+  if (typeof val !== 'string') return '';
+  return val.trim().slice(0, maxLen);
+}
+
+function clampOptionalNumber(val: unknown, min: number, max: number): number | null {
+  if (val === null || val === undefined || val === '') return null;
+  const num = Number(val);
+  if (!Number.isFinite(num)) return null;
+  return Math.min(max, Math.max(min, num));
+}
+
+function sanitizeImageUrl(val: unknown): string {
+  if (typeof val !== 'string') return '';
+  const trimmed = val.trim().slice(0, SCHEMA_LIMITS.IMAGE_URL_MAX);
+  if (!trimmed) return '';
+  // Allow only relative paths, http(s) URLs, or base64 data:image/*
+  if (
+    trimmed.startsWith('/') ||
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('http://') ||
+    /^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=]+$/i.test(trimmed)
+  ) {
+    return trimmed;
+  }
+  return '';
+}
+
+function generateSafeId(prefix: string): string {
+  const rand = crypto.randomBytes(4).toString('hex');
+  const ts = Date.now().toString(36);
+  return `${prefix}_${ts}_${rand}`.slice(0, SCHEMA_LIMITS.ID_MAX);
+}
+
+function buildInitialMenuStore(): MenuStore {
+  const now = new Date().toISOString();
+  const categories = buildDefaultCategories('admin').map((c) => ({
+    ...c,
+    createdAt: now,
+    updatedAt: now,
+  }));
+  const products = buildDefaultProducts('admin').map((p) => ({
+    ...p,
+    createdAt: now,
+    updatedAt: now,
+  }));
+  const modifiers = buildDefaultModifiers('admin').map((m) => ({
+    ...m,
+    createdAt: now,
+    updatedAt: now,
+  }));
+  const settings: MenuSettings = {
+    ...buildDefaultSettings('admin'),
+    lastPublishedAt: now,
+    updatedAt: now,
+  };
+  return {
+    categories,
+    products,
+    modifiers,
+    publishedCategories: structuredClone(categories),
+    publishedProducts: structuredClone(products),
+    publishedModifiers: structuredClone(modifiers),
+    settings,
+  };
+}
+
+let cachedStore: MenuStore | null = null;
+
+function getMenuStore(): MenuStore {
+  if (cachedStore) return cachedStore;
+  try {
+    if (fs.existsSync(MENU_STORE_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(MENU_STORE_PATH, 'utf8')) as MenuStore;
+      if (Array.isArray(parsed.categories) && Array.isArray(parsed.products) && parsed.settings) {
+        cachedStore = parsed;
+        return cachedStore;
+      }
+    }
+  } catch {
+    // Fall back to clean default catalog if file is unreadable
+  }
+  cachedStore = buildInitialMenuStore();
+  writeJsonAtomic(MENU_STORE_PATH, cachedStore);
+  return cachedStore;
+}
+
+function saveMenuStore(store: MenuStore): void {
+  cachedStore = store;
+  writeJsonAtomic(MENU_STORE_PATH, store);
+}
+
+// ============================================================================
+// Express App & API Routes
+// ============================================================================
+
+async function startServer(): Promise<void> {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '2mb' }));
+
+  // 1. Public Published Menu
+  app.get('/api/menu/published', (_req: Request, res: Response) => {
+    const store = getMenuStore();
+    const categories = store.publishedCategories
+      .filter((c) => c.visible)
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+    const products = store.publishedProducts
+      .filter((p) => p.visible && p.isApproved)
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+    const modifiers = store.publishedModifiers
+      .filter((m) => m.active && m.isApproved)
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+    res.json({
+      categories,
+      products,
+      modifiers,
+      settings: store.settings,
+    });
+  });
+
+  // 2. Auth Status (never leaks password or hash)
+  app.get('/api/auth/status', (_req: Request, res: Response) => {
+    const envCreds = getEnvAdminCredentials();
+    if (envCreds) {
+      res.json({
+        configured: true,
+        usesEnvCredentials: true,
+        defaultUsername: envCreds.username,
+      });
+      return;
+    }
+    const stored = readStoredAdminAuth();
+    res.json({
+      configured: stored !== null,
+      usesEnvCredentials: false,
+      defaultUsername: stored?.username ?? 'admin',
+    });
+  });
+
+  // 3. One-Time First-Run Admin Claim Route (locks permanently once claimed or when env is set)
+  app.post('/api/auth/claim', (req: Request, res: Response) => {
+    if (claimInFlight) {
+      res.status(409).json({ error: 'CLAIM_IN_PROGRESS' });
+      return;
+    }
+    claimInFlight = true;
+    try {
+      if (getEnvAdminCredentials() || readStoredAdminAuth() !== null) {
+        res.status(409).json({ error: 'ADMIN_ALREADY_CONFIGURED' });
+        return;
+      }
+      const rawUsername = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
+      const rawPassword = typeof req.body?.password === 'string' ? req.body.password : '';
+      const username = rawUsername || 'admin';
+
+      if (username.length < 2 || username.length > 50 || !/^[a-zA-Z0-9._@-]+$/.test(username)) {
+        res.status(400).json({ error: 'INVALID_USERNAME' });
+        return;
+      }
+      if (rawPassword.length < 8 || rawPassword.length > 128) {
+        res.status(400).json({ error: 'WEAK_PASSWORD' });
+        return;
+      }
+
+      const { salt, hash } = hashPassword(rawPassword);
+      const now = new Date().toISOString();
+      const record: StoredAdminAuth = {
+        username,
+        salt,
+        hash,
+        createdAt: now,
+        updatedAt: now,
+      };
+      writeJsonAtomic(ADMIN_AUTH_PATH, record);
+
+      const user: AdminUser = { uid: 'admin', username };
+      const token = signSessionToken(user);
+      res.status(201).json({ token, user });
+    } finally {
+      claimInFlight = false;
+    }
+  });
+
+  // 4. Server-Verified Username & Password Login
+  app.post('/api/auth/login', (req: Request, res: Response) => {
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    if (!checkLoginRateLimit(clientIp)) {
+      res.status(429).json({ error: 'TOO_MANY_ATTEMPTS' });
+      return;
+    }
+
+    const rawUsername = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
+    const rawPassword = typeof req.body?.password === 'string' ? req.body.password : '';
+
+    if (!rawUsername || !rawPassword) {
+      res.status(400).json({ error: 'MISSING_CREDENTIALS' });
+      return;
+    }
+
+    const envCreds = getEnvAdminCredentials();
+    if (envCreds) {
+      const userMatch = safeEqualString(rawUsername.toLowerCase(), envCreds.username.toLowerCase());
+      const passMatch = safeEqualString(rawPassword, envCreds.password);
+      if (!userMatch || !passMatch) {
+        res.status(401).json({ error: 'INVALID_CREDENTIALS' });
+        return;
+      }
+      loginAttempts.delete(clientIp);
+      const user: AdminUser = { uid: 'admin', username: envCreds.username };
+      res.json({ token: signSessionToken(user), user });
+      return;
+    }
+
+    const stored = readStoredAdminAuth();
+    if (!stored) {
+      res.status(409).json({ error: 'ADMIN_NOT_CONFIGURED' });
+      return;
+    }
+
+    const userMatch = safeEqualString(rawUsername.toLowerCase(), stored.username.toLowerCase());
+    const passMatch = verifyPasswordScrypt(rawPassword, stored.salt, stored.hash);
+    if (!userMatch || !passMatch) {
+      res.status(401).json({ error: 'INVALID_CREDENTIALS' });
+      return;
+    }
+
+    loginAttempts.delete(clientIp);
+    const user: AdminUser = { uid: 'admin', username: stored.username };
+    res.json({ token: signSessionToken(user), user });
+  });
+
+  // 5. Verify Session
+  app.get('/api/auth/me', requireAdmin, (req: AuthedRequest, res: Response) => {
+    res.json({ user: req.adminUser });
+  });
+
+  // 6. Change Password (Authenticated Admin Only, when not env-locked)
+  app.post('/api/auth/change-password', requireAdmin, (req: AuthedRequest, res: Response) => {
+    if (getEnvAdminCredentials()) {
+      res.status(400).json({ error: 'MANAGED_BY_ENV' });
+      return;
+    }
+    const stored = readStoredAdminAuth();
+    if (!stored) {
+      res.status(409).json({ error: 'ADMIN_NOT_CONFIGURED' });
+      return;
+    }
+    const currentPassword = typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
+    const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+    if (!verifyPasswordScrypt(currentPassword, stored.salt, stored.hash)) {
+      res.status(401).json({ error: 'INVALID_CREDENTIALS' });
+      return;
+    }
+    if (newPassword.length < 8 || newPassword.length > 128) {
+      res.status(400).json({ error: 'WEAK_PASSWORD' });
+      return;
+    }
+    const { salt, hash } = hashPassword(newPassword);
+    writeJsonAtomic(ADMIN_AUTH_PATH, {
+      ...stored,
+      salt,
+      hash,
+      updatedAt: new Date().toISOString(),
+    });
+    res.json({ ok: true });
+  });
+
+  // ==========================================================================
+  // Protected Admin Draft & Publishing API Routes
+  // ==========================================================================
+
+  app.get('/api/admin/draft', requireAdmin, (_req: AuthedRequest, res: Response) => {
+    const store = getMenuStore();
+    res.json({
+      categories: [...store.categories].sort((a, b) => a.sortOrder - b.sortOrder),
+      products: [...store.products].sort((a, b) => a.sortOrder - b.sortOrder),
+      modifiers: [...store.modifiers].sort((a, b) => a.sortOrder - b.sortOrder),
+      settings: store.settings,
+    });
+  });
+
+  // Categories CRUD
+  app.post('/api/admin/categories', requireAdmin, (req: AuthedRequest, res: Response) => {
+    const store = getMenuStore();
+    const adminId = req.adminUser?.username || 'admin';
+    const now = new Date().toISOString();
+    const id = generateSafeId('cat');
+    const newCat: MenuCategory = {
+      id,
+      nameAr: clampString(req.body?.nameAr, SCHEMA_LIMITS.CATEGORY_NAME_MAX) || 'قسم',
+      nameEn: clampString(req.body?.nameEn, SCHEMA_LIMITS.CATEGORY_NAME_MAX) || 'Category',
+      subtitleAr: clampString(req.body?.subtitleAr, SCHEMA_LIMITS.CATEGORY_SUBTITLE_MAX),
+      subtitleEn: clampString(req.body?.subtitleEn, SCHEMA_LIMITS.CATEGORY_SUBTITLE_MAX),
+      imageUrl: sanitizeImageUrl(req.body?.imageUrl),
+      sortOrder: Math.max(0, Math.min(10000, Number(req.body?.sortOrder) || 0)),
+      visible: req.body?.visible !== undefined ? Boolean(req.body.visible) : true,
+      ownerUid: adminId,
+      createdAt: now,
+      updatedAt: now,
+    };
+    store.categories.push(newCat);
+    store.settings = {
+      ...store.settings,
+      hasUnpublishedChanges: true,
+      updatedBy: adminId,
+      updatedAt: now,
+    };
+    saveMenuStore(store);
+    res.status(201).json({ id, category: newCat });
+  });
+
+  app.patch('/api/admin/categories/:id', requireAdmin, (req: AuthedRequest, res: Response) => {
+    const store = getMenuStore();
+    const adminId = req.adminUser?.username || 'admin';
+    const idx = store.categories.findIndex((c) => c.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'NOT_FOUND' });
+      return;
+    }
+    const existing = store.categories[idx];
+    const now = new Date().toISOString();
+    store.categories[idx] = {
+      ...existing,
+      nameAr:
+        req.body?.nameAr !== undefined
+          ? clampString(req.body.nameAr, SCHEMA_LIMITS.CATEGORY_NAME_MAX) || 'قسم'
+          : existing.nameAr,
+      nameEn:
+        req.body?.nameEn !== undefined
+          ? clampString(req.body.nameEn, SCHEMA_LIMITS.CATEGORY_NAME_MAX) || 'Category'
+          : existing.nameEn,
+      subtitleAr:
+        req.body?.subtitleAr !== undefined
+          ? clampString(req.body.subtitleAr, SCHEMA_LIMITS.CATEGORY_SUBTITLE_MAX)
+          : existing.subtitleAr,
+      subtitleEn:
+        req.body?.subtitleEn !== undefined
+          ? clampString(req.body.subtitleEn, SCHEMA_LIMITS.CATEGORY_SUBTITLE_MAX)
+          : existing.subtitleEn,
+      imageUrl:
+        req.body?.imageUrl !== undefined ? sanitizeImageUrl(req.body.imageUrl) : existing.imageUrl,
+      sortOrder:
+        req.body?.sortOrder !== undefined
+          ? Math.max(0, Math.min(10000, Number(req.body.sortOrder) || 0))
+          : existing.sortOrder,
+      visible: req.body?.visible !== undefined ? Boolean(req.body.visible) : existing.visible,
+      updatedAt: now,
+    };
+    store.settings = {
+      ...store.settings,
+      hasUnpublishedChanges: true,
+      updatedBy: adminId,
+      updatedAt: now,
+    };
+    saveMenuStore(store);
+    res.json({ ok: true });
+  });
+
+  app.delete('/api/admin/categories/:id', requireAdmin, (req: AuthedRequest, res: Response) => {
+    const store = getMenuStore();
+    const adminId = req.adminUser?.username || 'admin';
+    const now = new Date().toISOString();
+    store.categories = store.categories.filter((c) => c.id !== req.params.id);
+    store.settings = {
+      ...store.settings,
+      hasUnpublishedChanges: true,
+      updatedBy: adminId,
+      updatedAt: now,
+    };
+    saveMenuStore(store);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/admin/categories/swap', requireAdmin, (req: AuthedRequest, res: Response) => {
+    const store = getMenuStore();
+    const adminId = req.adminUser?.username || 'admin';
+    const idA = typeof req.body?.idA === 'string' ? req.body.idA : '';
+    const idB = typeof req.body?.idB === 'string' ? req.body.idB : '';
+    const catA = store.categories.find((c) => c.id === idA);
+    const catB = store.categories.find((c) => c.id === idB);
+    if (!catA || !catB) {
+      res.status(404).json({ error: 'NOT_FOUND' });
+      return;
+    }
+    const orderA = catA.sortOrder;
+    const orderB = catB.sortOrder === orderA ? orderA + 1 : catB.sortOrder;
+    const now = new Date().toISOString();
+    catA.sortOrder = orderB;
+    catA.updatedAt = now;
+    catB.sortOrder = orderA;
+    catB.updatedAt = now;
+    store.settings = {
+      ...store.settings,
+      hasUnpublishedChanges: true,
+      updatedBy: adminId,
+      updatedAt: now,
+    };
+    saveMenuStore(store);
+    res.json({ ok: true });
+  });
+
+  // Products CRUD
+  app.post('/api/admin/products', requireAdmin, (req: AuthedRequest, res: Response) => {
+    const store = getMenuStore();
+    const adminId = req.adminUser?.username || 'admin';
+    const now = new Date().toISOString();
+    const id = generateSafeId('prod');
+    const imageUrl = sanitizeImageUrl(req.body?.imageUrl);
+    const newProd: MenuProduct = {
+      id,
+      categoryId: clampString(req.body?.categoryId, SCHEMA_LIMITS.ID_MAX),
+      nameAr: clampString(req.body?.nameAr, SCHEMA_LIMITS.PRODUCT_NAME_MAX) || 'منتج',
+      nameEn: clampString(req.body?.nameEn, SCHEMA_LIMITS.PRODUCT_NAME_MAX) || 'Product',
+      descriptionAr: clampString(req.body?.descriptionAr, SCHEMA_LIMITS.PRODUCT_DESC_MAX),
+      descriptionEn: clampString(req.body?.descriptionEn, SCHEMA_LIMITS.PRODUCT_DESC_MAX),
+      price: clampOptionalNumber(req.body?.price, 0, SCHEMA_LIMITS.PRICE_MAX),
+      volumeMl: clampOptionalNumber(req.body?.volumeMl, 1, SCHEMA_LIMITS.VOLUME_MAX),
+      volumeApprox: Boolean(req.body?.volumeApprox),
+      imageUrl,
+      isPlaceholderImage: Boolean(req.body?.isPlaceholderImage || !imageUrl),
+      available: req.body?.available !== undefined ? Boolean(req.body.available) : true,
+      visible: req.body?.visible !== undefined ? Boolean(req.body.visible) : true,
+      isApproved: req.body?.isApproved !== undefined ? Boolean(req.body.isApproved) : true,
+      needsNameReview: Boolean(req.body?.needsNameReview),
+      supportsModifiers: Boolean(req.body?.supportsModifiers),
+      sortOrder: Math.max(0, Math.min(10000, Number(req.body?.sortOrder) || 0)),
+      ownerUid: adminId,
+      createdAt: now,
+      updatedAt: now,
+    };
+    store.products.push(newProd);
+    store.settings = {
+      ...store.settings,
+      hasUnpublishedChanges: true,
+      updatedBy: adminId,
+      updatedAt: now,
+    };
+    saveMenuStore(store);
+    res.status(201).json({ id, product: newProd });
+  });
+
+  app.patch('/api/admin/products/:id', requireAdmin, (req: AuthedRequest, res: Response) => {
+    const store = getMenuStore();
+    const adminId = req.adminUser?.username || 'admin';
+    const idx = store.products.findIndex((p) => p.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'NOT_FOUND' });
+      return;
+    }
+    const existing = store.products[idx];
+    const now = new Date().toISOString();
+    store.products[idx] = {
+      ...existing,
+      categoryId:
+        req.body?.categoryId !== undefined
+          ? clampString(req.body.categoryId, SCHEMA_LIMITS.ID_MAX)
+          : existing.categoryId,
+      nameAr:
+        req.body?.nameAr !== undefined
+          ? clampString(req.body.nameAr, SCHEMA_LIMITS.PRODUCT_NAME_MAX) || 'منتج'
+          : existing.nameAr,
+      nameEn:
+        req.body?.nameEn !== undefined
+          ? clampString(req.body.nameEn, SCHEMA_LIMITS.PRODUCT_NAME_MAX) || 'Product'
+          : existing.nameEn,
+      descriptionAr:
+        req.body?.descriptionAr !== undefined
+          ? clampString(req.body.descriptionAr, SCHEMA_LIMITS.PRODUCT_DESC_MAX)
+          : existing.descriptionAr,
+      descriptionEn:
+        req.body?.descriptionEn !== undefined
+          ? clampString(req.body.descriptionEn, SCHEMA_LIMITS.PRODUCT_DESC_MAX)
+          : existing.descriptionEn,
+      price:
+        req.body?.price !== undefined
+          ? clampOptionalNumber(req.body.price, 0, SCHEMA_LIMITS.PRICE_MAX)
+          : existing.price,
+      volumeMl:
+        req.body?.volumeMl !== undefined
+          ? clampOptionalNumber(req.body.volumeMl, 1, SCHEMA_LIMITS.VOLUME_MAX)
+          : existing.volumeMl,
+      volumeApprox:
+        req.body?.volumeApprox !== undefined
+          ? Boolean(req.body.volumeApprox)
+          : existing.volumeApprox,
+      imageUrl:
+        req.body?.imageUrl !== undefined ? sanitizeImageUrl(req.body.imageUrl) : existing.imageUrl,
+      isPlaceholderImage:
+        req.body?.isPlaceholderImage !== undefined
+          ? Boolean(req.body.isPlaceholderImage)
+          : existing.isPlaceholderImage,
+      available:
+        req.body?.available !== undefined ? Boolean(req.body.available) : existing.available,
+      visible: req.body?.visible !== undefined ? Boolean(req.body.visible) : existing.visible,
+      isApproved:
+        req.body?.isApproved !== undefined ? Boolean(req.body.isApproved) : existing.isApproved,
+      needsNameReview:
+        req.body?.needsNameReview !== undefined
+          ? Boolean(req.body.needsNameReview)
+          : existing.needsNameReview,
+      supportsModifiers:
+        req.body?.supportsModifiers !== undefined
+          ? Boolean(req.body.supportsModifiers)
+          : existing.supportsModifiers,
+      sortOrder:
+        req.body?.sortOrder !== undefined
+          ? Math.max(0, Math.min(10000, Number(req.body.sortOrder) || 0))
+          : existing.sortOrder,
+      updatedAt: now,
+    };
+    store.settings = {
+      ...store.settings,
+      hasUnpublishedChanges: true,
+      updatedBy: adminId,
+      updatedAt: now,
+    };
+    saveMenuStore(store);
+    res.json({ ok: true });
+  });
+
+  app.delete('/api/admin/products/:id', requireAdmin, (req: AuthedRequest, res: Response) => {
+    const store = getMenuStore();
+    const adminId = req.adminUser?.username || 'admin';
+    const now = new Date().toISOString();
+    store.products = store.products.filter((p) => p.id !== req.params.id);
+    store.settings = {
+      ...store.settings,
+      hasUnpublishedChanges: true,
+      updatedBy: adminId,
+      updatedAt: now,
+    };
+    saveMenuStore(store);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/admin/products/swap', requireAdmin, (req: AuthedRequest, res: Response) => {
+    const store = getMenuStore();
+    const adminId = req.adminUser?.username || 'admin';
+    const idA = typeof req.body?.idA === 'string' ? req.body.idA : '';
+    const idB = typeof req.body?.idB === 'string' ? req.body.idB : '';
+    const prodA = store.products.find((p) => p.id === idA);
+    const prodB = store.products.find((p) => p.id === idB);
+    if (!prodA || !prodB) {
+      res.status(404).json({ error: 'NOT_FOUND' });
+      return;
+    }
+    const orderA = prodA.sortOrder;
+    const orderB = prodB.sortOrder === orderA ? orderA + 1 : prodB.sortOrder;
+    const now = new Date().toISOString();
+    prodA.sortOrder = orderB;
+    prodA.updatedAt = now;
+    prodB.sortOrder = orderA;
+    prodB.updatedAt = now;
+    store.settings = {
+      ...store.settings,
+      hasUnpublishedChanges: true,
+      updatedBy: adminId,
+      updatedAt: now,
+    };
+    saveMenuStore(store);
+    res.json({ ok: true });
+  });
+
+  // Modifiers CRUD
+  app.post('/api/admin/modifiers', requireAdmin, (req: AuthedRequest, res: Response) => {
+    const store = getMenuStore();
+    const adminId = req.adminUser?.username || 'admin';
+    const now = new Date().toISOString();
+    const id = generateSafeId('mod');
+    const modType =
+      req.body?.type === 'flavor' || req.body?.type === 'option' || req.body?.type === 'topping'
+        ? req.body.type
+        : 'topping';
+    const rawIds: unknown[] = Array.isArray(req.body?.productIds) ? req.body.productIds : [];
+    const productIds = rawIds
+      .filter((x): x is string => typeof x === 'string' && SCHEMA_LIMITS.ID_REGEX.test(x))
+      .slice(0, SCHEMA_LIMITS.MODIFIER_PRODUCT_IDS_MAX);
+    const newMod: MenuModifier = {
+      id,
+      type: modType,
+      nameAr: clampString(req.body?.nameAr, SCHEMA_LIMITS.MODIFIER_NAME_MAX) || 'خيار',
+      nameEn: clampString(req.body?.nameEn, SCHEMA_LIMITS.MODIFIER_NAME_MAX) || 'Option',
+      price: clampOptionalNumber(req.body?.price, 0, 10000),
+      productIds,
+      active: req.body?.active !== undefined ? Boolean(req.body.active) : true,
+      isApproved: req.body?.isApproved !== undefined ? Boolean(req.body.isApproved) : true,
+      sortOrder: Math.max(0, Math.min(10000, Number(req.body?.sortOrder) || 0)),
+      ownerUid: adminId,
+      createdAt: now,
+      updatedAt: now,
+    };
+    store.modifiers.push(newMod);
+    store.settings = {
+      ...store.settings,
+      hasUnpublishedChanges: true,
+      updatedBy: adminId,
+      updatedAt: now,
+    };
+    saveMenuStore(store);
+    res.status(201).json({ id, modifier: newMod });
+  });
+
+  app.patch('/api/admin/modifiers/:id', requireAdmin, (req: AuthedRequest, res: Response) => {
+    const store = getMenuStore();
+    const adminId = req.adminUser?.username || 'admin';
+    const idx = store.modifiers.findIndex((m) => m.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'NOT_FOUND' });
+      return;
+    }
+    const existing = store.modifiers[idx];
+    const now = new Date().toISOString();
+    const nextProductIds = Array.isArray(req.body?.productIds)
+      ? (req.body.productIds as unknown[])
+          .filter((x): x is string => typeof x === 'string' && SCHEMA_LIMITS.ID_REGEX.test(x))
+          .slice(0, SCHEMA_LIMITS.MODIFIER_PRODUCT_IDS_MAX)
+      : existing.productIds;
+    store.modifiers[idx] = {
+      ...existing,
+      type:
+        req.body?.type === 'flavor' || req.body?.type === 'option' || req.body?.type === 'topping'
+          ? req.body.type
+          : existing.type,
+      nameAr:
+        req.body?.nameAr !== undefined
+          ? clampString(req.body.nameAr, SCHEMA_LIMITS.MODIFIER_NAME_MAX) || 'خيار'
+          : existing.nameAr,
+      nameEn:
+        req.body?.nameEn !== undefined
+          ? clampString(req.body.nameEn, SCHEMA_LIMITS.MODIFIER_NAME_MAX) || 'Option'
+          : existing.nameEn,
+      price:
+        req.body?.price !== undefined
+          ? clampOptionalNumber(req.body.price, 0, 10000)
+          : existing.price,
+      productIds: nextProductIds,
+      active: req.body?.active !== undefined ? Boolean(req.body.active) : existing.active,
+      isApproved:
+        req.body?.isApproved !== undefined ? Boolean(req.body.isApproved) : existing.isApproved,
+      sortOrder:
+        req.body?.sortOrder !== undefined
+          ? Math.max(0, Math.min(10000, Number(req.body.sortOrder) || 0))
+          : existing.sortOrder,
+      updatedAt: now,
+    };
+    store.settings = {
+      ...store.settings,
+      hasUnpublishedChanges: true,
+      updatedBy: adminId,
+      updatedAt: now,
+    };
+    saveMenuStore(store);
+    res.json({ ok: true });
+  });
+
+  app.delete('/api/admin/modifiers/:id', requireAdmin, (req: AuthedRequest, res: Response) => {
+    const store = getMenuStore();
+    const adminId = req.adminUser?.username || 'admin';
+    const now = new Date().toISOString();
+    store.modifiers = store.modifiers.filter((m) => m.id !== req.params.id);
+    store.settings = {
+      ...store.settings,
+      hasUnpublishedChanges: true,
+      updatedBy: adminId,
+      updatedAt: now,
+    };
+    saveMenuStore(store);
+    res.json({ ok: true });
+  });
+
+  // Settings, Publish, Restore
+  app.patch('/api/admin/settings/topping-price', requireAdmin, (req: AuthedRequest, res: Response) => {
+    const store = getMenuStore();
+    const adminId = req.adminUser?.username || 'admin';
+    const safePrice = Math.max(0, Math.min(1000, Number(req.body?.price) || 0));
+    const now = new Date().toISOString();
+    store.settings = {
+      ...store.settings,
+      defaultToppingPrice: safePrice,
+      hasUnpublishedChanges: true,
+      updatedBy: adminId,
+      updatedAt: now,
+    };
+    saveMenuStore(store);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/admin/publish', requireAdmin, (req: AuthedRequest, res: Response) => {
+    const store = getMenuStore();
+    const adminId = req.adminUser?.username || 'admin';
+    const now = new Date().toISOString();
+    const validCatIds = new Set(store.categories.map((c) => c.id));
+    store.publishedCategories = structuredClone(store.categories);
+    store.publishedProducts = structuredClone(
+      store.products.filter((p) => validCatIds.has(p.categoryId))
+    );
+    store.publishedModifiers = structuredClone(store.modifiers);
+    store.settings = {
+      ...store.settings,
+      publishedVersion: (store.settings.publishedVersion ?? 0) + 1,
+      hasUnpublishedChanges: false,
+      lastPublishedAt: now,
+      updatedBy: adminId,
+      updatedAt: now,
+    };
+    saveMenuStore(store);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/admin/restore-published', requireAdmin, (req: AuthedRequest, res: Response) => {
+    const store = getMenuStore();
+    const adminId = req.adminUser?.username || 'admin';
+    const now = new Date().toISOString();
+    store.categories = structuredClone(store.publishedCategories);
+    store.products = structuredClone(store.publishedProducts);
+    store.modifiers = structuredClone(store.publishedModifiers);
+    store.settings = {
+      ...store.settings,
+      hasUnpublishedChanges: false,
+      updatedBy: adminId,
+      updatedAt: now,
+    };
+    saveMenuStore(store);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/admin/restore-defaults', requireAdmin, (req: AuthedRequest, res: Response) => {
+    const adminId = req.adminUser?.username || 'admin';
+    const current = getMenuStore();
+    const fresh = buildInitialMenuStore();
+    fresh.settings = {
+      ...fresh.settings,
+      publishedVersion: (current.settings.publishedVersion ?? 0) + 1,
+      hasUnpublishedChanges: false,
+      updatedBy: adminId,
+    };
+    saveMenuStore(fresh);
+    res.json({ ok: true });
+  });
+
+  // ==========================================================================
+  // Frontend Mounting (Vite Dev Middleware or Static Production Build)
+  // ==========================================================================
+
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req: Request, res: Response) => {
+      res.sendFile(path.resolve(distDir, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Geesha's Bite server listening on http://0.0.0.0:${PORT}`);
+  });
+}
+
+void startServer();
