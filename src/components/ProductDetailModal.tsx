@@ -4,6 +4,7 @@ import type { Language, MenuCategory, MenuModifier, MenuProduct } from '../types
 import { t } from '../i18n/translations';
 import {
   DEFAULT_PRODUCT_IMAGES,
+  OFFICIAL_SIGNATURE_EMPTY_PHOTO,
   PRODUCT_ALLERGENS_META,
   SAUCE_INGREDIENTS_META,
   SIGNATURE_CHOICE_INGREDIENTS_META,
@@ -50,17 +51,14 @@ export function ProductDetailModal({
   if (!product) return null;
 
   const isSignature = product.id === 'prod_signature' || product.categoryId === 'cat_signature';
-  const isSignatureCup = product.categoryId === 'cat_cups';
-  const productName =
-    lang === 'ar'
-      ? isSignature && product.nameAr.toLowerCase() === 'signature'
-        ? 'سيجنتشر'
-        : product.nameAr
-      : product.nameEn;
+  const productName = lang === 'ar' ? product.nameAr : product.nameEn;
   const secondaryName = lang === 'ar' ? product.nameEn : product.nameAr;
   const desc = lang === 'ar' ? product.descriptionAr : product.descriptionEn;
   const catName = category ? (lang === 'ar' ? category.nameAr : category.nameEn) : '';
   const allergen = PRODUCT_ALLERGENS_META[product.id];
+  const currencyLabel = lang === 'ar' ? 'ر.س' : 'SAR';
+  const hasDualSize =
+    product.price !== null && product.largePrice !== null && product.largePrice !== undefined;
 
   const photoSrc =
     product.imageUrl && !product.isPlaceholderImage
@@ -81,14 +79,31 @@ export function ProductDetailModal({
         className="w-full sm:max-w-xl bg-white rounded-t-2xl sm:rounded-2xl border border-[#E6E6E8] overflow-hidden max-h-[90vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="relative shrink-0">
-          <ProductImage
-            src={photoSrc}
-            alt={productName}
-            isPlaceholder={isPlaceholder}
-            lang={lang}
-            className="aspect-[16/10] w-full"
-          />
+        <div className="relative shrink-0 bg-[#F4F4F5]">
+          {isSignature ? (
+            <div className="grid grid-cols-2 gap-2 p-4 bg-[#F4F4F5] items-center justify-items-center">
+              <img
+                src={photoSrc}
+                alt={productName}
+                referrerPolicy="no-referrer"
+                className="max-h-56 w-auto object-contain rounded-lg"
+              />
+              <img
+                src={OFFICIAL_SIGNATURE_EMPTY_PHOTO}
+                alt={lang === 'ar' ? 'شكل كوب السيقنتشر' : 'Signature cup & bowl container'}
+                referrerPolicy="no-referrer"
+                className="max-h-56 w-auto object-contain rounded-lg"
+              />
+            </div>
+          ) : (
+            <ProductImage
+              src={photoSrc}
+              alt={productName}
+              isPlaceholder={isPlaceholder}
+              lang={lang}
+              className="aspect-[16/10] w-full"
+            />
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -114,6 +129,14 @@ export function ProductDetailModal({
                     </span>
                   </>
                 )}
+                {isSignature && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="tabular-nums">
+                      {lang === 'ar' ? 'الكاسة 700 مل / الصحن 500 مل' : '700 ml Cup / 500 ml Bowl'}
+                    </span>
+                  </>
+                )}
                 <span aria-hidden="true">·</span>
                 <span
                   className={
@@ -131,25 +154,45 @@ export function ProductDetailModal({
               )}
             </div>
 
-            <div className="shrink-0 text-end">
-              {product.price !== null ? (
-                <div className="font-mono-num text-2xl font-bold text-[#111113]">
-                  {product.price}{' '}
-                  <span className="text-sm font-semibold text-[#5C5C62]">
-                    {t(lang, 'sarCode')}
-                  </span>
-                </div>
-              ) : (
-                <div className="text-xs font-semibold text-[#5C5C62] max-w-[140px]">
-                  {isSignatureCup
-                    ? lang === 'ar'
-                      ? 'متاح ضمن كومبو السيجنتشر'
-                      : 'Available in Signature Combo'
-                    : t(lang, 'priceAtCounter')}
-                </div>
-              )}
-            </div>
+            {!hasDualSize && (
+              <div className="shrink-0 text-end">
+                {product.price !== null ? (
+                  <div className="font-mono-num text-2xl font-bold text-[#111113]">
+                    {product.price}{' '}
+                    <span className="text-sm font-semibold text-[#5C5C62]">{currencyLabel}</span>
+                  </div>
+                ) : (
+                  <div className="text-xs font-semibold text-[#5C5C62]">
+                    {t(lang, 'priceAtCounter')}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
+
+          {/* Dual Size Pricing Breakdown */}
+          {hasDualSize && (
+            <div className="grid grid-cols-2 gap-3">
+              <div className="bg-[#FAFAFA] border border-[#E6E6E8] rounded-xl p-3.5">
+                <div className="text-xs text-[#71717A]">
+                  {lang === 'ar' ? 'الحجم الصغير' : 'Small'} ({product.smallSizeLabel || '20 oz'})
+                </div>
+                <div className="font-mono-num text-xl font-bold text-[#111113] mt-1">
+                  {product.price}{' '}
+                  <span className="text-xs font-semibold text-[#5C5C62]">{currencyLabel}</span>
+                </div>
+              </div>
+              <div className="bg-[#FAFAFA] border border-[#E6E6E8] rounded-xl p-3.5">
+                <div className="text-xs text-[#71717A]">
+                  {lang === 'ar' ? 'الحجم الكبير' : 'Large'} ({product.largeSizeLabel || '26 oz'})
+                </div>
+                <div className="font-mono-num text-xl font-bold text-[#111113] mt-1">
+                  {product.largePrice}{' '}
+                  <span className="text-xs font-semibold text-[#5C5C62]">{currencyLabel}</span>
+                </div>
+              </div>
+            </div>
+          )}
 
           {desc && (
             <p className="text-sm text-[#3F3F46] leading-relaxed border-t border-[#F0F0F2] pt-4">
@@ -170,20 +213,20 @@ export function ProductDetailModal({
             </div>
           )}
 
-          {/* Read-only list: Cups / Flavors */}
+          {/* Read-only list: Cups (700 ml) */}
           {flavors.length > 0 && (
             <div className="border-t border-[#F0F0F2] pt-4">
               <div className="flex items-center justify-between gap-2 mb-3">
                 <h3 className="text-sm font-bold text-[#111113]">
                   {isSignature
                     ? lang === 'ar'
-                      ? 'خيارات الكوب (~400 مل)'
-                      : 'Cup Options (~400 ml)'
+                      ? 'الكوب (700 مل)'
+                      : 'Cup (700 ml)'
                     : t(lang, 'flavorsTitle')}
                 </h3>
                 {isSignature && (
                   <span className="text-[11px] font-medium text-[#71717A]">
-                    {lang === 'ar' ? 'ضمن الكومبو' : 'Included'}
+                    {lang === 'ar' ? 'ضمن كوب السيقنتشر' : 'Included'}
                   </span>
                 )}
               </div>
@@ -205,11 +248,6 @@ export function ProductDetailModal({
                           </div>
                         )}
                       </div>
-                      {mod.price !== null && mod.price > 0 && (
-                        <span className="font-mono-num text-xs font-semibold text-[#111113] shrink-0">
-                          +{mod.price} {t(lang, 'sarCode')}
-                        </span>
-                      )}
                     </div>
                   );
                 })}
@@ -217,20 +255,20 @@ export function ProductDetailModal({
             </div>
           )}
 
-          {/* Read-only list: Bowls / Options */}
+          {/* Read-only list: Bowls (500 ml) */}
           {options.length > 0 && (
             <div className="border-t border-[#F0F0F2] pt-4">
               <div className="flex items-center justify-between gap-2 mb-3">
                 <h3 className="text-sm font-bold text-[#111113]">
                   {isSignature
                     ? lang === 'ar'
-                      ? 'خيارات البول (500 مل)'
-                      : 'Bowl Options (500 ml)'
+                      ? 'الصحن (500 مل)'
+                      : 'Bowl (500 ml)'
                     : t(lang, 'optionsTitle')}
                 </h3>
                 {isSignature && (
                   <span className="text-[11px] font-medium text-[#71717A]">
-                    {lang === 'ar' ? 'ضمن الكومبو' : 'Included'}
+                    {lang === 'ar' ? 'ضمن كوب السيقنتشر' : 'Included'}
                   </span>
                 )}
               </div>
@@ -252,11 +290,6 @@ export function ProductDetailModal({
                           </div>
                         )}
                       </div>
-                      {mod.price !== null && mod.price > 0 && (
-                        <span className="font-mono-num text-xs font-semibold text-[#111113] shrink-0">
-                          +{mod.price} {t(lang, 'sarCode')}
-                        </span>
-                      )}
                     </div>
                   );
                 })}
@@ -269,13 +302,11 @@ export function ProductDetailModal({
             <div className="border-t border-[#F0F0F2] pt-4">
               <div className="flex items-center justify-between gap-2 mb-3">
                 <h3 className="text-sm font-bold text-[#111113]">
-                  {lang === 'ar'
-                    ? 'علب الصوصات المتاحة (60 مل)'
-                    : 'Available Sauce Cups (60 ml)'}
+                  {lang === 'ar' ? 'علب الصلصات (60 مل)' : 'Sauce Cups (60 ml)'}
                 </h3>
                 <span className="text-[11px] font-medium text-[#71717A]">
                   {lang === 'ar'
-                    ? `${defaultToppingPrice} SAR للعلبة`
+                    ? `${defaultToppingPrice} ر.س للعلبة`
                     : `${defaultToppingPrice} SAR / cup`}
                 </span>
               </div>
@@ -299,7 +330,7 @@ export function ProductDetailModal({
                         )}
                       </div>
                       <span className="font-mono-num text-xs font-semibold text-[#111113] shrink-0">
-                        {topPrice} {t(lang, 'sarCode')}
+                        {topPrice} {currencyLabel}
                       </span>
                     </div>
                   );
@@ -311,20 +342,9 @@ export function ProductDetailModal({
 
         {/* Clean Read-Only Footer */}
         <div className="px-5 sm:px-6 py-4 bg-[#FAFAFA] border-t border-[#E6E6E8] flex items-center justify-between gap-4 shrink-0">
-          {product.price !== null ? (
-            <div className="font-mono-num text-lg font-bold text-[#111113]">
-              {product.price}{' '}
-              <span className="text-xs font-semibold text-[#5C5C62]">{t(lang, 'sarCode')}</span>
-            </div>
-          ) : (
-            <div className="text-xs font-medium text-[#5C5C62]">
-              {isSignatureCup
-                ? lang === 'ar'
-                  ? 'متاح ضمن كومبو السيجنتشر'
-                  : 'Available in Signature Combo'
-                : t(lang, 'priceAtCounter')}
-            </div>
-          )}
+          <div className="text-xs font-medium text-[#5C5C62]">
+            {lang === 'ar' ? 'اطلب هذا الصنف مباشرة عند الكاشير' : 'Order this item at the cashier'}
+          </div>
 
           <button
             type="button"

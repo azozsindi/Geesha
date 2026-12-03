@@ -56,6 +56,9 @@ export interface MenuProduct {
   descriptionAr: string;
   descriptionEn: string;
   price: number | null;
+  largePrice?: number | null;
+  smallSizeLabel?: string;
+  largeSizeLabel?: string;
   volumeMl: number | null;
   volumeApprox: boolean;
   imageUrl: string;

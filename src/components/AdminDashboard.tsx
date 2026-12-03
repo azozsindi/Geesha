@@ -138,6 +138,9 @@ export function AdminDashboard({
     descriptionAr: '',
     descriptionEn: '',
     price: '',
+    largePrice: '',
+    smallSizeLabel: '',
+    largeSizeLabel: '',
     volumeMl: '',
     volumeApprox: false,
     imageUrl: '',
@@ -495,6 +498,9 @@ export function AdminDashboard({
       descriptionAr: '',
       descriptionEn: '',
       price: '',
+      largePrice: '',
+      smallSizeLabel: '',
+      largeSizeLabel: '',
       volumeMl: '',
       volumeApprox: false,
       imageUrl: '',
@@ -517,6 +523,10 @@ export function AdminDashboard({
       descriptionAr: prod.descriptionAr,
       descriptionEn: prod.descriptionEn,
       price: prod.price !== null ? String(prod.price) : '',
+      largePrice:
+        prod.largePrice !== null && prod.largePrice !== undefined ? String(prod.largePrice) : '',
+      smallSizeLabel: prod.smallSizeLabel ?? '',
+      largeSizeLabel: prod.largeSizeLabel ?? '',
       volumeMl: prod.volumeMl !== null ? String(prod.volumeMl) : '',
       volumeApprox: prod.volumeApprox,
       imageUrl: prod.imageUrl,
@@ -556,8 +566,13 @@ export function AdminDashboard({
       return;
     }
     const parsedPrice = productForm.price.trim() === '' ? null : Number(productForm.price);
+    const parsedLargePrice =
+      productForm.largePrice.trim() === '' ? null : Number(productForm.largePrice);
     const parsedVol = productForm.volumeMl.trim() === '' ? null : Number(productForm.volumeMl);
-    if (parsedPrice !== null && (Number.isNaN(parsedPrice) || parsedPrice < 0)) {
+    if (
+      (parsedPrice !== null && (Number.isNaN(parsedPrice) || parsedPrice < 0)) ||
+      (parsedLargePrice !== null && (Number.isNaN(parsedLargePrice) || parsedLargePrice < 0))
+    ) {
       showNotice('error', lang === 'ar' ? 'يرجى إدخال سعر صحيح.' : 'Please enter a valid price.');
       return;
     }
@@ -578,6 +593,9 @@ export function AdminDashboard({
             descriptionAr: productForm.descriptionAr.trim(),
             descriptionEn: productForm.descriptionEn.trim(),
             price: parsedPrice,
+            largePrice: parsedLargePrice,
+            smallSizeLabel: productForm.smallSizeLabel.trim() || undefined,
+            largeSizeLabel: productForm.largeSizeLabel.trim() || undefined,
             volumeMl: parsedVol,
             volumeApprox: productForm.volumeApprox,
             imageUrl: productForm.imageUrl,
@@ -599,6 +617,9 @@ export function AdminDashboard({
             descriptionAr: productForm.descriptionAr.trim(),
             descriptionEn: productForm.descriptionEn.trim(),
             price: parsedPrice,
+            largePrice: parsedLargePrice,
+            smallSizeLabel: productForm.smallSizeLabel.trim() || undefined,
+            largeSizeLabel: productForm.largeSizeLabel.trim() || undefined,
             volumeMl: parsedVol,
             volumeApprox: productForm.volumeApprox,
             imageUrl: productForm.imageUrl,
@@ -1085,10 +1106,16 @@ export function AdminDashboard({
                             {cat ? (lang === 'ar' ? cat.nameAr : cat.nameEn) : '—'}
                           </td>
                           <td className="py-3 px-3 font-mono-num font-semibold text-[#111113] whitespace-nowrap">
-                            {prod.price !== null ? `${prod.price} SAR` : t(lang, 'priceUnspecified')}
+                            {prod.price !== null
+                              ? prod.largePrice !== null && prod.largePrice !== undefined
+                                ? `${prod.price} / ${prod.largePrice} SAR`
+                                : `${prod.price} SAR`
+                              : t(lang, 'priceUnspecified')}
                           </td>
                           <td className="py-3 px-3 font-mono-num text-xs text-[#5C5C62] whitespace-nowrap">
-                            {prod.volumeMl !== null
+                            {prod.smallSizeLabel && prod.largeSizeLabel
+                              ? `${prod.smallSizeLabel} / ${prod.largeSizeLabel}`
+                              : prod.volumeMl !== null
                               ? `${prod.volumeApprox ? '~' : ''}${prod.volumeMl} ml`
                               : '—'}
                           </td>
@@ -1707,7 +1734,7 @@ export function AdminDashboard({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-[#5C5C62] mb-1">
                     {t(lang, 'fieldCategory')}
@@ -1729,7 +1756,24 @@ export function AdminDashboard({
 
                 <div>
                   <label className="block text-xs font-semibold text-[#5C5C62] mb-1">
-                    {t(lang, 'fieldPrice')}
+                    {t(lang, 'fieldVolume')}
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="10000"
+                    value={productForm.volumeMl}
+                    onChange={(e) => setProductForm({ ...productForm, volumeMl: e.target.value })}
+                    placeholder="500"
+                    className="w-full px-3.5 py-2 text-sm font-mono-num border border-[#E6E6E8] rounded-lg"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-[#5C5C62] mb-1">
+                    {lang === 'ar' ? 'السعر (أو سعر الصغير SAR)' : 'Price (or Small Price SAR)'}
                   </label>
                   <input
                     type="number"
@@ -1744,15 +1788,19 @@ export function AdminDashboard({
 
                 <div>
                   <label className="block text-xs font-semibold text-[#5C5C62] mb-1">
-                    {t(lang, 'fieldVolume')}
+                    {lang === 'ar'
+                      ? 'سعر الحجم الكبير SAR (اختياري)'
+                      : 'Large Size Price SAR (Optional)'}
                   </label>
                   <input
                     type="number"
-                    min="1"
-                    max="10000"
-                    value={productForm.volumeMl}
-                    onChange={(e) => setProductForm({ ...productForm, volumeMl: e.target.value })}
-                    placeholder="500"
+                    min="0"
+                    step="0.5"
+                    value={productForm.largePrice}
+                    onChange={(e) =>
+                      setProductForm({ ...productForm, largePrice: e.target.value })
+                    }
+                    placeholder="—"
                     className="w-full px-3.5 py-2 text-sm font-mono-num border border-[#E6E6E8] rounded-lg"
                   />
                 </div>

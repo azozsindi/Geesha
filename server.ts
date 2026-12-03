@@ -629,6 +629,9 @@ async function startServer(): Promise<void> {
       descriptionAr: clampString(req.body?.descriptionAr, SCHEMA_LIMITS.PRODUCT_DESC_MAX),
       descriptionEn: clampString(req.body?.descriptionEn, SCHEMA_LIMITS.PRODUCT_DESC_MAX),
       price: clampOptionalNumber(req.body?.price, 0, SCHEMA_LIMITS.PRICE_MAX),
+      largePrice: clampOptionalNumber(req.body?.largePrice, 0, SCHEMA_LIMITS.PRICE_MAX),
+      smallSizeLabel: clampString(req.body?.smallSizeLabel, 30) || undefined,
+      largeSizeLabel: clampString(req.body?.largeSizeLabel, 30) || undefined,
       volumeMl: clampOptionalNumber(req.body?.volumeMl, 1, SCHEMA_LIMITS.VOLUME_MAX),
       volumeApprox: Boolean(req.body?.volumeApprox),
       imageUrl,
@@ -690,6 +693,18 @@ async function startServer(): Promise<void> {
         req.body?.price !== undefined
           ? clampOptionalNumber(req.body.price, 0, SCHEMA_LIMITS.PRICE_MAX)
           : existing.price,
+      largePrice:
+        req.body?.largePrice !== undefined
+          ? clampOptionalNumber(req.body.largePrice, 0, SCHEMA_LIMITS.PRICE_MAX)
+          : existing.largePrice,
+      smallSizeLabel:
+        req.body?.smallSizeLabel !== undefined
+          ? clampString(req.body.smallSizeLabel, 30) || undefined
+          : existing.smallSizeLabel,
+      largeSizeLabel:
+        req.body?.largeSizeLabel !== undefined
+          ? clampString(req.body.largeSizeLabel, 30) || undefined
+          : existing.largeSizeLabel,
       volumeMl:
         req.body?.volumeMl !== undefined
           ? clampOptionalNumber(req.body.volumeMl, 1, SCHEMA_LIMITS.VOLUME_MAX)

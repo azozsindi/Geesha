@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertCircle, Eye, Search, X } from 'lucide-react';
+import { AlertCircle, AlertTriangle, Eye, Search, ShieldAlert, X } from 'lucide-react';
 import {
   type AppView,
   type Language,
@@ -10,6 +10,7 @@ import {
 import { t } from '../i18n/translations';
 import {
   DEFAULT_PRODUCT_IMAGES,
+  OFFICIAL_ALLERGEN_LIST,
   PRODUCT_ALLERGENS_META,
   SAUCE_INGREDIENTS_META,
 } from '../data/defaultMenu';
@@ -127,6 +128,8 @@ export function CustomerMenuView({
     return { src: product.imageUrl, isPlaceholder: product.isPlaceholderImage };
   };
 
+  const currencyLabel = lang === 'ar' ? 'ر.س' : 'SAR';
+
   return (
     <div className="min-h-screen bg-[#FAFAFA] text-[#111113] flex flex-col">
       {/* Draft Preview Banner (Admin preview only) */}
@@ -148,7 +151,7 @@ export function CustomerMenuView({
         </div>
       )}
 
-      {/* Brand Digital Menu Header — Logo + Bilingual Brand + Our Menu + Language Switcher */}
+      {/* Brand Digital QR Menu Header */}
       <header className="bg-white border-b border-[#E6E6E8] sticky top-0 z-30">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
@@ -158,7 +161,7 @@ export function CustomerMenuView({
                 {t(lang, 'brandFull')}
               </div>
               <div className="text-[11px] sm:text-xs text-[#71717A] truncate">
-                {lang === 'ar' ? 'قائمة الطعام · Our Menu' : 'Our Menu · قائمة الطعام'}
+                {lang === 'ar' ? "Geesha's Bite Menu" : 'قائمة طعام قيشا بايتز'}
               </div>
             </div>
           </div>
@@ -173,13 +176,20 @@ export function CustomerMenuView({
         </div>
       </header>
 
-      {/* Menu Title + Quick Search + Category Navigation Bar */}
+      {/* Menu Title + Order-at-Cashier Guidance + Quick Search + Category Bar */}
       <section className="bg-white border-b border-[#E6E6E8] md:sticky md:top-16 z-20">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3 space-y-3">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3.5 space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <h1 className="text-lg sm:text-xl font-bold tracking-tight text-[#111113]">
-              {lang === 'ar' ? 'قائمة الطعام' : 'Our Menu'}
-            </h1>
+            <div>
+              <h1 className="text-lg sm:text-xl font-bold tracking-tight text-[#111113]">
+                {lang === 'ar' ? 'قائمة الطعام' : 'Our Menu'}
+              </h1>
+              <p className="text-xs text-[#5C5C62] mt-0.5">
+                {lang === 'ar'
+                  ? 'تصفّح الأصناف والأسعار، وتفضّل بالطلب مباشرة عند الكاشير.'
+                  : 'Browse items & prices, then order directly at the cashier window.'}
+              </p>
+            </div>
 
             <div className="relative sm:w-72">
               <Search className="w-4 h-4 text-[#71717A] absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
@@ -203,7 +213,7 @@ export function CustomerMenuView({
             </div>
           </div>
 
-          {/* Horizontal Category Tabs (Clean Labels, Zero ml Clutter) */}
+          {/* Horizontal Category Tabs */}
           <div
             className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
             role="tablist"
@@ -246,7 +256,7 @@ export function CustomerMenuView({
         </div>
       </section>
 
-      {/* Main Digital Menu Content (Read-Only Display) */}
+      {/* Main Digital QR Menu Content (Pure Read-Only Display) */}
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-10">
         {loading ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -284,13 +294,13 @@ export function CustomerMenuView({
                         {catSub && <p className="text-xs text-[#71717A] mt-0.5">{catSub}</p>}
                       </div>
                       <span className="font-mono-num text-sm font-bold text-[#111113] shrink-0">
-                        60 {t(lang, 'ml')} · {defaultToppingPrice} {t(lang, 'sarCode')}
+                        60 {t(lang, 'ml')} · {defaultToppingPrice} {currencyLabel}
                       </span>
                     </div>
 
                     {filteredSauces.length > 0 ? (
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                        {filteredSauces.map((sauce) => {
+                        {filteredSauces.map((sauce, idx) => {
                           const meta = SAUCE_INGREDIENTS_META[sauce.id];
                           const nameAr = stripSizeParens(sauce.nameAr);
                           const nameEn = stripSizeParens(sauce.nameEn);
@@ -306,6 +316,9 @@ export function CustomerMenuView({
                                 <div className="flex items-start justify-between gap-2">
                                   <div className="min-w-0">
                                     <h3 className="text-base font-bold text-[#111113] leading-snug">
+                                      <span className="font-mono-num text-xs text-[#71717A] me-1.5">
+                                        {idx + 1}.
+                                      </span>
                                       {primary}
                                     </h3>
                                     {secondary &&
@@ -322,9 +335,6 @@ export function CustomerMenuView({
 
                                 {meta && (
                                   <p className="text-xs text-[#5C5C62] mt-2 leading-relaxed">
-                                    <span className="font-semibold text-[#111113]">
-                                      {lang === 'ar' ? 'المكونات: ' : 'Ingredients: '}
-                                    </span>
                                     {lang === 'ar' ? meta.ar : meta.en}
                                   </p>
                                 )}
@@ -334,11 +344,11 @@ export function CustomerMenuView({
                                 <span className="font-mono-num text-base font-bold text-[#111113]">
                                   {sauce.price ?? defaultToppingPrice}{' '}
                                   <span className="text-xs font-semibold text-[#5C5C62]">
-                                    {t(lang, 'sarCode')}
+                                    {currencyLabel}
                                   </span>
                                 </span>
                                 <span className="text-[11px] text-[#71717A]">
-                                  {lang === 'ar' ? 'علبة صوص' : 'Sauce Cup'}
+                                  {lang === 'ar' ? 'علبة صلصة' : 'Sauce Cup'}
                                 </span>
                               </div>
                             </article>
@@ -360,17 +370,44 @@ export function CustomerMenuView({
               const catTitle = formatTabLabel(lang === 'ar' ? category.nameAr : category.nameEn);
               const catSub = lang === 'ar' ? category.subtitleAr : category.subtitleEn;
 
-              // 2. SIGNATURE SECTION — Featured Read-Only Showcase Card (24 SAR)
+              // 2. SIGNATURE CUP SECTION — Featured Official Photo & Read-Only Spec (24 SAR)
               if (category.id === 'cat_signature' && catProducts.length === 1) {
                 const sig = catProducts[0];
                 const sigPhoto = resolveProductPhoto(sig);
-                const sigTitle =
-                  lang === 'ar'
-                    ? sig.nameAr.toLowerCase() === 'signature'
-                      ? 'سيجنتشر'
-                      : sig.nameAr
-                    : sig.nameEn;
+                const sigTitle = lang === 'ar' ? sig.nameAr : sig.nameEn;
                 const sigSecondary = lang === 'ar' ? sig.nameEn : sig.nameAr;
+
+                const sigCups = modifiers
+                  .filter(
+                    (m) =>
+                      m.active &&
+                      m.isApproved &&
+                      m.type === 'flavor' &&
+                      m.productIds.includes(sig.id)
+                  )
+                  .sort((a, b) => a.sortOrder - b.sortOrder);
+                const sigBowls = modifiers
+                  .filter(
+                    (m) =>
+                      m.active &&
+                      m.isApproved &&
+                      m.type === 'option' &&
+                      m.productIds.includes(sig.id)
+                  )
+                  .sort((a, b) => a.sortOrder - b.sortOrder);
+
+                const cupNames =
+                  sigCups.length > 0
+                    ? sigCups.map((c) => (lang === 'ar' ? c.nameAr : c.nameEn)).join(' · ')
+                    : lang === 'ar'
+                    ? 'كركدية · موهيتو انريجي · آيس تي'
+                    : 'Hibiscus · Energy Mojito · Iced Tea';
+                const bowlNames =
+                  sigBowls.length > 0
+                    ? sigBowls.map((b) => (lang === 'ar' ? b.nameAr : b.nameEn)).join(' · ')
+                    : lang === 'ar'
+                    ? 'بان كيك · لحوح · بطاطس'
+                    : 'Pancake · Lahoh · Fries';
 
                 return (
                   <section key={category.id} className="space-y-4">
@@ -381,7 +418,7 @@ export function CustomerMenuView({
                       </div>
                       {sig.price !== null && (
                         <span className="font-mono-num text-base font-bold text-[#111113] shrink-0">
-                          {sig.price} {t(lang, 'sarCode')}
+                          {sig.price} {currencyLabel}
                         </span>
                       )}
                     </div>
@@ -392,13 +429,12 @@ export function CustomerMenuView({
                         !sig.available ? 'opacity-65' : ''
                       }`}
                     >
-                      <div className="md:col-span-5 bg-[#F4F4F5] min-h-[240px] md:min-h-[280px] relative">
-                        <ProductImage
+                      <div className="md:col-span-5 bg-[#F4F4F5] flex items-center justify-center p-4 min-h-[260px] md:min-h-[300px] relative">
+                        <img
                           src={sigPhoto.src}
                           alt={sigTitle}
-                          isPlaceholder={sigPhoto.isPlaceholder}
-                          lang={lang}
-                          className="w-full h-full min-h-[240px] md:min-h-[280px]"
+                          referrerPolicy="no-referrer"
+                          className="max-h-[280px] w-auto object-contain rounded-lg"
                         />
                         {!sig.available && (
                           <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
@@ -410,7 +446,7 @@ export function CustomerMenuView({
                       </div>
 
                       <div className="md:col-span-7 p-5 sm:p-6 flex flex-col justify-between gap-4">
-                        <div className="space-y-3">
+                        <div className="space-y-3.5">
                           <div className="flex items-start justify-between gap-3">
                             <div className="min-w-0">
                               <h3 className="text-xl sm:text-2xl font-bold text-[#111113] leading-tight">
@@ -427,27 +463,43 @@ export function CustomerMenuView({
                               <div className="px-3.5 py-2 bg-[#111113] text-white rounded-xl font-mono-num text-xl font-bold shrink-0 leading-none">
                                 {sig.price}{' '}
                                 <span className="text-xs font-medium text-white/80">
-                                  {t(lang, 'sarCode')}
+                                  {currencyLabel}
                                 </span>
                               </div>
                             )}
                           </div>
 
-                          <p className="text-sm text-[#5C5C62] leading-relaxed">
+                          <div className="text-xs sm:text-sm font-medium text-[#111113] tabular-nums">
                             {lang === 'ar'
-                              ? 'كومبو مميز يتكون من كوب مشروب (~400 مل) وبول (500 مل).'
-                              : 'Signature stacked combo featuring 1 cold cup (~400 ml) and 1 bowl (500 ml).'}
-                          </p>
+                              ? 'الكاسة 700 مل  ·  الصحن 500 مل'
+                              : 'Cup 700 ml  ·  Bowl 500 ml'}
+                          </div>
+
+                          {/* Clean Read-Only Composition Lines */}
+                          <div className="pt-2 border-t border-[#F0F0F2] space-y-1.5 text-xs sm:text-sm text-[#5C5C62]">
+                            <p>
+                              <span className="font-semibold text-[#111113]">
+                                {lang === 'ar' ? 'الكوب: ' : 'Cup: '}
+                              </span>
+                              {cupNames}
+                            </p>
+                            <p>
+                              <span className="font-semibold text-[#111113]">
+                                {lang === 'ar' ? 'الصحن: ' : 'Bowl: '}
+                              </span>
+                              {bowlNames}
+                            </p>
+                          </div>
                         </div>
 
                         <div className="pt-3 border-t border-[#F0F0F2] flex flex-wrap items-center justify-between gap-2">
                           <span className="text-xs text-[#5C5C62]">
                             {lang === 'ar'
-                              ? `إضافة علبة صوص (60 مل): ${defaultToppingPrice} SAR`
-                              : `Add 60 ml sauce cup: ${defaultToppingPrice} SAR`}
+                              ? `إضافة علبة صلصة (60 مل): ${defaultToppingPrice} ر.س`
+                              : `Extra 60 ml sauce cup: ${defaultToppingPrice} SAR`}
                           </span>
                           <span className="text-xs font-semibold text-[#111113] underline underline-offset-4 whitespace-nowrap shrink-0">
-                            {lang === 'ar' ? 'عرض التفاصيل والمكونات' : 'View details & ingredients'}
+                            {lang === 'ar' ? 'عرض التفاصيل' : 'View details'}
                           </span>
                         </div>
                       </div>
@@ -456,8 +508,8 @@ export function CustomerMenuView({
                 );
               }
 
-              // 3. STANDARD PRODUCT SECTIONS — Large Appetizing Visual Cards
-              const isSignatureCupsSection = category.id === 'cat_cups';
+              // 3. STANDARD SECTIONS — Drinks, Baked Goods & Savories (Small/Large), Cheesecake
+              const isDrinksSection = category.id === 'cat_drinks';
 
               return (
                 <section key={category.id} className="space-y-4">
@@ -480,6 +532,10 @@ export function CustomerMenuView({
                       const description =
                         lang === 'ar' ? product.descriptionAr : product.descriptionEn;
                       const allergen = PRODUCT_ALLERGENS_META[product.id];
+                      const hasDualSize =
+                        product.price !== null &&
+                        product.largePrice !== null &&
+                        product.largePrice !== undefined;
 
                       return (
                         <article
@@ -541,7 +597,7 @@ export function CustomerMenuView({
                                   <AlertCircle className="w-3.5 h-3.5 text-[#111113] shrink-0 mt-0.5" />
                                   <span>
                                     <strong className="text-[#111113] font-semibold">
-                                      {lang === 'ar' ? 'مسببات الحساسية: ' : 'Allergens: '}
+                                      {lang === 'ar' ? 'الحساسية: ' : 'Allergens: '}
                                     </strong>
                                     {lang === 'ar' ? allergen.ar : allergen.en}
                                   </span>
@@ -549,33 +605,78 @@ export function CustomerMenuView({
                               )}
                             </div>
 
-                            <div className="pt-3 border-t border-[#F2F2F4] flex items-center justify-between gap-2">
-                              {product.price !== null ? (
-                                <div className="font-mono-num text-xl font-bold text-[#111113]">
-                                  {product.price}{' '}
-                                  <span className="text-xs font-semibold text-[#5C5C62]">
-                                    {t(lang, 'sarCode')}
-                                  </span>
+                            {/* Price Footer (Single Price OR Dual Small/Large Pricing) */}
+                            {hasDualSize ? (
+                              <div className="pt-3 border-t border-[#F2F2F4] grid grid-cols-2 gap-2.5">
+                                <div className="bg-[#FAFAFA] border border-[#E6E6E8] rounded-lg px-3 py-2">
+                                  <div className="text-[11px] text-[#71717A]">
+                                    {lang === 'ar' ? 'صغير' : 'Small'} (
+                                    {product.smallSizeLabel || '20 oz'})
+                                  </div>
+                                  <div className="font-mono-num text-base font-bold text-[#111113] mt-0.5">
+                                    {product.price}{' '}
+                                    <span className="text-[11px] font-semibold text-[#5C5C62]">
+                                      {currencyLabel}
+                                    </span>
+                                  </div>
                                 </div>
-                              ) : (
-                                <span className="text-xs font-semibold text-[#5C5C62]">
-                                  {isSignatureCupsSection
-                                    ? lang === 'ar'
-                                      ? 'متاح ضمن كومبو السيجنتشر'
-                                      : 'Available in Signature Combo'
-                                    : t(lang, 'priceAtCounter')}
-                                </span>
-                              )}
+                                <div className="bg-[#FAFAFA] border border-[#E6E6E8] rounded-lg px-3 py-2">
+                                  <div className="text-[11px] text-[#71717A]">
+                                    {lang === 'ar' ? 'كبير' : 'Large'} (
+                                    {product.largeSizeLabel || '26 oz'})
+                                  </div>
+                                  <div className="font-mono-num text-base font-bold text-[#111113] mt-0.5">
+                                    {product.largePrice}{' '}
+                                    <span className="text-[11px] font-semibold text-[#5C5C62]">
+                                      {currencyLabel}
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="pt-3 border-t border-[#F2F2F4] flex items-center justify-between gap-2">
+                                {product.price !== null ? (
+                                  <div className="font-mono-num text-xl font-bold text-[#111113]">
+                                    {product.price}{' '}
+                                    <span className="text-xs font-semibold text-[#5C5C62]">
+                                      {currencyLabel}
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <span className="text-xs font-semibold text-[#5C5C62]">
+                                    {t(lang, 'priceAtCounter')}
+                                  </span>
+                                )}
 
-                              <span className="text-xs font-medium text-[#71717A] group-hover:text-[#111113] transition-colors shrink-0">
-                                {lang === 'ar' ? 'التفاصيل' : 'Details'}
-                              </span>
-                            </div>
+                                <span className="text-xs font-medium text-[#71717A] group-hover:text-[#111113] transition-colors shrink-0">
+                                  {lang === 'ar' ? 'التفاصيل' : 'Details'}
+                                </span>
+                              </div>
+                            )}
                           </div>
                         </article>
                       );
                     })}
                   </div>
+
+                  {/* Official Caffeine / Energy Drinks Notice directly under Beverages */}
+                  {isDrinksSection && (
+                    <div className="bg-white border border-[#111113] rounded-xl p-4 sm:p-5 flex items-start gap-3">
+                      <AlertTriangle className="w-5 h-5 text-[#111113] shrink-0 mt-0.5" />
+                      <div className="space-y-1 text-xs sm:text-sm leading-relaxed">
+                        <div className="font-bold text-[#111113]">
+                          {lang === 'ar'
+                            ? 'تنبيه | IMPORTANT NOTICE'
+                            : 'IMPORTANT NOTICE | تنبيه'}
+                        </div>
+                        <p className="text-[#3F3F46]">
+                          {lang === 'ar'
+                            ? 'بعض مشروباتنا تحتوي على الكافيين ومشروبات الطاقة (Energy Drinks). يرجى الانتباه عند الطلب، خاصّةً للأطفال والحوامل والأشخاص الحساسين للكافيين أو الذين يُنصحون بتجنب المنبهات.'
+                            : 'Some of our beverages contain caffeine and Energy Drinks. Please be mindful when ordering, especially for children, pregnant women, and individuals sensitive to caffeine or advised to avoid stimulants.'}
+                        </p>
+                      </div>
+                    </div>
+                  )}
                 </section>
               );
             })}
@@ -588,6 +689,47 @@ export function CustomerMenuView({
                   </p>
                 </div>
               )}
+
+            {/* Official Allergen Information Section (Verbatim from Geesha's Bite PDF) */}
+            <section className="bg-white border border-[#E6E6E8] rounded-2xl p-5 sm:p-6 space-y-4">
+              <div className="flex items-start gap-3 pb-3 border-b border-[#F0F0F2]">
+                <ShieldAlert className="w-5 h-5 text-[#111113] shrink-0 mt-0.5" />
+                <div>
+                  <h2 className="text-base sm:text-lg font-bold text-[#111113]">
+                    {lang === 'ar'
+                      ? 'مسببات الحساسية | ALLERGEN INFORMATION'
+                      : 'ALLERGEN INFORMATION | مسببات الحساسية'}
+                  </h2>
+                  <p className="text-xs sm:text-sm text-[#5C5C62] mt-1">
+                    {lang === 'ar'
+                      ? 'يرجى العلم أن منتجاتنا قد تحتوي على أو تكون محضّرة باستخدام المكونات التالية:'
+                      : 'Please note that our products may contain or be prepared with the following ingredients:'}
+                  </p>
+                </div>
+              </div>
+
+              <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2 text-xs sm:text-sm text-[#111113]">
+                {OFFICIAL_ALLERGEN_LIST.map((item) => (
+                  <li key={item.en} className="flex items-center gap-2">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#111113] shrink-0" aria-hidden="true" />
+                    <span className="font-medium">
+                      {lang === 'ar' ? `${item.ar} (${item.en})` : `${item.en} (${item.ar})`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+
+              <div className="pt-3 border-t border-[#F0F0F2] space-y-1 text-xs sm:text-sm text-[#5C5C62] leading-relaxed">
+                <p>
+                  {lang === 'ar'
+                    ? 'قد تحتوي بعض المنتجات على آثار من مسببات الحساسية نتيجة التحضير في بيئة مشتركة. يرجى إبلاغنا مسبقاً في حال وجود أي حساسية غذائية قبل الطلب.'
+                    : 'Some items may contain traces of allergens due to preparation in a shared kitchen environment. Please inform our cashier in advance of any food allergies before ordering.'}
+                </p>
+                <p className="font-semibold text-[#111113] pt-0.5" dir="ltr">
+                  Your safety matters to us!
+                </p>
+              </div>
+            </section>
           </>
         )}
       </main>
@@ -595,7 +737,9 @@ export function CustomerMenuView({
       {/* Clean Minimal Menu Footnote */}
       <div className="py-5 text-center text-xs text-[#71717A] border-t border-[#ECECEE] bg-white">
         {t(lang, 'brandFull')} ·{' '}
-        {lang === 'ar' ? 'جميع الأسعار بالريال السعودي SAR' : 'All prices in SAR'}
+        {lang === 'ar'
+          ? 'تفضّل بالطلب عند الكاشير · جميع الأسعار بالريال السعودي'
+          : 'Order at the cashier · All prices in SAR'}
       </div>
 
       {/* Read-Only Product Details Modal */}
