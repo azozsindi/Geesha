@@ -17,6 +17,7 @@ import {
   Package,
   Pencil,
   Plus,
+  Printer,
   QrCode,
   RotateCcw,
   Save,
@@ -67,6 +68,7 @@ import { ProductImage } from './ProductImage';
 import { BrandLogo } from './BrandLogo';
 import { QrStudioPanel } from './QrStudioPanel';
 import { CustomerMenuView } from './CustomerMenuView';
+import { PrintableMenuModal } from './PrintableMenuModal';
 
 type AdminTab = 'products' | 'categories' | 'modifiers' | 'qr' | 'publish';
 
@@ -101,6 +103,7 @@ export function AdminDashboard({
 }: AdminDashboardProps) {
   const [activeTab, setActiveTab] = useState<AdminTab>('products');
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [printMenuOpen, setPrintMenuOpen] = useState(false);
 
   // Username & Password Auth Form State (First-run claim when unconfigured, else login)
   const isFirstRunSetup = authStatus !== null && !authStatus.configured;
@@ -895,7 +898,11 @@ export function AdminDashboard({
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 space-y-6">
+      <div
+        className={`flex-1 min-w-0 p-4 sm:p-6 lg:p-8 space-y-6 ${
+          printMenuOpen ? 'no-print' : ''
+        }`}
+      >
         {/* Top Publish Control Strip */}
         <div className="bg-white border border-[#E6E6E8] rounded-xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 no-print">
           <div className="flex items-start sm:items-center gap-3">
@@ -916,7 +923,16 @@ export function AdminDashboard({
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setPrintMenuOpen(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-white hover:bg-[#F3F3F5] text-[#111113] border border-[#111113] text-xs sm:text-sm font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Printer className="w-4 h-4" />
+              <span>{lang === 'ar' ? 'طباعة المنيو' : 'Print Menu'}</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setPreviewOpen(true)}
@@ -2244,6 +2260,18 @@ export function AdminDashboard({
           </div>
         </div>
       )}
+      {/* =================================================================== */}
+      {/* NEAT A4 PRINTABLE MENU MODAL (Admin Only) */}
+      {/* =================================================================== */}
+      <PrintableMenuModal
+        open={printMenuOpen}
+        lang={lang}
+        categories={categories}
+        products={products}
+        modifiers={modifiers}
+        defaultToppingPrice={defaultToppingPrice}
+        onClose={() => setPrintMenuOpen(false)}
+      />
     </div>
   );
 }
