@@ -59,6 +59,7 @@ function AppContent() {
   // Server-verified in-memory Admin Auth state (zero Firebase, zero localStorage tokens)
   const [user, setUser] = useState<AdminUser | null>(null);
   const [authStatus, setAuthStatus] = useState<AdminAuthStatus | null>(null);
+  const [authApiUnavailable, setAuthApiUnavailable] = useState(false);
   const [authLoading, setAuthLoading] = useState(true);
 
   // Public published catalog
@@ -119,8 +120,10 @@ function AppContent() {
     try {
       const status = await fetchAdminAuthStatus();
       setAuthStatus(status);
+      setAuthApiUnavailable(false);
     } catch {
-      setAuthStatus({ configured: false, usesEnvCredentials: false, defaultUsername: 'admin' });
+      setAuthStatus(null);
+      setAuthApiUnavailable(true);
     } finally {
       setAuthLoading(false);
     }
@@ -295,6 +298,7 @@ function AppContent() {
         lang={lang}
         user={user}
         authStatus={authStatus}
+        authApiUnavailable={authApiUnavailable}
         authLoading={authLoading}
         draftLoading={!draftReady}
         categories={draftCategories}

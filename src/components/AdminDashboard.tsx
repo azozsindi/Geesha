@@ -76,6 +76,7 @@ interface AdminDashboardProps {
   lang: Language;
   user: AdminUser | null;
   authStatus: AdminAuthStatus | null;
+  authApiUnavailable: boolean;
   authLoading: boolean;
   draftLoading: boolean;
   categories: MenuCategory[];
@@ -91,6 +92,7 @@ export function AdminDashboard({
   lang,
   user,
   authStatus,
+  authApiUnavailable,
   authLoading,
   draftLoading,
   categories,
@@ -107,7 +109,7 @@ export function AdminDashboard({
 
   // Username & Password Auth Form State (First-run claim when unconfigured, else login)
   const isFirstRunSetup = authStatus !== null && !authStatus.configured;
-  const [usernameInput, setUsernameInput] = useState('admin');
+  const [usernameInput, setUsernameInput] = useState('ADMINX');
   const [passwordInput, setPasswordInput] = useState('');
   const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -273,6 +275,21 @@ export function AdminDashboard({
         ? 'لم يتم إعداد كلمة مرور المدير بعد. يرجى تحديث الصفحة لإعدادها.'
         : 'Admin password is not configured yet. Refresh to set it up.';
     }
+    if (raw.includes('MISSING_CREDENTIALS')) {
+      return lang === 'ar'
+        ? 'يرجى إدخال اسم المستخدم وكلمة المرور.'
+        : 'Please enter both username and password.';
+    }
+    if (raw.includes('API_UNAVAILABLE')) {
+      return lang === 'ar'
+        ? 'خادم تسجيل الدخول غير متاح على هذا الرابط حالياً. يرجى إعادة نشر آخر تحديث للمشروع ثم المحاولة مرة أخرى.'
+        : 'The login API is not reachable on this deployment yet. Please redeploy the latest update and try again.';
+    }
+    if (raw.includes('SERVER_ERROR')) {
+      return lang === 'ar'
+        ? 'حدث خطأ مؤقت في الخادم، يرجى المحاولة مرة أخرى.'
+        : 'Temporary server error. Please try again.';
+    }
     return raw;
   };
 
@@ -367,6 +384,27 @@ export function AdminDashboard({
             </p>
           </div>
 
+          {authApiUnavailable && (
+            <div className="mb-5 p-4 rounded-xl border border-[#111113] bg-[#FAFAFA] space-y-3">
+              <div className="flex items-start gap-2.5 text-xs text-[#111113] leading-relaxed">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <p>
+                  {lang === 'ar'
+                    ? 'تعذّر الاتصال بخادم تسجيل الدخول (/api). إذا كنت تفتح الموقع من Vercel، يرجى رفع آخر تحديث للتطبيق والتأكد من إضافة ADMIN_USERNAME و ADMIN_PASSWORD في إعدادات المشروع ثم إعادة المحاولة.'
+                    : 'Could not reach the login backend (/api). If you are using Vercel, please redeploy the latest build and ensure ADMIN_USERNAME and ADMIN_PASSWORD are set in Environment Variables.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void onAuthStatusRefresh()}
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-[#111113] bg-white border border-[#111113] hover:bg-[#111113] hover:text-white rounded-lg transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>{lang === 'ar' ? 'إعادة فحص الاتصال' : 'Retry Connection'}</span>
+              </button>
+            </div>
+          )}
+
           <form onSubmit={handleAuthFormSubmit} className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-[#111113] mb-1.5">
@@ -381,7 +419,7 @@ export function AdminDashboard({
                   required
                   value={usernameInput}
                   onChange={(e) => setUsernameInput(e.target.value)}
-                  placeholder="admin"
+                  placeholder="ADMINX"
                   className="w-full ps-10 pe-3.5 py-2.5 text-sm bg-[#FAFAFA] focus:bg-white border border-[#E6E6E8] focus:border-[#111113] rounded-lg focus:outline-none text-[#111113]"
                 />
               </div>

@@ -27,12 +27,20 @@ export function subscribeAdminAuth(listener: (user: AdminUser | null) => void): 
   };
 }
 
+async function parseJsonResponse<T>(res: Response): Promise<T> {
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.toLowerCase().includes('application/json')) {
+    throw new Error('API_UNAVAILABLE');
+  }
+  return (await res.json()) as T;
+}
+
 export async function fetchAdminAuthStatus(): Promise<AdminAuthStatus> {
   const res = await fetch('/api/auth/status');
   if (!res.ok) {
-    throw new Error('AUTH_STATUS_FAILED');
+    throw new Error(res.status === 404 ? 'API_UNAVAILABLE' : 'AUTH_STATUS_FAILED');
   }
-  return (await res.json()) as AdminAuthStatus;
+  return parseJsonResponse<AdminAuthStatus>(res);
 }
 
 export async function claimFirstRunAdmin(
@@ -44,11 +52,11 @@ export async function claimFirstRunAdmin(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ username, password }),
   });
-  const data = (await res.json().catch(() => ({}))) as {
+  const data = await parseJsonResponse<{
     token?: string;
     user?: AdminUser;
     error?: string;
-  };
+  }>(res);
   if (!res.ok || !data.token || !data.user) {
     throw new Error(data.error || 'CLAIM_FAILED');
   }
@@ -67,11 +75,11 @@ export async function signInAdminWithCredentials(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ username, password }),
   });
-  const data = (await res.json().catch(() => ({}))) as {
+  const data = await parseJsonResponse<{
     token?: string;
     user?: AdminUser;
     error?: string;
-  };
+  }>(res);
   if (!res.ok || !data.token || !data.user) {
     throw new Error(data.error || 'INVALID_CREDENTIALS');
   }
@@ -94,7 +102,7 @@ export async function changeAdminPassword(
     },
     body: JSON.stringify({ currentPassword, newPassword }),
   });
-  const data = (await res.json().catch(() => ({}))) as { error?: string };
+  const data = await parseJsonResponse<{ error?: string }>(res);
   if (!res.ok) {
     throw new Error(data.error || 'PASSWORD_CHANGE_FAILED');
   }
