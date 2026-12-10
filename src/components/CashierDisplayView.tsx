@@ -8,7 +8,7 @@ import {
   type MenuProduct,
 } from '../types/menu';
 import { t } from '../i18n/translations';
-import { SAUCE_INGREDIENTS_META } from '../data/defaultMenu';
+import { SAUCE_INGREDIENTS_META } from '../catalog/defaultMenu';
 import { BrandLogo } from './BrandLogo';
 import { ProductImage } from './ProductImage';
 

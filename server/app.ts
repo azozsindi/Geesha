@@ -9,7 +9,7 @@ import {
   buildDefaultModifiers,
   buildDefaultProducts,
   buildDefaultSettings,
-} from '../src/data/defaultMenu.ts';
+} from '../src/catalog/defaultMenu.ts';
 import {
   SCHEMA_LIMITS,
   type AdminUser,

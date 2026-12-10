@@ -8,7 +8,7 @@ import {
   PRODUCT_ALLERGENS_META,
   SAUCE_INGREDIENTS_META,
   SIGNATURE_CHOICE_INGREDIENTS_META,
-} from '../data/defaultMenu';
+} from '../catalog/defaultMenu';
 import { ProductImage } from './ProductImage';
 
 interface ProductDetailModalProps {

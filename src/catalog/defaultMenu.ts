@@ -1,0 +1,615 @@
+import type { MenuCategory, MenuModifier, MenuProduct, MenuSettings } from '../types/menu';
+
+/**
+ * Official Geesha's Bite / قيشا بايتز QR Food Truck Menu
+ * Transcribed verbatim from the owner's official menu PDF:
+ *
+ * - كوب السيقنتشر (Signature Cup): الكاسة 700 مل / الصحن 500 مل — السعر = 24 SAR
+ *   - الكوب: كركدية / موهيتو انريجي / آيس تي
+ *   - الصحن: بان كيك / لحوح / بطاطس
+ * - مشروبات (Beverages — 500 ml): كركدية 24 SAR, آيس تي 24 SAR, موهيتو انريجي 24 SAR
+ *   - Includes Caffeine / Energy Drinks Important Notice
+ * - مخبوزات وموالح (Baked Goods & Savories — Small 20 oz / Large 26 oz):
+ *   - لحوح: 8 / 12 SAR
+ *   - بطاطس: 8 / 13 SAR
+ *   - بان كيك: 12 / 16 SAR
+ * - التشيز كيك (Cheesecake — 350 ml): 23 SAR
+ * - علب الصلصات (Sauce Cups — 60 ml): 3 SAR (10 official sauces)
+ * - Full Allergen Information Notice
+ */
+
+const IMG = {
+  signature: '/assets/geesha_signature_cup.png',
+  signatureCupEmpty: '/assets/geesha_signature_official_1.jpg',
+  hibiscus: '/src/assets/images/qisha_hibiscus_drink_1796159144341.jpg',
+  icedTea: '/src/assets/images/qisha_iced_tea_1796159145751.jpg',
+  mojito: '/src/assets/images/qisha_mojito_cup_1796159145268.jpg',
+  fries: '/src/assets/images/qisha_crispy_fries_1796159146437.jpg',
+  lahoh: '/src/assets/images/geesha_lahoh_bowl_1796164953279.jpg',
+  pancake: '/src/assets/images/geesha_pancake_bowl_1796164955033.jpg',
+  cheesecake: '/src/assets/images/geesha_cheesecake_cup_1796164954463.jpg',
+} as const;
+
+export const OFFICIAL_SIGNATURE_CUP_PHOTO = IMG.signature;
+export const OFFICIAL_SIGNATURE_EMPTY_PHOTO = IMG.signatureCupEmpty;
+
+export const DEFAULT_PRODUCT_IMAGES: Record<string, string> = {
+  prod_signature: IMG.signature,
+  prod_drink_hibiscus: IMG.hibiscus,
+  prod_drink_ice_tea: IMG.icedTea,
+  prod_drink_mojito: IMG.mojito,
+  prod_snack_lahoh: IMG.lahoh,
+  prod_snack_fries: IMG.fries,
+  prod_snack_pancake: IMG.pancake,
+  prod_special_cheesecake: IMG.cheesecake,
+};
+
+export const OFFICIAL_ALLERGEN_LIST: { ar: string; en: string }[] = [
+  { ar: 'القمح والجلوتين', en: 'Wheat & Gluten' },
+  { ar: 'الحليب ومشتقاته', en: 'Milk & Dairy' },
+  { ar: 'البيض', en: 'Eggs' },
+  { ar: 'الفول السوداني', en: 'Peanuts' },
+  { ar: 'الصويا', en: 'Soy' },
+  { ar: 'المكسرات', en: 'Tree Nuts' },
+  { ar: 'السمسم', en: 'Sesame' },
+];
+
+export const PRODUCT_ALLERGENS_META: Record<string, { ar: string; en: string }> = {
+  prod_special_cheesecake: {
+    ar: 'بيض، حليب ومشتقاته، قمح وجلوتين',
+    en: 'Eggs, Milk & Dairy, Wheat & Gluten',
+  },
+  prod_snack_fries: {
+    ar: 'فول سوداني (زيت فول سوداني)',
+    en: 'Peanuts (peanut oil)',
+  },
+  prod_snack_lahoh: {
+    ar: 'القمح والجلوتين',
+    en: 'Wheat & Gluten',
+  },
+  prod_snack_pancake: {
+    ar: 'الحليب ومشتقاته، القمح والجلوتين، البيض',
+    en: 'Milk & Dairy, Wheat & Gluten, Eggs',
+  },
+};
+
+export const SAUCE_INGREDIENTS_META: Record<string, { ar: string; en: string }> = {
+  mod_sauce_chocolate: {
+    ar: 'شوكولاتة خام · حليب · زيت',
+    en: 'Raw chocolate · Milk · Oil',
+  },
+  mod_sauce_strawberry: {
+    ar: 'فراولة · سكر · نشا',
+    en: 'Strawberry · Sugar · Starch',
+  },
+  mod_sauce_cheese: {
+    ar: 'جبن · زيت · دقيق · حليب',
+    en: 'Cheese · Oil · Flour · Milk',
+  },
+  mod_sauce_garlic: {
+    ar: 'نشا · ثوم · مايونيز · زيت',
+    en: 'Starch · Garlic · Mayonnaise · Oil',
+  },
+  mod_sauce_shatta: {
+    ar: 'صوص شطة كلاسيك',
+    en: 'Classic hot sauce',
+  },
+  mod_sauce_ketchup: {
+    ar: 'صوص كاتشاب',
+    en: 'Tomato ketchup',
+  },
+  mod_sauce_hilbah: {
+    ar: 'نشا · ثوم · زبادي · حلبة · ليمون',
+    en: 'Starch · Garlic · Yogurt · Fenugreek · Lemon',
+  },
+  mod_sauce_humar: {
+    ar: 'تمر هندي · طماطم · زبادي · ثوم · فلفل حار · ليمون · كمون',
+    en: 'Tamarind · Tomato · Yogurt · Garlic · Chili · Lemon · Cumin',
+  },
+  mod_sauce_spicy_chili: {
+    ar: 'فلفل حار · ليمون · مايونيز',
+    en: 'Hot chili · Lemon · Mayonnaise',
+  },
+  mod_sauce_green_cilantro: {
+    ar: 'كزبرة · ثوم · زيت · فلفل أسود · ليمون',
+    en: 'Cilantro · Garlic · Oil · Black pepper · Lemon',
+  },
+};
+
+export const SIGNATURE_CHOICE_INGREDIENTS_META: Record<string, { ar: string; en: string }> = {
+  mod_sig_cup_hibiscus: {
+    ar: 'كركدية · سكر · ليمون · سيروب رمان',
+    en: 'Hibiscus · Sugar · Lemon · Pomegranate syrup',
+  },
+  mod_sig_cup_mojito: {
+    ar: 'مشروب طاقة · ليمون · نعناع · مياه غازية (يحتوي على الكافيين)',
+    en: 'Energy drink · Lemon · Mint · Sparkling water (contains caffeine)',
+  },
+  mod_sig_cup_iced_tea: {
+    ar: 'شاي · سكر · ليمون · سيروب نكهات',
+    en: 'Tea · Sugar · Lemon · Flavored syrup',
+  },
+  mod_sig_bowl_pancake: {
+    ar: 'حليب · دقيق · سكر · زيت',
+    en: 'Milk · Flour · Sugar · Oil',
+  },
+  mod_sig_bowl_lahoh: {
+    ar: 'دقيق كامل (أبيض + بر) · حلبة · بصل / ثوم',
+    en: 'Whole & white wheat flour · Fenugreek · Onion & garlic',
+  },
+  mod_sig_bowl_fries: {
+    ar: 'بطاطس · بهارات حارة · خضروات · زيت زيتون · زيت فول سوداني',
+    en: 'Fries · Spicy seasoning · Vegetables · Olive oil · Peanut oil',
+  },
+};
+
+export function buildDefaultCategories(ownerUid = 'system'): MenuCategory[] {
+  return [
+    {
+      id: 'cat_signature',
+      nameAr: 'كوب السيقنتشر',
+      nameEn: 'Signature Cup',
+      subtitleAr: 'الكاسة 700 مل / الصحن 500 مل — السعر 24 ريال',
+      subtitleEn: '700 ml Cup / 500 ml Bowl — 24 SAR',
+      imageUrl: IMG.signature,
+      sortOrder: 1,
+      visible: true,
+      ownerUid,
+    },
+    {
+      id: 'cat_drinks',
+      nameAr: 'مشروبات',
+      nameEn: 'Beverages',
+      subtitleAr: 'الحجم 500 مل — كركدية · آيس تي · موهيتو انريجي',
+      subtitleEn: '500 ml — Hibiscus · Iced Tea · Energy Mojito',
+      imageUrl: IMG.hibiscus,
+      sortOrder: 2,
+      visible: true,
+      ownerUid,
+    },
+    {
+      id: 'cat_snacks',
+      nameAr: 'مخبوزات وموالح',
+      nameEn: 'Baked Goods & Savories',
+      subtitleAr: 'صغير (Small = 20 oz) · كبير (Large = 26 oz)',
+      subtitleEn: 'Small = 20 oz · Large = 26 oz',
+      imageUrl: IMG.lahoh,
+      sortOrder: 3,
+      visible: true,
+      ownerUid,
+    },
+    {
+      id: 'cat_special',
+      nameAr: 'التشيز كيك',
+      nameEn: 'Cheesecake',
+      subtitleAr: 'الحجم 350 مل — السعر 23 ريال',
+      subtitleEn: '350 ml — 23 SAR',
+      imageUrl: IMG.cheesecake,
+      sortOrder: 4,
+      visible: true,
+      ownerUid,
+    },
+    {
+      id: 'cat_toppings',
+      nameAr: 'علب الصلصات',
+      nameEn: 'Sauce Cups',
+      subtitleAr: 'الحجم 60 مل — سعر العلبة 3 ريال',
+      subtitleEn: '60 ml — 3 SAR per cup',
+      imageUrl: '',
+      sortOrder: 5,
+      visible: true,
+      ownerUid,
+    },
+  ];
+}
+
+export function buildDefaultProducts(ownerUid = 'system'): MenuProduct[] {
+  return [
+    // 1. كوب السيقنتشر (Signature Cup) — 24 SAR
+    {
+      id: 'prod_signature',
+      categoryId: 'cat_signature',
+      nameAr: 'كوب السيقنتشر',
+      nameEn: 'Signature Cup',
+      descriptionAr:
+        'الكاسة 700 مل / الصحن 500 مل. الكوب: كركدية / موهيتو انريجي / آيس تي — الصحن: بان كيك / لحوح / بطاطس.',
+      descriptionEn:
+        '700 ml Cup / 500 ml Bowl. Cup: Hibiscus / Energy Mojito / Iced Tea — Bowl: Pancake / Lahoh / Fries.',
+      price: 24,
+      largePrice: null,
+      volumeMl: null,
+      volumeApprox: false,
+      imageUrl: IMG.signature,
+      isPlaceholderImage: false,
+      available: true,
+      visible: true,
+      isApproved: true,
+      needsNameReview: false,
+      supportsModifiers: true,
+      sortOrder: 1,
+      ownerUid,
+    },
+
+    // 2. مشروبات (Beverages — 500 ml) — 24 SAR each
+    {
+      id: 'prod_drink_hibiscus',
+      categoryId: 'cat_drinks',
+      nameAr: 'كركدية',
+      nameEn: 'Hibiscus',
+      descriptionAr: 'مشروب كركدية بارد ومنعش (500 مل).',
+      descriptionEn: 'Chilled refreshing hibiscus drink (500 ml).',
+      price: 24,
+      largePrice: null,
+      volumeMl: 500,
+      volumeApprox: false,
+      imageUrl: IMG.hibiscus,
+      isPlaceholderImage: false,
+      available: true,
+      visible: true,
+      isApproved: true,
+      needsNameReview: false,
+      supportsModifiers: false,
+      sortOrder: 1,
+      ownerUid,
+    },
+    {
+      id: 'prod_drink_ice_tea',
+      categoryId: 'cat_drinks',
+      nameAr: 'آيس تي',
+      nameEn: 'Iced Tea',
+      descriptionAr: 'شاي مثلج منعش بنكهات مميزة (500 مل).',
+      descriptionEn: 'Refreshing signature iced tea (500 ml).',
+      price: 24,
+      largePrice: null,
+      volumeMl: 500,
+      volumeApprox: false,
+      imageUrl: IMG.icedTea,
+      isPlaceholderImage: false,
+      available: true,
+      visible: true,
+      isApproved: true,
+      needsNameReview: false,
+      supportsModifiers: false,
+      sortOrder: 2,
+      ownerUid,
+    },
+    {
+      id: 'prod_drink_mojito',
+      categoryId: 'cat_drinks',
+      nameAr: 'موهيتو انريجي',
+      nameEn: 'Energy Mojito',
+      descriptionAr: 'موهيتو بمشروب الطاقة والليمون والنعناع (500 مل — يحتوي على الكافيين).',
+      descriptionEn: 'Energy drink mojito with lime & mint (500 ml — contains caffeine).',
+      price: 24,
+      largePrice: null,
+      volumeMl: 500,
+      volumeApprox: false,
+      imageUrl: IMG.mojito,
+      isPlaceholderImage: false,
+      available: true,
+      visible: true,
+      isApproved: true,
+      needsNameReview: false,
+      supportsModifiers: false,
+      sortOrder: 3,
+      ownerUid,
+    },
+
+    // 3. مخبوزات وموالح (Baked Goods & Savories — Small 20 oz / Large 26 oz)
+    {
+      id: 'prod_snack_lahoh',
+      categoryId: 'cat_snacks',
+      nameAr: 'لحوح',
+      nameEn: 'Lahoh',
+      descriptionAr: 'لحوح طازج متوفر بحجمين: صغير (20 oz) بسعر 8 ريال · كبير (26 oz) بسعر 12 ريال.',
+      descriptionEn: 'Fresh traditional lahoh in two sizes: Small (20 oz) 8 SAR · Large (26 oz) 12 SAR.',
+      price: 8,
+      largePrice: 12,
+      smallSizeLabel: '20 oz',
+      largeSizeLabel: '26 oz',
+      volumeMl: null,
+      volumeApprox: false,
+      imageUrl: IMG.lahoh,
+      isPlaceholderImage: false,
+      available: true,
+      visible: true,
+      isApproved: true,
+      needsNameReview: false,
+      supportsModifiers: true,
+      sortOrder: 1,
+      ownerUid,
+    },
+    {
+      id: 'prod_snack_fries',
+      categoryId: 'cat_snacks',
+      nameAr: 'بطاطس',
+      nameEn: 'Fries',
+      descriptionAr: 'بطاطس مقرمشة متوفرة بحجمين: صغير (20 oz) بسعر 8 ريال · كبير (26 oz) بسعر 13 ريال.',
+      descriptionEn: 'Crispy seasoned fries in two sizes: Small (20 oz) 8 SAR · Large (26 oz) 13 SAR.',
+      price: 8,
+      largePrice: 13,
+      smallSizeLabel: '20 oz',
+      largeSizeLabel: '26 oz',
+      volumeMl: null,
+      volumeApprox: false,
+      imageUrl: IMG.fries,
+      isPlaceholderImage: false,
+      available: true,
+      visible: true,
+      isApproved: true,
+      needsNameReview: false,
+      supportsModifiers: true,
+      sortOrder: 2,
+      ownerUid,
+    },
+    {
+      id: 'prod_snack_pancake',
+      categoryId: 'cat_snacks',
+      nameAr: 'بان كيك',
+      nameEn: 'Pancake',
+      descriptionAr: 'ميني بان كيك طازج متوفر بحجمين: صغير (20 oz) بسعر 12 ريال · كبير (26 oz) بسعر 16 ريال.',
+      descriptionEn: 'Fresh mini pancakes in two sizes: Small (20 oz) 12 SAR · Large (26 oz) 16 SAR.',
+      price: 12,
+      largePrice: 16,
+      smallSizeLabel: '20 oz',
+      largeSizeLabel: '26 oz',
+      volumeMl: null,
+      volumeApprox: false,
+      imageUrl: IMG.pancake,
+      isPlaceholderImage: false,
+      available: true,
+      visible: true,
+      isApproved: true,
+      needsNameReview: false,
+      supportsModifiers: true,
+      sortOrder: 3,
+      ownerUid,
+    },
+
+    // 4. التشيز كيك (Cheesecake — 350 ml) — 23 SAR
+    {
+      id: 'prod_special_cheesecake',
+      categoryId: 'cat_special',
+      nameAr: 'التشيز كيك',
+      nameEn: 'Cheesecake',
+      descriptionAr: 'تشيز كيك كريمي طازج بحجم 350 مل.',
+      descriptionEn: 'Fresh creamy cheesecake cup (350 ml).',
+      price: 23,
+      largePrice: null,
+      volumeMl: 350,
+      volumeApprox: false,
+      imageUrl: IMG.cheesecake,
+      isPlaceholderImage: false,
+      available: true,
+      visible: true,
+      isApproved: true,
+      needsNameReview: false,
+      supportsModifiers: true,
+      sortOrder: 1,
+      ownerUid,
+    },
+  ];
+}
+
+export function buildDefaultModifiers(ownerUid = 'system'): MenuModifier[] {
+  const snackAndSig = [
+    'prod_signature',
+    'prod_snack_lahoh',
+    'prod_snack_fries',
+    'prod_snack_pancake',
+  ];
+  const sweetItems = ['prod_signature', 'prod_snack_pancake', 'prod_special_cheesecake'];
+  const savoryItems = ['prod_signature', 'prod_snack_lahoh', 'prod_snack_fries'];
+
+  return [
+    // Signature Cup — Cup choices (700 ml, included in 24 SAR)
+    {
+      id: 'mod_sig_cup_hibiscus',
+      type: 'flavor',
+      nameAr: 'كركدية',
+      nameEn: 'Hibiscus',
+      price: 0,
+      productIds: ['prod_signature'],
+      active: true,
+      isApproved: true,
+      sortOrder: 1,
+      ownerUid,
+    },
+    {
+      id: 'mod_sig_cup_mojito',
+      type: 'flavor',
+      nameAr: 'موهيتو انريجي',
+      nameEn: 'Energy Mojito',
+      price: 0,
+      productIds: ['prod_signature'],
+      active: true,
+      isApproved: true,
+      sortOrder: 2,
+      ownerUid,
+    },
+    {
+      id: 'mod_sig_cup_iced_tea',
+      type: 'flavor',
+      nameAr: 'آيس تي',
+      nameEn: 'Iced Tea',
+      price: 0,
+      productIds: ['prod_signature'],
+      active: true,
+      isApproved: true,
+      sortOrder: 3,
+      ownerUid,
+    },
+
+    // Signature Cup — Bowl choices (500 ml, included in 24 SAR)
+    {
+      id: 'mod_sig_bowl_pancake',
+      type: 'option',
+      nameAr: 'بان كيك',
+      nameEn: 'Pancake',
+      price: 0,
+      productIds: ['prod_signature'],
+      active: true,
+      isApproved: true,
+      sortOrder: 4,
+      ownerUid,
+    },
+    {
+      id: 'mod_sig_bowl_lahoh',
+      type: 'option',
+      nameAr: 'لحوح',
+      nameEn: 'Lahoh',
+      price: 0,
+      productIds: ['prod_signature'],
+      active: true,
+      isApproved: true,
+      sortOrder: 5,
+      ownerUid,
+    },
+    {
+      id: 'mod_sig_bowl_fries',
+      type: 'option',
+      nameAr: 'بطاطس',
+      nameEn: 'Fries',
+      price: 0,
+      productIds: ['prod_signature'],
+      active: true,
+      isApproved: true,
+      sortOrder: 6,
+      ownerUid,
+    },
+
+    // 10 Official 60 ml Sauce Cups — 3 SAR each (exact PDF order 1–10)
+    {
+      id: 'mod_sauce_chocolate',
+      type: 'topping',
+      nameAr: 'صوص شوكولاته',
+      nameEn: 'Chocolate Sauce',
+      price: 3,
+      productIds: sweetItems,
+      active: true,
+      isApproved: true,
+      sortOrder: 10,
+      ownerUid,
+    },
+    {
+      id: 'mod_sauce_strawberry',
+      type: 'topping',
+      nameAr: 'صوص فراولة',
+      nameEn: 'Strawberry Sauce',
+      price: 3,
+      productIds: sweetItems,
+      active: true,
+      isApproved: true,
+      sortOrder: 11,
+      ownerUid,
+    },
+    {
+      id: 'mod_sauce_cheese',
+      type: 'topping',
+      nameAr: 'صوص الجبن',
+      nameEn: 'Cheese Sauce',
+      price: 3,
+      productIds: snackAndSig,
+      active: true,
+      isApproved: true,
+      sortOrder: 12,
+      ownerUid,
+    },
+    {
+      id: 'mod_sauce_garlic',
+      type: 'topping',
+      nameAr: 'ثومية',
+      nameEn: 'Garlic Sauce',
+      price: 3,
+      productIds: savoryItems,
+      active: true,
+      isApproved: true,
+      sortOrder: 13,
+      ownerUid,
+    },
+    {
+      id: 'mod_sauce_shatta',
+      type: 'topping',
+      nameAr: 'شطة',
+      nameEn: 'Hot Sauce',
+      price: 3,
+      productIds: savoryItems,
+      active: true,
+      isApproved: true,
+      sortOrder: 14,
+      ownerUid,
+    },
+    {
+      id: 'mod_sauce_ketchup',
+      type: 'topping',
+      nameAr: 'كاتشاب',
+      nameEn: 'Ketchup',
+      price: 3,
+      productIds: savoryItems,
+      active: true,
+      isApproved: true,
+      sortOrder: 15,
+      ownerUid,
+    },
+    {
+      id: 'mod_sauce_hilbah',
+      type: 'topping',
+      nameAr: 'حلبة',
+      nameEn: 'Hilbah Sauce',
+      price: 3,
+      productIds: savoryItems,
+      active: true,
+      isApproved: true,
+      sortOrder: 16,
+      ownerUid,
+    },
+    {
+      id: 'mod_sauce_humar',
+      type: 'topping',
+      nameAr: 'حُمر',
+      nameEn: 'Humar (Tamarind)',
+      price: 3,
+      productIds: savoryItems,
+      active: true,
+      isApproved: true,
+      sortOrder: 17,
+      ownerUid,
+    },
+    {
+      id: 'mod_sauce_spicy_chili',
+      type: 'topping',
+      nameAr: 'شطة حارة',
+      nameEn: 'Spicy Hot Sauce',
+      price: 3,
+      productIds: savoryItems,
+      active: true,
+      isApproved: true,
+      sortOrder: 18,
+      ownerUid,
+    },
+    {
+      id: 'mod_sauce_green_cilantro',
+      type: 'topping',
+      nameAr: 'الصوص الأخضر',
+      nameEn: 'Green Sauce',
+      price: 3,
+      productIds: savoryItems,
+      active: true,
+      isApproved: true,
+      sortOrder: 19,
+      ownerUid,
+    },
+  ];
+}
+
+export function buildDefaultSettings(updatedBy = 'system'): MenuSettings {
+  return {
+    storeNameAr: 'قيشا بايتز',
+    storeNameEn: "Geesha's Bite",
+    currency: 'SAR',
+    defaultToppingPrice: 3,
+    publishedVersion: 1,
+    hasUnpublishedChanges: false,
+    updatedBy,
+  };
+}

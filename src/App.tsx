@@ -14,7 +14,7 @@ import {
   buildDefaultModifiers,
   buildDefaultProducts,
   buildDefaultSettings,
-} from './data/defaultMenu';
+} from './catalog/defaultMenu';
 import { t } from './i18n/translations';
 import { fetchAdminAuthStatus, subscribeAdminAuth } from './lib/authClient';
 import { subscribeAdminDraft, subscribePublishedMenu } from './lib/menuService';

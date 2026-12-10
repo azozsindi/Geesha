@@ -13,7 +13,7 @@ import {
   OFFICIAL_ALLERGEN_LIST,
   PRODUCT_ALLERGENS_META,
   SAUCE_INGREDIENTS_META,
-} from '../data/defaultMenu';
+} from '../catalog/defaultMenu';
 import { BrandLogo } from './BrandLogo';
 import { ProductImage } from './ProductImage';
 import { ProductDetailModal } from './ProductDetailModal';

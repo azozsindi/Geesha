@@ -10,7 +10,7 @@ import type {
 import {
   DEFAULT_PRODUCT_IMAGES,
   OFFICIAL_ALLERGEN_LIST,
-} from '../data/defaultMenu';
+} from '../catalog/defaultMenu';
 import { BrandLogo } from './BrandLogo';
 
 interface PrintableMenuModalProps {
