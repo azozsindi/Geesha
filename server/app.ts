@@ -145,6 +145,13 @@ function getSessionSigningKey(): string {
       .update(`${envCreds.username}:${envCreds.password}`)
       .digest('hex');
   }
+  const stored = readStoredAdminAuth();
+  if (stored) {
+    return crypto
+      .createHmac('sha256', 'geesha-bite-stored-session-v1')
+      .update(`${stored.salt}:${stored.hash}`)
+      .digest('hex');
+  }
   return EPHEMERAL_FALLBACK_KEY;
 }
 
