@@ -1,0 +1,441 @@
+import { useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  ChefHat,
+  Clock,
+  Phone,
+  RefreshCw,
+  ShoppingBag,
+  Trash2,
+  Volume2,
+  VolumeX,
+  XCircle,
+} from 'lucide-react';
+import type { CustomerOrder, Language, OrderStatus } from '../types/menu';
+
+type OrderFilter = 'active' | 'new' | 'preparing' | 'ready' | 'completed' | 'all';
+
+interface AdminOrdersPanelProps {
+  lang: Language;
+  orders: CustomerOrder[];
+  loading: boolean;
+  soundEnabled: boolean;
+  busyOrderId: string | null;
+  onToggleSound: () => void;
+  onRefresh: () => void;
+  onChangeStatus: (orderId: string, status: OrderStatus) => Promise<void>;
+  onDeleteOrder: (orderId: string) => Promise<void>;
+  onClearCompleted: () => Promise<void>;
+}
+
+function formatOrderTime(iso: string, lang: Language): string {
+  try {
+    const date = new Date(iso);
+    return new Intl.DateTimeFormat(lang === 'ar' ? 'ar-SA' : 'en-US', {
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(date);
+  } catch {
+    return '';
+  }
+}
+
+function getStatusLabel(status: OrderStatus, lang: Language): string {
+  switch (status) {
+    case 'new':
+      return lang === 'ar' ? 'طلب جديد' : 'New Order';
+    case 'preparing':
+      return lang === 'ar' ? 'جاري التحضير' : 'Preparing';
+    case 'ready':
+      return lang === 'ar' ? 'جاهز للاستلام' : 'Ready';
+    case 'completed':
+      return lang === 'ar' ? 'تم التسليم' : 'Completed';
+    case 'cancelled':
+      return lang === 'ar' ? 'ملغي' : 'Cancelled';
+  }
+}
+
+export function AdminOrdersPanel({
+  lang,
+  orders,
+  loading,
+  soundEnabled,
+  busyOrderId,
+  onToggleSound,
+  onRefresh,
+  onChangeStatus,
+  onDeleteOrder,
+  onClearCompleted,
+}: AdminOrdersPanelProps) {
+  const [filter, setFilter] = useState<OrderFilter>('active');
+  const currencyLabel = lang === 'ar' ? 'ر.س' : 'SAR';
+
+  const counts = useMemo(() => {
+    const newCount = orders.filter((o) => o.status === 'new').length;
+    const prepCount = orders.filter((o) => o.status === 'preparing').length;
+    const readyCount = orders.filter((o) => o.status === 'ready').length;
+    const completedCount = orders.filter(
+      (o) => o.status === 'completed' || o.status === 'cancelled'
+    ).length;
+    return {
+      active: newCount + prepCount + readyCount,
+      new: newCount,
+      preparing: prepCount,
+      ready: readyCount,
+      completed: completedCount,
+      all: orders.length,
+    };
+  }, [orders]);
+
+  const filteredOrders = useMemo(() => {
+    switch (filter) {
+      case 'active':
+        return orders.filter(
+          (o) => o.status === 'new' || o.status === 'preparing' || o.status === 'ready'
+        );
+      case 'new':
+        return orders.filter((o) => o.status === 'new');
+      case 'preparing':
+        return orders.filter((o) => o.status === 'preparing');
+      case 'ready':
+        return orders.filter((o) => o.status === 'ready');
+      case 'completed':
+        return orders.filter((o) => o.status === 'completed' || o.status === 'cancelled');
+      default:
+        return orders;
+    }
+  }, [orders, filter]);
+
+  const filterButtons: { id: OrderFilter; label: string; count: number }[] = [
+    { id: 'active', label: lang === 'ar' ? 'النشطة' : 'Active', count: counts.active },
+    { id: 'new', label: lang === 'ar' ? 'جديد' : 'New', count: counts.new },
+    { id: 'preparing', label: lang === 'ar' ? 'قيد التحضير' : 'Preparing', count: counts.preparing },
+    { id: 'ready', label: lang === 'ar' ? 'جاهز' : 'Ready', count: counts.ready },
+    { id: 'completed', label: lang === 'ar' ? 'المكتملة' : 'Done', count: counts.completed },
+    { id: 'all', label: lang === 'ar' ? 'الكل' : 'All', count: counts.all },
+  ];
+
+  return (
+    <div className="space-y-5">
+      {/* Header & Controls */}
+      <div className="bg-white border border-[#E6E6E8] rounded-xl p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-bold text-[#111113]">
+              {lang === 'ar' ? 'الطلبات الواردة من المنيو' : 'Incoming Customer Orders'}
+            </h2>
+            <p className="text-xs text-[#5C5C62] mt-0.5">
+              {lang === 'ar'
+                ? 'تتحدث الطلبات تلقائياً كل بضع ثوانٍ عند إرسال أي عميل لطلب جديد.'
+                : 'Orders refresh automatically every few seconds whenever a customer submits an order.'}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onToggleSound}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer whitespace-nowrap ${
+                soundEnabled
+                  ? 'bg-[#111113] text-white border-[#111113]'
+                  : 'bg-white text-[#5C5C62] border-[#E6E6E8] hover:border-[#111113] hover:text-[#111113]'
+              }`}
+            >
+              {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+              <span>
+                {soundEnabled
+                  ? lang === 'ar'
+                    ? 'التنبيه الصوتي مفعّل'
+                    : 'Sound On'
+                  : lang === 'ar'
+                  ? 'التنبيه الصوتي مكتوم'
+                  : 'Sound Off'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onRefresh}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-white text-[#111113] border border-[#E6E6E8] hover:border-[#111113] rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>{lang === 'ar' ? 'تحديث' : 'Refresh'}</span>
+            </button>
+
+            {counts.completed > 0 && (
+              <button
+                type="button"
+                disabled={busyOrderId === 'clear-completed'}
+                onClick={() => void onClearCompleted()}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-[#FAFAFA] text-[#5C5C62] border border-[#E6E6E8] hover:border-[#111113] hover:text-[#111113] rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{lang === 'ar' ? 'تنظيف المكتملة' : 'Clear Done'}</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Summary Strip */}
+        <div className="grid grid-cols-3 gap-3 pt-3 border-t border-[#F0F0F2]">
+          <div className="bg-[#FAFAFA] border border-[#E6E6E8] rounded-lg p-3">
+            <div className="text-[11px] text-[#71717A]">{lang === 'ar' ? 'طلبات جديدة' : 'New'}</div>
+            <div className="font-mono-num text-2xl font-bold text-[#111113] mt-0.5">{counts.new}</div>
+          </div>
+          <div className="bg-[#FAFAFA] border border-[#E6E6E8] rounded-lg p-3">
+            <div className="text-[11px] text-[#71717A]">
+              {lang === 'ar' ? 'قيد التحضير' : 'Preparing'}
+            </div>
+            <div className="font-mono-num text-2xl font-bold text-[#111113] mt-0.5">
+              {counts.preparing}
+            </div>
+          </div>
+          <div className="bg-[#FAFAFA] border border-[#E6E6E8] rounded-lg p-3">
+            <div className="text-[11px] text-[#71717A]">
+              {lang === 'ar' ? 'جاهز للاستلام' : 'Ready'}
+            </div>
+            <div className="font-mono-num text-2xl font-bold text-[#111113] mt-0.5">
+              {counts.ready}
+            </div>
+          </div>
+        </div>
+
+        {/* Filter Tabs */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1">
+          {filterButtons.map((btn) => {
+            const active = filter === btn.id;
+            return (
+              <button
+                key={btn.id}
+                type="button"
+                onClick={() => setFilter(btn.id)}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                  active
+                    ? 'bg-[#111113] text-white'
+                    : 'bg-[#FAFAFA] text-[#5C5C62] border border-[#E6E6E8] hover:text-[#111113]'
+                }`}
+              >
+                {btn.label} ({btn.count})
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Orders List */}
+      {filteredOrders.length === 0 ? (
+        <div className="bg-white border border-[#E6E6E8] rounded-xl p-10 text-center space-y-2">
+          <ShoppingBag className="w-10 h-10 text-[#D4D4D8] mx-auto" />
+          <div className="text-sm font-bold text-[#111113]">
+            {lang === 'ar' ? 'لا توجد طلبات في هذا القسم حالياً' : 'No orders here yet'}
+          </div>
+          <p className="text-xs text-[#71717A]">
+            {lang === 'ar'
+              ? 'سيظهر أي طلب جديد يرسله العميل من المنيو هنا فوراً.'
+              : 'Any new order placed by a customer on the menu will appear here automatically.'}
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+          {filteredOrders.map((order) => {
+            const isNew = order.status === 'new';
+            const isBusy = busyOrderId === order.id;
+
+            return (
+              <article
+                key={order.id}
+                className={`bg-white rounded-xl p-5 flex flex-col justify-between gap-4 border ${
+                  isNew ? 'border-2 border-[#111113]' : 'border-[#E6E6E8]'
+                }`}
+              >
+                <div className="space-y-3.5">
+                  {/* Top Row: Order Number + Time + Status */}
+                  <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#F0F0F2]">
+                    <div>
+                      <div className="flex items-center gap-2.5">
+                        <span className="font-mono-num text-2xl font-bold text-[#111113] leading-none">
+                          #{order.orderNumber}
+                        </span>
+                        <span
+                          className={`text-xs font-bold px-2.5 py-1 rounded-md ${
+                            order.status === 'new'
+                              ? 'bg-[#111113] text-white'
+                              : order.status === 'ready'
+                              ? 'bg-[#27272A] text-white'
+                              : 'bg-[#F4F4F5] text-[#111113]'
+                          }`}
+                        >
+                          {getStatusLabel(order.status, lang)}
+                        </span>
+                      </div>
+                      <div className="flex items-center flex-wrap gap-2 text-xs text-[#5C5C62] mt-2">
+                        <span className="font-semibold text-[#111113]">{order.customerName}</span>
+                        {order.customerPhone && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <a
+                              href={`tel:${order.customerPhone.replace(/[^0-9+]/g, '')}`}
+                              dir="ltr"
+                              className="inline-flex items-center gap-1 font-mono-num text-[#111113] hover:underline"
+                            >
+                              <Phone className="w-3 h-3" />
+                              {order.customerPhone}
+                            </a>
+                          </>
+                        )}
+                        <span aria-hidden="true">·</span>
+                        <span className="inline-flex items-center gap-1 tabular-nums">
+                          <Clock className="w-3 h-3" />
+                          {formatOrderTime(order.createdAt, lang)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="text-end shrink-0">
+                      <div className="font-mono-num text-xl font-bold text-[#111113]">
+                        {order.totalAmount}{' '}
+                        <span className="text-xs font-semibold text-[#5C5C62]">{currencyLabel}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Customer Notes */}
+                  {order.notes && (
+                    <div className="p-3 bg-[#FAFAFA] border border-[#E6E6E8] rounded-lg text-xs text-[#111113] leading-relaxed">
+                      <span className="font-bold">{lang === 'ar' ? 'ملاحظة العميل: ' : 'Note: '}</span>
+                      {order.notes}
+                    </div>
+                  )}
+
+                  {/* Line Items */}
+                  <div className="divide-y divide-[#F0F0F2]">
+                    {order.items.map((line) => (
+                      <div key={line.lineId} className="py-2 flex items-start justify-between gap-3">
+                        <div className="min-w-0 text-sm">
+                          <div className="font-semibold text-[#111113]">
+                            <span className="font-mono-num text-xs font-bold me-1.5">
+                              {line.quantity}×
+                            </span>
+                            {lang === 'ar' ? line.nameAr : line.nameEn}
+                            {line.size !== 'standard' && (
+                              <span className="text-xs font-medium text-[#5C5C62] ms-1.5">
+                                (
+                                {line.size === 'large'
+                                  ? lang === 'ar'
+                                    ? 'كبير'
+                                    : 'Large'
+                                  : lang === 'ar'
+                                  ? 'صغير'
+                                  : 'Small'}
+                                {line.sizeLabel ? ` · ${line.sizeLabel}` : ''})
+                              </span>
+                            )}
+                          </div>
+
+                          {(line.cupChoice || line.bowlChoice) && (
+                            <div className="text-xs text-[#5C5C62] mt-0.5">
+                              {line.cupChoice && (
+                                <span>
+                                  {lang === 'ar' ? 'الكوب: ' : 'Cup: '}
+                                  {lang === 'ar' ? line.cupChoice.nameAr : line.cupChoice.nameEn}
+                                </span>
+                              )}
+                              {line.cupChoice && line.bowlChoice && ' · '}
+                              {line.bowlChoice && (
+                                <span>
+                                  {lang === 'ar' ? 'الصحن: ' : 'Bowl: '}
+                                  {lang === 'ar' ? line.bowlChoice.nameAr : line.bowlChoice.nameEn}
+                                </span>
+                              )}
+                            </div>
+                          )}
+
+                          {line.extraSauces && line.extraSauces.length > 0 && (
+                            <div className="text-xs text-[#5C5C62] mt-0.5">
+                              {lang === 'ar' ? 'صلصات: ' : 'Sauces: '}
+                              {line.extraSauces
+                                .map((s) => (lang === 'ar' ? s.nameAr : s.nameEn))
+                                .join('، ')}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="font-mono-num text-xs font-bold text-[#111113] shrink-0 mt-0.5">
+                          {line.lineTotal} {currencyLabel}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Action Workflow Buttons */}
+                <div className="pt-3 border-t border-[#F0F0F2] flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {order.status === 'new' && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void onChangeStatus(order.id, 'preparing')}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#111113] hover:bg-[#27272A] disabled:opacity-60 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+                        >
+                          <ChefHat className="w-3.5 h-3.5" />
+                          <span>{lang === 'ar' ? 'بدء التحضير' : 'Start Preparing'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void onChangeStatus(order.id, 'cancelled')}
+                          className="inline-flex items-center gap-1 px-3 py-2 bg-white hover:bg-[#F4F4F5] text-[#5C5C62] border border-[#E6E6E8] text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          <span>{lang === 'ar' ? 'إلغاء' : 'Cancel'}</span>
+                        </button>
+                      </>
+                    )}
+
+                    {order.status === 'preparing' && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => void onChangeStatus(order.id, 'ready')}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#111113] hover:bg-[#27272A] disabled:opacity-60 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>{lang === 'ar' ? 'جاهز للاستلام' : 'Mark Ready'}</span>
+                      </button>
+                    )}
+
+                    {order.status === 'ready' && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => void onChangeStatus(order.id, 'completed')}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#111113] hover:bg-[#27272A] disabled:opacity-60 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>{lang === 'ar' ? 'تم التسليم' : 'Mark Delivered'}</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {(order.status === 'completed' || order.status === 'cancelled') && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void onDeleteOrder(order.id)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-[#71717A] hover:text-[#111113] hover:bg-[#F4F4F5] rounded-lg transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>{lang === 'ar' ? 'حذف' : 'Delete'}</span>
+                    </button>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,6 +1,13 @@
-import { useMemo } from 'react';
-import { AlertCircle, X } from 'lucide-react';
-import type { Language, MenuCategory, MenuModifier, MenuProduct } from '../types/menu';
+import { useEffect, useMemo, useState } from 'react';
+import { AlertCircle, Check, Minus, Plus, ShoppingBag, X } from 'lucide-react';
+import type {
+  CartItem,
+  Language,
+  MenuCategory,
+  MenuModifier,
+  MenuProduct,
+  OrderItemSize,
+} from '../types/menu';
 import { t } from '../i18n/translations';
 import {
   DEFAULT_PRODUCT_IMAGES,
@@ -17,6 +24,8 @@ interface ProductDetailModalProps {
   modifiers: MenuModifier[];
   defaultToppingPrice: number;
   lang: Language;
+  orderingEnabled?: boolean;
+  onAddToCart?: (item: CartItem) => void;
   onClose: () => void;
 }
 
@@ -26,6 +35,8 @@ export function ProductDetailModal({
   modifiers,
   defaultToppingPrice,
   lang,
+  orderingEnabled = true,
+  onAddToCart,
   onClose,
 }: ProductDetailModalProps) {
   const linkedModifiers = useMemo(() => {
@@ -48,6 +59,21 @@ export function ProductDetailModal({
     [linkedModifiers]
   );
 
+  const [selectedSize, setSelectedSize] = useState<'small' | 'large'>('small');
+  const [selectedCupId, setSelectedCupId] = useState<string>('');
+  const [selectedBowlId, setSelectedBowlId] = useState<string>('');
+  const [selectedSauceIds, setSelectedSauceIds] = useState<string[]>([]);
+  const [quantity, setQuantity] = useState(1);
+
+  useEffect(() => {
+    if (!product) return;
+    setSelectedSize('small');
+    setSelectedCupId(flavors[0]?.id ?? '');
+    setSelectedBowlId(options[0]?.id ?? '');
+    setSelectedSauceIds([]);
+    setQuantity(1);
+  }, [product, flavors, options]);
+
   if (!product) return null;
 
   const isSignature = product.id === 'prod_signature' || product.categoryId === 'cat_signature';
@@ -66,6 +92,79 @@ export function ProductDetailModal({
       : DEFAULT_PRODUCT_IMAGES[product.id] || product.imageUrl;
   const isPlaceholder =
     !photoSrc || (product.isPlaceholderImage && !DEFAULT_PRODUCT_IMAGES[product.id]);
+
+  const toggleSauce = (id: string) => {
+    setSelectedSauceIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const basePrice = hasDualSize
+    ? selectedSize === 'large'
+      ? product.largePrice ?? product.price ?? 0
+      : product.price ?? 0
+    : product.price ?? 0;
+
+  const chosenSauces = toppings.filter((m) => selectedSauceIds.includes(m.id));
+  const saucesTotal = chosenSauces.reduce(
+    (sum, s) => sum + (s.price ?? defaultToppingPrice),
+    0
+  );
+  const unitPrice = Number((basePrice + saucesTotal).toFixed(2));
+  const totalPrice = Number((unitPrice * quantity).toFixed(2));
+
+  const canOrder = orderingEnabled && Boolean(onAddToCart) && product.available && product.price !== null;
+
+  const handleAdd = () => {
+    if (!canOrder || !onAddToCart) return;
+
+    const cupMod = flavors.find((m) => m.id === selectedCupId) ?? null;
+    const bowlMod = options.find((m) => m.id === selectedBowlId) ?? null;
+    const resolvedSize: OrderItemSize = hasDualSize ? selectedSize : 'standard';
+    const sizeLabel = hasDualSize
+      ? selectedSize === 'large'
+        ? product.largeSizeLabel || '26 oz'
+        : product.smallSizeLabel || '20 oz'
+      : product.volumeMl !== null
+      ? `${product.volumeApprox ? '~' : ''}${product.volumeMl} ml`
+      : undefined;
+
+    const sortedSauceIds = [...selectedSauceIds].sort();
+    const cartKey = [
+      'product',
+      product.id,
+      resolvedSize,
+      cupMod?.id ?? '',
+      bowlMod?.id ?? '',
+      sortedSauceIds.join(','),
+    ].join('|');
+
+    onAddToCart({
+      cartKey,
+      kind: 'product',
+      itemId: product.id,
+      nameAr: product.nameAr,
+      nameEn: product.nameEn,
+      size: resolvedSize,
+      sizeLabel,
+      cupChoice: cupMod ? { id: cupMod.id, nameAr: cupMod.nameAr, nameEn: cupMod.nameEn } : null,
+      bowlChoice: bowlMod
+        ? { id: bowlMod.id, nameAr: bowlMod.nameAr, nameEn: bowlMod.nameEn }
+        : null,
+      extraSauces:
+        chosenSauces.length > 0
+          ? chosenSauces.map((s) => ({
+              id: s.id,
+              nameAr: s.nameAr,
+              nameEn: s.nameEn,
+              price: s.price ?? defaultToppingPrice,
+            }))
+          : undefined,
+      unitPrice,
+      quantity,
+    });
+    onClose();
+  };
 
   return (
     <div
@@ -86,13 +185,13 @@ export function ProductDetailModal({
                 src={photoSrc}
                 alt={productName}
                 referrerPolicy="no-referrer"
-                className="max-h-56 w-auto object-contain rounded-lg"
+                className="max-h-52 w-auto object-contain rounded-lg"
               />
               <img
                 src={OFFICIAL_SIGNATURE_EMPTY_PHOTO}
                 alt={lang === 'ar' ? 'شكل كوب السيقنتشر' : 'Signature cup & bowl container'}
                 referrerPolicy="no-referrer"
-                className="max-h-56 w-auto object-contain rounded-lg"
+                className="max-h-52 w-auto object-contain rounded-lg"
               />
             </div>
           ) : (
@@ -170,26 +269,68 @@ export function ProductDetailModal({
             )}
           </div>
 
-          {/* Dual Size Pricing Breakdown */}
+          {/* Dual Size Selection (Small / Large) */}
           {hasDualSize && (
-            <div className="grid grid-cols-2 gap-3">
-              <div className="bg-[#FAFAFA] border border-[#E6E6E8] rounded-xl p-3.5">
-                <div className="text-xs text-[#71717A]">
-                  {lang === 'ar' ? 'الحجم الصغير' : 'Small'} ({product.smallSizeLabel || '20 oz'})
-                </div>
-                <div className="font-mono-num text-xl font-bold text-[#111113] mt-1">
-                  {product.price}{' '}
-                  <span className="text-xs font-semibold text-[#5C5C62]">{currencyLabel}</span>
-                </div>
+            <div className="space-y-2">
+              <div className="text-xs font-bold text-[#111113]">
+                {lang === 'ar' ? 'اختر الحجم' : 'Choose Size'}
               </div>
-              <div className="bg-[#FAFAFA] border border-[#E6E6E8] rounded-xl p-3.5">
-                <div className="text-xs text-[#71717A]">
-                  {lang === 'ar' ? 'الحجم الكبير' : 'Large'} ({product.largeSizeLabel || '26 oz'})
-                </div>
-                <div className="font-mono-num text-xl font-bold text-[#111113] mt-1">
-                  {product.largePrice}{' '}
-                  <span className="text-xs font-semibold text-[#5C5C62]">{currencyLabel}</span>
-                </div>
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setSelectedSize('small')}
+                  className={`text-start rounded-xl p-3.5 border transition-colors cursor-pointer ${
+                    selectedSize === 'small'
+                      ? 'bg-[#111113] text-white border-[#111113]'
+                      : 'bg-[#FAFAFA] text-[#111113] border-[#E6E6E8] hover:border-[#111113]'
+                  }`}
+                >
+                  <div
+                    className={`text-xs ${
+                      selectedSize === 'small' ? 'text-white/75' : 'text-[#71717A]'
+                    }`}
+                  >
+                    {lang === 'ar' ? 'صغير' : 'Small'} ({product.smallSizeLabel || '20 oz'})
+                  </div>
+                  <div className="font-mono-num text-xl font-bold mt-1">
+                    {product.price}{' '}
+                    <span
+                      className={`text-xs font-semibold ${
+                        selectedSize === 'small' ? 'text-white/80' : 'text-[#5C5C62]'
+                      }`}
+                    >
+                      {currencyLabel}
+                    </span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedSize('large')}
+                  className={`text-start rounded-xl p-3.5 border transition-colors cursor-pointer ${
+                    selectedSize === 'large'
+                      ? 'bg-[#111113] text-white border-[#111113]'
+                      : 'bg-[#FAFAFA] text-[#111113] border-[#E6E6E8] hover:border-[#111113]'
+                  }`}
+                >
+                  <div
+                    className={`text-xs ${
+                      selectedSize === 'large' ? 'text-white/75' : 'text-[#71717A]'
+                    }`}
+                  >
+                    {lang === 'ar' ? 'كبير' : 'Large'} ({product.largeSizeLabel || '26 oz'})
+                  </div>
+                  <div className="font-mono-num text-xl font-bold mt-1">
+                    {product.largePrice}{' '}
+                    <span
+                      className={`text-xs font-semibold ${
+                        selectedSize === 'large' ? 'text-white/80' : 'text-[#5C5C62]'
+                      }`}
+                    >
+                      {currencyLabel}
+                    </span>
+                  </div>
+                </button>
               </div>
             </div>
           )}
@@ -200,7 +341,7 @@ export function ProductDetailModal({
             </p>
           )}
 
-          {/* Allergen Notice (when present) */}
+          {/* Allergen Notice */}
           {allergen && (
             <div className="flex items-start gap-2.5 p-3.5 bg-[#FAFAFA] border border-[#E6E6E8] rounded-xl text-xs text-[#3F3F46]">
               <AlertCircle className="w-4 h-4 text-[#111113] shrink-0 mt-0.5" />
@@ -213,126 +354,176 @@ export function ProductDetailModal({
             </div>
           )}
 
-          {/* Read-only list: Cups (700 ml) */}
+          {/* Cup Choices (e.g. Signature Cup 700 ml) */}
           {flavors.length > 0 && (
             <div className="border-t border-[#F0F0F2] pt-4">
               <div className="flex items-center justify-between gap-2 mb-3">
                 <h3 className="text-sm font-bold text-[#111113]">
                   {isSignature
                     ? lang === 'ar'
-                      ? 'الكوب (700 مل)'
-                      : 'Cup (700 ml)'
+                      ? 'اختر الكوب (700 مل)'
+                      : 'Choose Cup (700 ml)'
                     : t(lang, 'flavorsTitle')}
                 </h3>
-                {isSignature && (
-                  <span className="text-[11px] font-medium text-[#71717A]">
-                    {lang === 'ar' ? 'ضمن كوب السيقنتشر' : 'Included'}
-                  </span>
-                )}
+                <span className="text-[11px] font-medium text-[#71717A]">
+                  {lang === 'ar' ? 'اختيار واحد' : 'Pick 1'}
+                </span>
               </div>
-              <div className="divide-y divide-[#F0F0F2] bg-[#FAFAFA] border border-[#E6E6E8] rounded-xl px-4">
+              <div className="space-y-2">
                 {flavors.map((mod) => {
                   const meta = SIGNATURE_CHOICE_INGREDIENTS_META[mod.id];
+                  const active = selectedCupId === mod.id;
                   return (
-                    <div
+                    <button
                       key={mod.id}
-                      className="py-3 flex items-start justify-between gap-3 text-start"
+                      type="button"
+                      onClick={() => setSelectedCupId(mod.id)}
+                      className={`w-full p-3.5 rounded-xl border flex items-start justify-between gap-3 text-start transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#111113] text-white border-[#111113]'
+                          : 'bg-[#FAFAFA] text-[#111113] border-[#E6E6E8] hover:border-[#111113]'
+                      }`}
                     >
                       <div className="min-w-0">
-                        <div className="text-sm font-semibold text-[#111113]">
+                        <div className="text-sm font-semibold">
                           {lang === 'ar' ? mod.nameAr : mod.nameEn}
                         </div>
                         {meta && (
-                          <div className="text-xs text-[#71717A] mt-0.5 leading-relaxed">
+                          <div
+                            className={`text-xs mt-0.5 leading-relaxed ${
+                              active ? 'text-white/75' : 'text-[#71717A]'
+                            }`}
+                          >
                             {lang === 'ar' ? meta.ar : meta.en}
                           </div>
                         )}
                       </div>
-                    </div>
+                      <span
+                        className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${
+                          active ? 'bg-white text-[#111113] border-white' : 'border-[#D4D4D8]'
+                        }`}
+                      >
+                        {active && <Check className="w-3 h-3" />}
+                      </span>
+                    </button>
                   );
                 })}
               </div>
             </div>
           )}
 
-          {/* Read-only list: Bowls (500 ml) */}
+          {/* Bowl Choices (e.g. Signature Cup 500 ml) */}
           {options.length > 0 && (
             <div className="border-t border-[#F0F0F2] pt-4">
               <div className="flex items-center justify-between gap-2 mb-3">
                 <h3 className="text-sm font-bold text-[#111113]">
                   {isSignature
                     ? lang === 'ar'
-                      ? 'الصحن (500 مل)'
-                      : 'Bowl (500 ml)'
+                      ? 'اختر الصحن (500 مل)'
+                      : 'Choose Bowl (500 ml)'
                     : t(lang, 'optionsTitle')}
                 </h3>
-                {isSignature && (
-                  <span className="text-[11px] font-medium text-[#71717A]">
-                    {lang === 'ar' ? 'ضمن كوب السيقنتشر' : 'Included'}
-                  </span>
-                )}
+                <span className="text-[11px] font-medium text-[#71717A]">
+                  {lang === 'ar' ? 'اختيار واحد' : 'Pick 1'}
+                </span>
               </div>
-              <div className="divide-y divide-[#F0F0F2] bg-[#FAFAFA] border border-[#E6E6E8] rounded-xl px-4">
+              <div className="space-y-2">
                 {options.map((mod) => {
                   const meta = SIGNATURE_CHOICE_INGREDIENTS_META[mod.id];
+                  const active = selectedBowlId === mod.id;
                   return (
-                    <div
+                    <button
                       key={mod.id}
-                      className="py-3 flex items-start justify-between gap-3 text-start"
+                      type="button"
+                      onClick={() => setSelectedBowlId(mod.id)}
+                      className={`w-full p-3.5 rounded-xl border flex items-start justify-between gap-3 text-start transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#111113] text-white border-[#111113]'
+                          : 'bg-[#FAFAFA] text-[#111113] border-[#E6E6E8] hover:border-[#111113]'
+                      }`}
                     >
                       <div className="min-w-0">
-                        <div className="text-sm font-semibold text-[#111113]">
+                        <div className="text-sm font-semibold">
                           {lang === 'ar' ? mod.nameAr : mod.nameEn}
                         </div>
                         {meta && (
-                          <div className="text-xs text-[#71717A] mt-0.5 leading-relaxed">
+                          <div
+                            className={`text-xs mt-0.5 leading-relaxed ${
+                              active ? 'text-white/75' : 'text-[#71717A]'
+                            }`}
+                          >
                             {lang === 'ar' ? meta.ar : meta.en}
                           </div>
                         )}
                       </div>
-                    </div>
+                      <span
+                        className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${
+                          active ? 'bg-white text-[#111113] border-white' : 'border-[#D4D4D8]'
+                        }`}
+                      >
+                        {active && <Check className="w-3 h-3" />}
+                      </span>
+                    </button>
                   );
                 })}
               </div>
             </div>
           )}
 
-          {/* Read-only list: Sauce Cups (60 ml) */}
+          {/* Optional Extra Sauce Cups (60 ml) */}
           {toppings.length > 0 && (
             <div className="border-t border-[#F0F0F2] pt-4">
               <div className="flex items-center justify-between gap-2 mb-3">
                 <h3 className="text-sm font-bold text-[#111113]">
-                  {lang === 'ar' ? 'علب الصلصات (60 مل)' : 'Sauce Cups (60 ml)'}
+                  {lang === 'ar' ? 'إضافة علب صلصات (اختياري)' : 'Add Extra Sauce Cups (Optional)'}
                 </h3>
                 <span className="text-[11px] font-medium text-[#71717A]">
-                  {lang === 'ar'
-                    ? `${defaultToppingPrice} ر.س للعلبة`
-                    : `${defaultToppingPrice} SAR / cup`}
+                  +{defaultToppingPrice} {currencyLabel}
                 </span>
               </div>
-              <div className="divide-y divide-[#F0F0F2] bg-[#FAFAFA] border border-[#E6E6E8] rounded-xl px-4">
+              <div className="space-y-2">
                 {toppings.map((mod) => {
                   const topPrice = mod.price ?? defaultToppingPrice;
                   const ingredients = SAUCE_INGREDIENTS_META[mod.id];
+                  const active = selectedSauceIds.includes(mod.id);
                   return (
-                    <div
+                    <button
                       key={mod.id}
-                      className="py-2.5 flex items-start justify-between gap-3 text-sm text-start"
+                      type="button"
+                      onClick={() => toggleSauce(mod.id)}
+                      className={`w-full p-3 rounded-xl border flex items-start justify-between gap-3 text-sm text-start transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#111113] text-white border-[#111113]'
+                          : 'bg-[#FAFAFA] text-[#111113] border-[#E6E6E8] hover:border-[#111113]'
+                      }`}
                     >
                       <div className="min-w-0">
-                        <div className="font-medium text-[#111113]">
+                        <div className="font-semibold">
                           {lang === 'ar' ? mod.nameAr : mod.nameEn}
                         </div>
                         {ingredients && (
-                          <div className="text-[11px] text-[#71717A] mt-0.5">
+                          <div
+                            className={`text-[11px] mt-0.5 ${
+                              active ? 'text-white/75' : 'text-[#71717A]'
+                            }`}
+                          >
                             {lang === 'ar' ? ingredients.ar : ingredients.en}
                           </div>
                         )}
                       </div>
-                      <span className="font-mono-num text-xs font-semibold text-[#111113] shrink-0">
-                        {topPrice} {currencyLabel}
-                      </span>
-                    </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-mono-num text-xs font-semibold">
+                          +{topPrice} {currencyLabel}
+                        </span>
+                        <span
+                          className={`w-5 h-5 rounded border flex items-center justify-center ${
+                            active ? 'bg-white text-[#111113] border-white' : 'border-[#D4D4D8]'
+                          }`}
+                        >
+                          {active && <Check className="w-3 h-3" />}
+                        </span>
+                      </div>
+                    </button>
                   );
                 })}
               </div>
@@ -340,19 +531,63 @@ export function ProductDetailModal({
           )}
         </div>
 
-        {/* Clean Read-Only Footer */}
-        <div className="px-5 sm:px-6 py-4 bg-[#FAFAFA] border-t border-[#E6E6E8] flex items-center justify-between gap-4 shrink-0">
-          <div className="text-xs font-medium text-[#5C5C62]">
-            {lang === 'ar' ? 'اطلب هذا الصنف مباشرة عند الكاشير' : 'Order this item at the cashier'}
-          </div>
+        {/* Sticky Add-to-Order Footer */}
+        <div className="px-5 sm:px-6 py-4 bg-[#FAFAFA] border-t border-[#E6E6E8] flex items-center justify-between gap-3 shrink-0">
+          {canOrder ? (
+            <>
+              <div className="flex items-center gap-1.5 bg-white border border-[#E6E6E8] rounded-lg p-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                  aria-label={lang === 'ar' ? 'تقليل الكمية' : 'Decrease quantity'}
+                  className="w-8 h-8 rounded-md hover:bg-[#F4F4F5] flex items-center justify-center text-[#111113] cursor-pointer"
+                >
+                  <Minus className="w-4 h-4" />
+                </button>
+                <span className="font-mono-num w-7 text-center text-sm font-bold text-[#111113]">
+                  {quantity}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setQuantity((q) => Math.min(20, q + 1))}
+                  aria-label={lang === 'ar' ? 'زيادة الكمية' : 'Increase quantity'}
+                  className="w-8 h-8 rounded-md hover:bg-[#F4F4F5] flex items-center justify-center text-[#111113] cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+              </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-5 py-2.5 bg-[#111113] text-white text-sm font-semibold rounded-lg hover:bg-[#27272A] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-          >
-            {t(lang, 'close')}
-          </button>
+              <button
+                type="button"
+                onClick={handleAdd}
+                className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#111113] text-white text-sm font-bold rounded-lg hover:bg-[#27272A] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <ShoppingBag className="w-4 h-4 shrink-0" />
+                <span>
+                  {lang === 'ar'
+                    ? `إضافة للطلب · ${totalPrice} ${currencyLabel}`
+                    : `Add to Order · ${totalPrice} ${currencyLabel}`}
+                </span>
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="text-xs font-medium text-[#5C5C62]">
+                {!product.available
+                  ? t(lang, 'unavailable')
+                  : lang === 'ar'
+                  ? 'وضع المعاينة'
+                  : 'Preview Mode'}
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-5 py-2.5 bg-[#111113] text-white text-sm font-semibold rounded-lg hover:bg-[#27272A] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                {t(lang, 'close')}
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>

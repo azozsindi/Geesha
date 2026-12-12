@@ -100,3 +100,88 @@ export interface MenuSettings {
   updatedBy: string;
   updatedAt?: MenuTimestamp;
 }
+
+export type OrderStatus = 'new' | 'preparing' | 'ready' | 'completed' | 'cancelled';
+
+export type OrderItemSize = 'standard' | 'small' | 'large';
+
+export interface OrderChoiceRef {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+}
+
+export interface OrderSauceRef {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  price: number;
+}
+
+export interface OrderLineItem {
+  lineId: string;
+  kind: 'product' | 'sauce';
+  itemId: string;
+  nameAr: string;
+  nameEn: string;
+  size: OrderItemSize;
+  sizeLabel?: string;
+  cupChoice?: OrderChoiceRef | null;
+  bowlChoice?: OrderChoiceRef | null;
+  extraSauces?: OrderSauceRef[];
+  unitPrice: number;
+  quantity: number;
+  lineTotal: number;
+}
+
+export interface CustomerOrder {
+  id: string;
+  orderNumber: number;
+  customerName: string;
+  customerPhone: string;
+  notes: string;
+  items: OrderLineItem[];
+  totalAmount: number;
+  currency: 'SAR';
+  status: OrderStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CartItem {
+  cartKey: string;
+  kind: 'product' | 'sauce';
+  itemId: string;
+  nameAr: string;
+  nameEn: string;
+  size: OrderItemSize;
+  sizeLabel?: string;
+  cupChoice?: OrderChoiceRef | null;
+  bowlChoice?: OrderChoiceRef | null;
+  extraSauces?: OrderSauceRef[];
+  unitPrice: number;
+  quantity: number;
+}
+
+export interface CreateOrderItemInput {
+  kind: 'product' | 'sauce';
+  itemId: string;
+  size?: OrderItemSize;
+  cupModifierId?: string;
+  bowlModifierId?: string;
+  sauceIds?: string[];
+  quantity: number;
+}
+
+export interface CreateOrderPayload {
+  customerName: string;
+  customerPhone?: string;
+  notes?: string;
+  items: CreateOrderItemInput[];
+}
+
+export interface SubmittedOrderReceipt {
+  order: CustomerOrder;
+  trackingToken: string;
+}
+

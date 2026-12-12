@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  BellRing,
   Check,
   CheckCircle2,
   Eye,
@@ -33,12 +34,14 @@ import {
   type AdminAuthStatus,
   type AdminUser,
   type AppView,
+  type CustomerOrder,
   type Language,
   type MenuCategory,
   type MenuModifier,
   type MenuProduct,
   type MenuSettings,
   type ModifierType,
+  type OrderStatus,
 } from '../types/menu';
 import { t } from '../i18n/translations';
 import {
@@ -64,13 +67,20 @@ import {
   updateModifier,
   updateProduct,
 } from '../lib/menuService';
+import {
+  clearCompletedAdminOrders,
+  deleteAdminOrder,
+  fetchAdminOrders,
+  updateAdminOrderStatus,
+} from '../lib/orderService';
 import { ProductImage } from './ProductImage';
 import { BrandLogo } from './BrandLogo';
 import { QrStudioPanel } from './QrStudioPanel';
 import { CustomerMenuView } from './CustomerMenuView';
 import { PrintableMenuModal } from './PrintableMenuModal';
+import { AdminOrdersPanel } from './AdminOrdersPanel';
 
-type AdminTab = 'products' | 'categories' | 'modifiers' | 'qr' | 'publish';
+type AdminTab = 'orders' | 'products' | 'categories' | 'modifiers' | 'qr' | 'publish';
 
 interface AdminDashboardProps {
   lang: Language;
@@ -103,9 +113,85 @@ export function AdminDashboard({
   onNavigate,
   onAuthStatusRefresh,
 }: AdminDashboardProps) {
-  const [activeTab, setActiveTab] = useState<AdminTab>('products');
+  const [activeTab, setActiveTab] = useState<AdminTab>('orders');
   const [previewOpen, setPreviewOpen] = useState(false);
   const [printMenuOpen, setPrintMenuOpen] = useState(false);
+
+  // Incoming Orders live state (auto-refreshed every 4s while signed in)
+  const [orders, setOrders] = useState<CustomerOrder[]>([]);
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const seenOrderIdsRef = useRef<Set<string> | null>(null);
+
+  const playNewOrderChime = useCallback(() => {
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+      const playTone = (freq: number, start: number, duration: number) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, start);
+        gain.gain.setValueAtTime(0.14, start);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + duration);
+      };
+      playTone(880, now, 0.16);
+      playTone(1174.66, now + 0.17, 0.24);
+      window.setTimeout(() => {
+        void ctx.close().catch(() => {});
+      }, 600);
+    } catch {
+      // Ignore autoplay restrictions before user interaction
+    }
+  }, []);
+
+  const loadOrders = useCallback(
+    async (silent = false) => {
+      if (!user) return;
+      if (!silent) setOrdersLoading(true);
+      try {
+        const data = await fetchAdminOrders();
+        const incomingOrders = data.orders ?? [];
+        if (seenOrderIdsRef.current !== null) {
+          const hasBrandNew = incomingOrders.some(
+            (o) => o.status === 'new' && !seenOrderIdsRef.current!.has(o.id)
+          );
+          if (hasBrandNew && soundEnabled) {
+            playNewOrderChime();
+          }
+        }
+        seenOrderIdsRef.current = new Set(incomingOrders.map((o) => o.id));
+        setOrders(incomingOrders);
+      } catch {
+        // Ignore transient poll errors
+      } finally {
+        if (!silent) setOrdersLoading(false);
+      }
+    },
+    [playNewOrderChime, soundEnabled, user]
+  );
+
+  useEffect(() => {
+    if (!user) {
+      setOrders([]);
+      seenOrderIdsRef.current = null;
+      return;
+    }
+    void loadOrders(false);
+    const timer = window.setInterval(() => {
+      void loadOrders(true);
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [loadOrders, user]);
 
   // Username & Password Auth Form State (First-run claim when unconfigured, else login)
   const isFirstRunSetup = authStatus !== null && !authStatus.configured;
@@ -860,7 +946,67 @@ export function AdminDashboard({
     }
   };
 
-  const navItems: { id: AdminTab; label: string; icon: typeof Package }[] = [
+  const activeOrdersCount = useMemo(
+    () =>
+      orders.filter(
+        (o) => o.status === 'new' || o.status === 'preparing' || o.status === 'ready'
+      ).length,
+    [orders]
+  );
+  const newOrdersCount = useMemo(
+    () => orders.filter((o) => o.status === 'new').length,
+    [orders]
+  );
+
+  const handleOrderStatusChange = async (orderId: string, status: OrderStatus) => {
+    setBusyOrderId(orderId);
+    try {
+      const updated = await updateAdminOrderStatus(orderId, status);
+      setOrders((prev) => prev.map((o) => (o.id === orderId ? updated : o)));
+    } catch (err) {
+      showNotice('error', err instanceof Error ? err.message : 'Status update failed');
+    } finally {
+      setBusyOrderId(null);
+    }
+  };
+
+  const handleDeleteOrder = async (orderId: string) => {
+    setBusyOrderId(orderId);
+    try {
+      await deleteAdminOrder(orderId);
+      setOrders((prev) => prev.filter((o) => o.id !== orderId));
+    } catch (err) {
+      showNotice('error', err instanceof Error ? err.message : 'Delete failed');
+    } finally {
+      setBusyOrderId(null);
+    }
+  };
+
+  const handleClearCompletedOrders = async () => {
+    setBusyOrderId('clear-completed');
+    try {
+      await clearCompletedAdminOrders();
+      setOrders((prev) =>
+        prev.filter((o) => o.status !== 'completed' && o.status !== 'cancelled')
+      );
+      showNotice(
+        'success',
+        lang === 'ar' ? 'تم مسح الطلبات المكتملة.' : 'Completed orders cleared.'
+      );
+    } catch (err) {
+      showNotice('error', err instanceof Error ? err.message : 'Clear failed');
+    } finally {
+      setBusyOrderId(null);
+    }
+  };
+
+  const navItems: { id: AdminTab; label: string; icon: typeof Package; badgeCount?: number }[] = [
+    {
+      id: 'orders',
+      label: lang === 'ar' ? 'الطلبات الواردة' : 'Incoming Orders',
+      icon: BellRing,
+      badgeCount: activeOrdersCount,
+    },
     { id: 'products', label: t(lang, 'tabProducts'), icon: Package },
     { id: 'categories', label: t(lang, 'tabCategories'), icon: FolderKanban },
     { id: 'modifiers', label: t(lang, 'tabModifiers'), icon: Sliders },
@@ -888,14 +1034,25 @@ export function AdminDashboard({
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`inline-flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 lg:w-full ${
+                className={`inline-flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 lg:w-full ${
                   active
                     ? 'bg-[#111113] text-white'
                     : 'text-[#5C5C62] hover:bg-[#F3F3F5] hover:text-[#111113]'
                 }`}
               >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span>{item.label}</span>
+                <span className="inline-flex items-center gap-2.5">
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{item.label}</span>
+                </span>
+                {item.badgeCount !== undefined && item.badgeCount > 0 && (
+                  <span
+                    className={`font-mono-num text-xs font-bold px-2 py-0.5 rounded-md ${
+                      active ? 'bg-white text-[#111113]' : 'bg-[#111113] text-white'
+                    }`}
+                  >
+                    {item.badgeCount}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -1049,6 +1206,43 @@ export function AdminDashboard({
               {busyAction === 'sync-official' ? '...' : t(lang, 'syncNewMenuBtn')}
             </button>
           </div>
+        )}
+
+        {/* Live New-Order Alert Banner when viewing another tab */}
+        {newOrdersCount > 0 && activeTab !== 'orders' && (
+          <div className="bg-[#111113] text-white rounded-xl px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 no-print">
+            <div className="flex items-center gap-2.5 text-xs sm:text-sm font-semibold">
+              <BellRing className="w-4 h-4 shrink-0" />
+              <span>
+                {lang === 'ar'
+                  ? `لديك ${newOrdersCount} ${newOrdersCount === 1 ? 'طلب جديد' : 'طلبات جديدة'} بانتظار التحضير`
+                  : `You have ${newOrdersCount} new ${newOrdersCount === 1 ? 'order' : 'orders'} waiting`}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveTab('orders')}
+              className="px-3.5 py-1.5 bg-white text-[#111113] text-xs font-bold rounded-lg hover:bg-[#F4F4F5] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {lang === 'ar' ? 'عرض الطلبات' : 'View Orders'}
+            </button>
+          </div>
+        )}
+
+        {/* TAB 0: INCOMING ORDERS */}
+        {activeTab === 'orders' && (
+          <AdminOrdersPanel
+            lang={lang}
+            orders={orders}
+            loading={ordersLoading}
+            soundEnabled={soundEnabled}
+            busyOrderId={busyOrderId}
+            onToggleSound={() => setSoundEnabled((prev) => !prev)}
+            onRefresh={() => void loadOrders(false)}
+            onChangeStatus={handleOrderStatusChange}
+            onDeleteOrder={handleDeleteOrder}
+            onClearCompleted={handleClearCompletedOrders}
+          />
         )}
 
         {/* Pending Review Alert */}

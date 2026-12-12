@@ -147,8 +147,8 @@ export function buildDefaultCategories(ownerUid = 'system'): MenuCategory[] {
   return [
     {
       id: 'cat_signature',
-      nameAr: 'كوب السيقنتشر',
-      nameEn: 'Signature Cup',
+      nameAr: 'كوب قيشا',
+      nameEn: 'SIGNATURE',
       subtitleAr: 'الكاسة 700 مل / الصحن 500 مل — السعر 24 ريال',
       subtitleEn: '700 ml Cup / 500 ml Bowl — 24 SAR',
       imageUrl: IMG.signature,
@@ -158,8 +158,8 @@ export function buildDefaultCategories(ownerUid = 'system'): MenuCategory[] {
     },
     {
       id: 'cat_drinks',
-      nameAr: 'مشروبات',
-      nameEn: 'Beverages',
+      nameAr: 'المشروبات',
+      nameEn: 'BEVERAGES',
       subtitleAr: 'الحجم 500 مل — كركدية · آيس تي · موهيتو انريجي',
       subtitleEn: '500 ml — Hibiscus · Iced Tea · Energy Mojito',
       imageUrl: IMG.hibiscus,
@@ -169,34 +169,23 @@ export function buildDefaultCategories(ownerUid = 'system'): MenuCategory[] {
     },
     {
       id: 'cat_snacks',
-      nameAr: 'مخبوزات وموالح',
-      nameEn: 'Baked Goods & Savories',
-      subtitleAr: 'صغير (Small = 20 oz) · كبير (Large = 26 oz)',
-      subtitleEn: 'Small = 20 oz · Large = 26 oz',
+      nameAr: 'لقمتنا',
+      nameEn: 'BITES',
+      subtitleAr: 'لحوح · بطاطس · بان كيك (20 oz / 26 oz) · تشيز كيك (350 مل)',
+      subtitleEn: 'Lahoh · Fries · Pancake (20 oz / 26 oz) · Cheesecake (350 ml)',
       imageUrl: IMG.lahoh,
       sortOrder: 3,
       visible: true,
       ownerUid,
     },
     {
-      id: 'cat_special',
-      nameAr: 'التشيز كيك',
-      nameEn: 'Cheesecake',
-      subtitleAr: 'الحجم 350 مل — السعر 23 ريال',
-      subtitleEn: '350 ml — 23 SAR',
-      imageUrl: IMG.cheesecake,
-      sortOrder: 4,
-      visible: true,
-      ownerUid,
-    },
-    {
       id: 'cat_toppings',
-      nameAr: 'علب الصلصات',
-      nameEn: 'Sauce Cups',
-      subtitleAr: 'الحجم 60 مل — سعر العلبة 3 ريال',
-      subtitleEn: '60 ml — 3 SAR per cup',
+      nameAr: 'الإضافات',
+      nameEn: 'EXTRAS',
+      subtitleAr: 'علب الصلصات (60 مل) — سعر العلبة 3 ريال',
+      subtitleEn: 'Sauce Cups (60 ml) — 3 SAR per cup',
       imageUrl: '',
-      sortOrder: 5,
+      sortOrder: 4,
       visible: true,
       ownerUid,
     },
@@ -205,11 +194,11 @@ export function buildDefaultCategories(ownerUid = 'system'): MenuCategory[] {
 
 export function buildDefaultProducts(ownerUid = 'system'): MenuProduct[] {
   return [
-    // 1. كوب السيقنتشر (Signature Cup) — 24 SAR
+    // 1. كوب قيشا (SIGNATURE) — 24 SAR
     {
       id: 'prod_signature',
       categoryId: 'cat_signature',
-      nameAr: 'كوب السيقنتشر',
+      nameAr: 'كوب قيشا',
       nameEn: 'Signature Cup',
       descriptionAr:
         'الكاسة 700 مل / الصحن 500 مل. الكوب: كركدية / موهيتو انريجي / آيس تي — الصحن: بان كيك / لحوح / بطاطس.',
@@ -366,10 +355,10 @@ export function buildDefaultProducts(ownerUid = 'system'): MenuProduct[] {
       ownerUid,
     },
 
-    // 4. التشيز كيك (Cheesecake — 350 ml) — 23 SAR
+    // التشيز كيك (Cheesecake — 350 ml) — 23 SAR under BITES / لقمتنا
     {
       id: 'prod_special_cheesecake',
-      categoryId: 'cat_special',
+      categoryId: 'cat_snacks',
       nameAr: 'التشيز كيك',
       nameEn: 'Cheesecake',
       descriptionAr: 'تشيز كيك كريمي طازج بحجم 350 مل.',
@@ -385,7 +374,7 @@ export function buildDefaultProducts(ownerUid = 'system'): MenuProduct[] {
       isApproved: true,
       needsNameReview: false,
       supportsModifiers: true,
-      sortOrder: 1,
+      sortOrder: 4,
       ownerUid,
     },
   ];

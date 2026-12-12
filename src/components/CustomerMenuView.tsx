@@ -1,11 +1,26 @@
-import { useMemo, useState } from 'react';
-import { AlertCircle, AlertTriangle, Eye, Search, ShieldAlert, X } from 'lucide-react';
+import { useCallback, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  Check,
+  Clock,
+  Eye,
+  Minus,
+  Plus,
+  Search,
+  ShieldAlert,
+  ShoppingBag,
+  X,
+} from 'lucide-react';
 import {
   type AppView,
+  type CartItem,
   type Language,
   type MenuCategory,
   type MenuModifier,
   type MenuProduct,
+  type OrderStatus,
+  type SubmittedOrderReceipt,
 } from '../types/menu';
 import { t } from '../i18n/translations';
 import {
@@ -17,6 +32,7 @@ import {
 import { BrandLogo } from './BrandLogo';
 import { ProductImage } from './ProductImage';
 import { ProductDetailModal } from './ProductDetailModal';
+import { OrderCartDrawer } from './OrderCartDrawer';
 
 interface CustomerMenuViewProps {
   mode: 'home' | 'qr' | 'preview';
@@ -57,6 +73,120 @@ export function CustomerMenuView({
   const [activeCategoryId, setActiveCategoryId] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedProduct, setSelectedProduct] = useState<MenuProduct | null>(null);
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [activeReceipt, setActiveReceipt] = useState<SubmittedOrderReceipt | null>(null);
+  const [addedToast, setAddedToast] = useState<string | null>(null);
+
+  const orderingEnabled = mode !== 'preview';
+
+  const triggerAddedToast = useCallback((label: string) => {
+    setAddedToast(label);
+    window.setTimeout(() => {
+      setAddedToast((prev) => (prev === label ? null : prev));
+    }, 1800);
+  }, []);
+
+  const handleAddToCart = useCallback(
+    (incoming: CartItem) => {
+      setCart((prev) => {
+        const idx = prev.findIndex((i) => i.cartKey === incoming.cartKey);
+        if (idx === -1) {
+          return [...prev, incoming];
+        }
+        const next = [...prev];
+        next[idx] = {
+          ...next[idx],
+          quantity: Math.min(20, next[idx].quantity + incoming.quantity),
+        };
+        return next;
+      });
+      triggerAddedToast(lang === 'ar' ? incoming.nameAr : incoming.nameEn);
+    },
+    [lang, triggerAddedToast]
+  );
+
+  const handleUpdateCartQty = useCallback((cartKey: string, delta: number) => {
+    setCart((prev) =>
+      prev
+        .map((item) =>
+          item.cartKey === cartKey
+            ? { ...item, quantity: Math.min(20, item.quantity + delta) }
+            : item
+        )
+        .filter((item) => item.quantity > 0)
+    );
+  }, []);
+
+  const handleRemoveCartItem = useCallback((cartKey: string) => {
+    setCart((prev) => prev.filter((item) => item.cartKey !== cartKey));
+  }, []);
+
+  const handleQuickAddProduct = useCallback(
+    (product: MenuProduct, size: 'standard' | 'small' | 'large') => {
+      if (!orderingEnabled || !product.available || product.price === null) return;
+      const unitPrice =
+        size === 'large' ? product.largePrice ?? product.price : product.price;
+      const sizeLabel =
+        size === 'large'
+          ? product.largeSizeLabel || '26 oz'
+          : size === 'small'
+          ? product.smallSizeLabel || '20 oz'
+          : product.volumeMl !== null
+          ? `${product.volumeApprox ? '~' : ''}${product.volumeMl} ml`
+          : undefined;
+      const cartKey = `product|${product.id}|${size}|||`;
+      handleAddToCart({
+        cartKey,
+        kind: 'product',
+        itemId: product.id,
+        nameAr: product.nameAr,
+        nameEn: product.nameEn,
+        size,
+        sizeLabel,
+        unitPrice,
+        quantity: 1,
+      });
+    },
+    [handleAddToCart, orderingEnabled]
+  );
+
+  const handleQuickAddSauce = useCallback(
+    (sauce: MenuModifier) => {
+      if (!orderingEnabled) return;
+      const price = sauce.price ?? defaultToppingPrice;
+      const cleanAr = stripSizeParens(sauce.nameAr);
+      const cleanEn = stripSizeParens(sauce.nameEn);
+      const cartKey = `sauce|${sauce.id}`;
+      handleAddToCart({
+        cartKey,
+        kind: 'sauce',
+        itemId: sauce.id,
+        nameAr: cleanAr,
+        nameEn: cleanEn,
+        size: 'standard',
+        sizeLabel: '60 ml',
+        unitPrice: price,
+        quantity: 1,
+      });
+    },
+    [defaultToppingPrice, handleAddToCart, orderingEnabled]
+  );
+
+  const handleReceiptStatusUpdated = useCallback((status: OrderStatus) => {
+    setActiveReceipt((prev) =>
+      prev ? { ...prev, order: { ...prev.order, status } } : prev
+    );
+  }, []);
+
+  const cartItemCount = useMemo(
+    () => cart.reduce((sum, item) => sum + item.quantity, 0),
+    [cart]
+  );
+  const cartTotal = useMemo(
+    () => Number(cart.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0).toFixed(2)),
+    [cart]
+  );
 
   const visibleCategories = useMemo(() => {
     return categories
@@ -160,8 +290,8 @@ export function CustomerMenuView({
               <div className="text-sm sm:text-base font-bold text-[#111113] truncate">
                 {t(lang, 'brandFull')}
               </div>
-              <div className="text-[11px] sm:text-xs text-[#71717A] truncate">
-                {lang === 'ar' ? "Geesha's Bite Menu" : 'قائمة طعام قيشا بايتز'}
+              <div className="text-[11px] sm:text-xs text-[#71717A] tracking-wide truncate">
+                {lang === 'ar' ? "GEESHA'S BITE MENU" : 'قائمة قيشا بايتز'}
               </div>
             </div>
           </div>
@@ -186,8 +316,8 @@ export function CustomerMenuView({
               </h1>
               <p className="text-xs text-[#5C5C62] mt-0.5">
                 {lang === 'ar'
-                  ? 'تصفّح الأصناف والأسعار، وتفضّل بالطلب مباشرة عند الكاشير.'
-                  : 'Browse items & prices, then order directly at the cashier window.'}
+                  ? 'اختر أصنافك وأرسل طلبك مباشرة إلى الفود ترك، والدفع عند الاستلام.'
+                  : 'Pick your items and send your order straight to our food truck — pay at pickup.'}
               </p>
             </div>
 
@@ -280,6 +410,9 @@ export function CustomerMenuView({
               // 1. SAUCE CUPS SECTION — 10 Separate Individual Cards (60 ml · 3 SAR)
               if (category.id === 'cat_toppings') {
                 const catTitle = formatTabLabel(lang === 'ar' ? category.nameAr : category.nameEn);
+                const catSecondary = formatTabLabel(
+                  lang === 'ar' ? category.nameEn : category.nameAr
+                );
                 const catSub = lang === 'ar' ? category.subtitleAr : category.subtitleEn;
 
                 if (searchQuery.trim() && filteredSauces.length === 0) {
@@ -290,7 +423,15 @@ export function CustomerMenuView({
                   <section key={category.id} className="space-y-4">
                     <div className="flex items-baseline justify-between gap-3 pb-2.5 border-b border-[#E6E6E8]">
                       <div>
-                        <h2 className="text-lg sm:text-xl font-bold text-[#111113]">{catTitle}</h2>
+                        <div className="flex items-baseline gap-2 flex-wrap">
+                          <h2 className="text-lg sm:text-xl font-bold text-[#111113]">{catTitle}</h2>
+                          {catSecondary &&
+                            catSecondary.toLowerCase() !== catTitle.toLowerCase() && (
+                              <span className="text-xs font-display font-semibold tracking-wider text-[#71717A] uppercase">
+                                {catSecondary}
+                              </span>
+                            )}
+                        </div>
                         {catSub && <p className="text-xs text-[#71717A] mt-0.5">{catSub}</p>}
                       </div>
                       <span className="font-mono-num text-sm font-bold text-[#111113] shrink-0">
@@ -347,9 +488,51 @@ export function CustomerMenuView({
                                     {currencyLabel}
                                   </span>
                                 </span>
-                                <span className="text-[11px] text-[#71717A]">
-                                  {lang === 'ar' ? 'علبة صلصة' : 'Sauce Cup'}
-                                </span>
+                                {orderingEnabled ? (
+                                  (() => {
+                                    const sKey = `sauce|${sauce.id}`;
+                                    const inCart = cart.find((c) => c.cartKey === sKey);
+                                    if (inCart) {
+                                      return (
+                                        <div className="flex items-center gap-1.5">
+                                          <button
+                                            type="button"
+                                            onClick={() => handleUpdateCartQty(sKey, -1)}
+                                            aria-label={lang === 'ar' ? 'تقليل' : 'Decrease'}
+                                            className="w-8 h-8 rounded-lg border border-[#E6E6E8] bg-[#FAFAFA] hover:border-[#111113] flex items-center justify-center text-[#111113] cursor-pointer"
+                                          >
+                                            <Minus className="w-3.5 h-3.5" />
+                                          </button>
+                                          <span className="font-mono-num w-5 text-center text-xs font-bold text-[#111113]">
+                                            {inCart.quantity}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleUpdateCartQty(sKey, 1)}
+                                            aria-label={lang === 'ar' ? 'زيادة' : 'Increase'}
+                                            className="w-8 h-8 rounded-lg bg-[#111113] text-white hover:bg-[#27272A] flex items-center justify-center cursor-pointer"
+                                          >
+                                            <Plus className="w-3.5 h-3.5" />
+                                          </button>
+                                        </div>
+                                      );
+                                    }
+                                    return (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleQuickAddSauce(sauce)}
+                                        className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#111113] hover:bg-[#27272A] text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                                      >
+                                        <Plus className="w-3.5 h-3.5" />
+                                        <span>{lang === 'ar' ? 'إضافة' : 'Add'}</span>
+                                      </button>
+                                    );
+                                  })()
+                                ) : (
+                                  <span className="text-[11px] text-[#71717A]">
+                                    {lang === 'ar' ? 'علبة صلصة' : 'Sauce Cup'}
+                                  </span>
+                                )}
                               </div>
                             </article>
                           );
@@ -368,6 +551,9 @@ export function CustomerMenuView({
               if (catProducts.length === 0) return null;
 
               const catTitle = formatTabLabel(lang === 'ar' ? category.nameAr : category.nameEn);
+              const catSecondary = formatTabLabel(
+                lang === 'ar' ? category.nameEn : category.nameAr
+              );
               const catSub = lang === 'ar' ? category.subtitleAr : category.subtitleEn;
 
               // 2. SIGNATURE CUP SECTION — Featured Official Photo & Read-Only Spec (24 SAR)
@@ -413,7 +599,15 @@ export function CustomerMenuView({
                   <section key={category.id} className="space-y-4">
                     <div className="flex items-baseline justify-between gap-2 pb-2.5 border-b border-[#E6E6E8]">
                       <div>
-                        <h2 className="text-lg sm:text-xl font-bold text-[#111113]">{catTitle}</h2>
+                        <div className="flex items-baseline gap-2 flex-wrap">
+                          <h2 className="text-lg sm:text-xl font-bold text-[#111113]">{catTitle}</h2>
+                          {catSecondary &&
+                            catSecondary.toLowerCase() !== catTitle.toLowerCase() && (
+                              <span className="text-xs font-display font-semibold tracking-wider text-[#71717A] uppercase">
+                                {catSecondary}
+                              </span>
+                            )}
+                        </div>
                         {catSub && <p className="text-xs text-[#71717A] mt-0.5">{catSub}</p>}
                       </div>
                       {sig.price !== null && (
@@ -498,8 +692,17 @@ export function CustomerMenuView({
                               ? `إضافة علبة صلصة (60 مل): ${defaultToppingPrice} ر.س`
                               : `Extra 60 ml sauce cup: ${defaultToppingPrice} SAR`}
                           </span>
-                          <span className="text-xs font-semibold text-[#111113] underline underline-offset-4 whitespace-nowrap shrink-0">
-                            {lang === 'ar' ? 'عرض التفاصيل' : 'View details'}
+                          <span className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#111113] text-white text-xs font-semibold rounded-lg whitespace-nowrap shrink-0">
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>
+                              {orderingEnabled && sig.available
+                                ? lang === 'ar'
+                                  ? 'اختر وأضف للطلب'
+                                  : 'Customize & Order'
+                                : lang === 'ar'
+                                ? 'عرض التفاصيل'
+                                : 'View details'}
+                            </span>
                           </span>
                         </div>
                       </div>
@@ -515,7 +718,15 @@ export function CustomerMenuView({
                 <section key={category.id} className="space-y-4">
                   <div className="flex items-baseline justify-between gap-2 pb-2.5 border-b border-[#E6E6E8]">
                     <div>
-                      <h2 className="text-lg sm:text-xl font-bold text-[#111113]">{catTitle}</h2>
+                      <div className="flex items-baseline gap-2 flex-wrap">
+                        <h2 className="text-lg sm:text-xl font-bold text-[#111113]">{catTitle}</h2>
+                        {catSecondary &&
+                          catSecondary.toLowerCase() !== catTitle.toLowerCase() && (
+                            <span className="text-xs font-display font-semibold tracking-wider text-[#71717A] uppercase">
+                              {catSecondary}
+                            </span>
+                          )}
+                      </div>
                       {catSub && <p className="text-xs text-[#71717A] mt-0.5">{catSub}</p>}
                     </div>
                     <span className="text-xs text-[#71717A] tabular-nums shrink-0">
@@ -605,33 +816,59 @@ export function CustomerMenuView({
                               )}
                             </div>
 
-                            {/* Price Footer (Single Price OR Dual Small/Large Pricing) */}
+                            {/* Price Footer (Single Price OR Dual Small/Large Quick-Add) */}
                             {hasDualSize ? (
                               <div className="pt-3 border-t border-[#F2F2F4] grid grid-cols-2 gap-2.5">
-                                <div className="bg-[#FAFAFA] border border-[#E6E6E8] rounded-lg px-3 py-2">
-                                  <div className="text-[11px] text-[#71717A]">
-                                    {lang === 'ar' ? 'صغير' : 'Small'} (
-                                    {product.smallSizeLabel || '20 oz'})
+                                <button
+                                  type="button"
+                                  disabled={!orderingEnabled || !product.available}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleQuickAddProduct(product, 'small');
+                                  }}
+                                  className="text-start bg-[#FAFAFA] hover:bg-[#111113] hover:text-white disabled:opacity-60 border border-[#E6E6E8] hover:border-[#111113] rounded-lg px-3 py-2 transition-colors cursor-pointer group/size"
+                                >
+                                  <div className="flex items-center justify-between gap-1 text-[11px] text-[#71717A] group-hover/size:text-white/75">
+                                    <span>
+                                      {lang === 'ar' ? 'صغير' : 'Small'} (
+                                      {product.smallSizeLabel || '20 oz'})
+                                    </span>
+                                    {orderingEnabled && product.available && (
+                                      <Plus className="w-3.5 h-3.5 shrink-0" />
+                                    )}
                                   </div>
-                                  <div className="font-mono-num text-base font-bold text-[#111113] mt-0.5">
+                                  <div className="font-mono-num text-base font-bold mt-0.5">
                                     {product.price}{' '}
-                                    <span className="text-[11px] font-semibold text-[#5C5C62]">
+                                    <span className="text-[11px] font-semibold opacity-75">
                                       {currencyLabel}
                                     </span>
                                   </div>
-                                </div>
-                                <div className="bg-[#FAFAFA] border border-[#E6E6E8] rounded-lg px-3 py-2">
-                                  <div className="text-[11px] text-[#71717A]">
-                                    {lang === 'ar' ? 'كبير' : 'Large'} (
-                                    {product.largeSizeLabel || '26 oz'})
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!orderingEnabled || !product.available}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleQuickAddProduct(product, 'large');
+                                  }}
+                                  className="text-start bg-[#FAFAFA] hover:bg-[#111113] hover:text-white disabled:opacity-60 border border-[#E6E6E8] hover:border-[#111113] rounded-lg px-3 py-2 transition-colors cursor-pointer group/size"
+                                >
+                                  <div className="flex items-center justify-between gap-1 text-[11px] text-[#71717A] group-hover/size:text-white/75">
+                                    <span>
+                                      {lang === 'ar' ? 'كبير' : 'Large'} (
+                                      {product.largeSizeLabel || '26 oz'})
+                                    </span>
+                                    {orderingEnabled && product.available && (
+                                      <Plus className="w-3.5 h-3.5 shrink-0" />
+                                    )}
                                   </div>
-                                  <div className="font-mono-num text-base font-bold text-[#111113] mt-0.5">
+                                  <div className="font-mono-num text-base font-bold mt-0.5">
                                     {product.largePrice}{' '}
-                                    <span className="text-[11px] font-semibold text-[#5C5C62]">
+                                    <span className="text-[11px] font-semibold opacity-75">
                                       {currencyLabel}
                                     </span>
                                   </div>
-                                </div>
+                                </button>
                               </div>
                             ) : (
                               <div className="pt-3 border-t border-[#F2F2F4] flex items-center justify-between gap-2">
@@ -648,9 +885,57 @@ export function CustomerMenuView({
                                   </span>
                                 )}
 
-                                <span className="text-xs font-medium text-[#71717A] group-hover:text-[#111113] transition-colors shrink-0">
-                                  {lang === 'ar' ? 'التفاصيل' : 'Details'}
-                                </span>
+                                {orderingEnabled && product.available && product.price !== null ? (
+                                  (() => {
+                                    const pKey = `product|${product.id}|standard|||`;
+                                    const inCart = cart.find((c) => c.cartKey === pKey);
+                                    if (inCart) {
+                                      return (
+                                        <div
+                                          className="flex items-center gap-1.5"
+                                          onClick={(e) => e.stopPropagation()}
+                                        >
+                                          <button
+                                            type="button"
+                                            onClick={() => handleUpdateCartQty(pKey, -1)}
+                                            aria-label={lang === 'ar' ? 'تقليل' : 'Decrease'}
+                                            className="w-8 h-8 rounded-lg border border-[#E6E6E8] bg-[#FAFAFA] hover:border-[#111113] flex items-center justify-center text-[#111113] cursor-pointer"
+                                          >
+                                            <Minus className="w-3.5 h-3.5" />
+                                          </button>
+                                          <span className="font-mono-num w-5 text-center text-xs font-bold text-[#111113]">
+                                            {inCart.quantity}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleUpdateCartQty(pKey, 1)}
+                                            aria-label={lang === 'ar' ? 'زيادة' : 'Increase'}
+                                            className="w-8 h-8 rounded-lg bg-[#111113] text-white hover:bg-[#27272A] flex items-center justify-center cursor-pointer"
+                                          >
+                                            <Plus className="w-3.5 h-3.5" />
+                                          </button>
+                                        </div>
+                                      );
+                                    }
+                                    return (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleQuickAddProduct(product, 'standard');
+                                        }}
+                                        className="inline-flex items-center gap-1 px-3.5 py-2 bg-[#111113] hover:bg-[#27272A] text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                                      >
+                                        <Plus className="w-3.5 h-3.5" />
+                                        <span>{lang === 'ar' ? 'إضافة للطلب' : 'Add'}</span>
+                                      </button>
+                                    );
+                                  })()
+                                ) : (
+                                  <span className="text-xs font-medium text-[#71717A] group-hover:text-[#111113] transition-colors shrink-0">
+                                    {lang === 'ar' ? 'التفاصيل' : 'Details'}
+                                  </span>
+                                )}
                               </div>
                             )}
                           </div>
@@ -735,22 +1020,127 @@ export function CustomerMenuView({
       </main>
 
       {/* Clean Minimal Menu Footnote */}
-      <div className="py-5 text-center text-xs text-[#71717A] border-t border-[#ECECEE] bg-white">
+      <div
+        className={`py-5 text-center text-xs text-[#71717A] border-t border-[#ECECEE] bg-white ${
+          orderingEnabled && (cartItemCount > 0 || activeReceipt) ? 'pb-24' : ''
+        }`}
+      >
         {t(lang, 'brandFull')} ·{' '}
         {lang === 'ar'
-          ? 'تفضّل بالطلب عند الكاشير · جميع الأسعار بالريال السعودي'
-          : 'Order at the cashier · All prices in SAR'}
+          ? 'اطلب إلكترونياً واستلم من الشباك · جميع الأسعار بالريال السعودي'
+          : 'Order online for truck pickup · All prices in SAR'}
       </div>
 
-      {/* Read-Only Product Details Modal */}
+      {/* Subtle Added Toast */}
+      {addedToast && (
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-40 px-4 py-2 bg-[#111113] text-white text-xs font-semibold rounded-lg shadow-lg flex items-center gap-2 pointer-events-none">
+          <Check className="w-3.5 h-3.5 shrink-0" />
+          <span>
+            {lang === 'ar' ? `تمت إضافة ${addedToast}` : `Added ${addedToast}`}
+          </span>
+        </div>
+      )}
+
+      {/* Compact Sticky Bottom Order Bar (<= 15% mobile viewport cap) */}
+      {orderingEnabled && cartItemCount > 0 && (
+        <div className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-[#E6E6E8] px-4 py-2.5">
+          <div className="max-w-5xl mx-auto">
+            <button
+              type="button"
+              onClick={() => setCartOpen(true)}
+              className="w-full h-12 px-4 sm:px-5 bg-[#111113] hover:bg-[#27272A] text-white rounded-xl flex items-center justify-between gap-3 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <ShoppingBag className="w-4 h-4 shrink-0" />
+                <span className="text-sm font-bold whitespace-nowrap">
+                  {lang === 'ar' ? 'مراجعة وإرسال الطلب' : 'Review & Submit Order'}
+                </span>
+                <span className="text-xs text-white/75 tabular-nums whitespace-nowrap">
+                  ({cartItemCount})
+                </span>
+              </div>
+              <span className="font-mono-num text-sm sm:text-base font-bold whitespace-nowrap shrink-0">
+                {cartTotal} {currencyLabel}
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Active Order Tracking Bar (when cart is empty and customer has a live submitted order) */}
+      {orderingEnabled && cartItemCount === 0 && activeReceipt && (
+        <div className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-[#E6E6E8] px-4 py-2.5">
+          <div className="max-w-5xl mx-auto">
+            <button
+              type="button"
+              onClick={() => setCartOpen(true)}
+              className="w-full h-12 px-4 sm:px-5 bg-[#111113] hover:bg-[#27272A] text-white rounded-xl flex items-center justify-between gap-3 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Clock className="w-4 h-4 shrink-0" />
+                <span className="text-sm font-bold whitespace-nowrap">
+                  {lang === 'ar'
+                    ? `طلبك #${activeReceipt.order.orderNumber}`
+                    : `Order #${activeReceipt.order.orderNumber}`}
+                </span>
+              </div>
+              <span className="text-xs sm:text-sm font-semibold text-white/85 whitespace-nowrap shrink-0">
+                {activeReceipt.order.status === 'ready'
+                  ? lang === 'ar'
+                    ? 'جاهز للاستلام!'
+                    : 'Ready for Pickup!'
+                  : activeReceipt.order.status === 'preparing'
+                  ? lang === 'ar'
+                    ? 'جاري التحضير...'
+                    : 'Preparing...'
+                  : activeReceipt.order.status === 'completed'
+                  ? lang === 'ar'
+                    ? 'تم التسليم'
+                    : 'Picked Up'
+                  : activeReceipt.order.status === 'cancelled'
+                  ? lang === 'ar'
+                    ? 'ملغي'
+                    : 'Cancelled'
+                  : lang === 'ar'
+                  ? 'تم الاستلام · عرض الإيصال'
+                  : 'Received · View Receipt'}
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Product Customization & Add-to-Order Modal */}
       <ProductDetailModal
         product={selectedProduct}
         category={categories.find((c) => c.id === selectedProduct?.categoryId)}
         modifiers={modifiers}
         defaultToppingPrice={defaultToppingPrice}
         lang={lang}
+        orderingEnabled={orderingEnabled}
+        onAddToCart={handleAddToCart}
         onClose={() => setSelectedProduct(null)}
       />
+
+      {/* Slide-Over Cart, Checkout & Live Receipt Drawer */}
+      {orderingEnabled && (
+        <OrderCartDrawer
+          open={cartOpen}
+          lang={lang}
+          cart={cart}
+          activeReceipt={activeReceipt}
+          onClose={() => setCartOpen(false)}
+          onUpdateQty={handleUpdateCartQty}
+          onRemoveItem={handleRemoveCartItem}
+          onClearCart={() => setCart([])}
+          onOrderSubmitted={(receipt) => setActiveReceipt(receipt)}
+          onReceiptStatusUpdated={handleReceiptStatusUpdated}
+          onStartNewOrder={() => {
+            setActiveReceipt(null);
+            setCartOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 }

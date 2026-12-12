@@ -223,9 +223,9 @@ export function PrintableMenuModal({
               <div className="flex items-baseline justify-between gap-3">
                 <div>
                   <h2 className="text-lg font-bold text-[#111113]">
-                    {lang === 'ar' ? sigProduct.nameAr : sigProduct.nameEn}{' '}
+                    {lang === 'ar' ? 'كوب قيشا' : 'SIGNATURE'}{' '}
                     <span className="text-xs font-display font-medium text-[#71717A] ms-1">
-                      {lang === 'ar' ? sigProduct.nameEn : sigProduct.nameAr}
+                      {lang === 'ar' ? 'SIGNATURE' : 'كوب قيشا'}
                     </span>
                   </h2>
                   <p className="text-xs font-semibold text-[#5C5C62] tabular-nums">
@@ -276,6 +276,9 @@ export function PrintableMenuModal({
                 <div className="flex items-baseline justify-between pb-1.5 border-b border-[#111113]">
                   <h2 className="text-base font-bold text-[#111113]">
                     {lang === 'ar' ? drinksCat.nameAr : drinksCat.nameEn}
+                    <span className="text-[11px] font-display font-medium text-[#71717A] ms-1.5">
+                      {lang === 'ar' ? drinksCat.nameEn : drinksCat.nameAr}
+                    </span>
                   </h2>
                   <span className="font-mono-num text-xs font-semibold text-[#5C5C62]">
                     500 {lang === 'ar' ? 'مل' : 'ml'}
@@ -399,6 +402,9 @@ export function PrintableMenuModal({
                 <div className="flex items-baseline justify-between pb-1.5 border-b border-[#111113]">
                   <h2 className="text-base font-bold text-[#111113]">
                     {lang === 'ar' ? snacksCat.nameAr : snacksCat.nameEn}
+                    <span className="text-[11px] font-display font-medium text-[#71717A] ms-1.5">
+                      {lang === 'ar' ? snacksCat.nameEn : snacksCat.nameAr}
+                    </span>
                   </h2>
                   <span className="font-mono-num text-[11px] font-semibold text-[#5C5C62]">
                     20 oz / 26 oz
@@ -420,24 +426,42 @@ export function PrintableMenuModal({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#F0F0F2]">
-                    {snackProds.map((item, idx) => (
-                      <tr key={item.id}>
-                        <td className="py-2 font-bold text-[#111113]">
-                          <span className="font-mono-num text-xs text-[#71717A] me-1.5">
-                            {idx + 1}.
-                          </span>
-                          {lang === 'ar' ? item.nameAr : item.nameEn}
-                        </td>
-                        <td className="py-2 text-center font-mono-num font-bold text-[#111113] whitespace-nowrap">
-                          {item.price !== null ? `${item.price} ${currency}` : '—'}
-                        </td>
-                        <td className="py-2 text-end font-mono-num font-bold text-[#111113] whitespace-nowrap">
-                          {item.largePrice !== null && item.largePrice !== undefined
-                            ? `${item.largePrice} ${currency}`
-                            : '—'}
-                        </td>
-                      </tr>
-                    ))}
+                    {snackProds.map((item, idx) => {
+                      const isDual =
+                        item.largePrice !== null && item.largePrice !== undefined;
+                      return (
+                        <tr key={item.id}>
+                          <td className="py-2 font-bold text-[#111113]">
+                            <span className="font-mono-num text-xs text-[#71717A] me-1.5">
+                              {idx + 1}.
+                            </span>
+                            {lang === 'ar' ? item.nameAr : item.nameEn}
+                            {!isDual && item.volumeMl !== null && (
+                              <span className="font-mono-num text-[11px] font-medium text-[#71717A] ms-1.5">
+                                ({item.volumeMl} {lang === 'ar' ? 'مل' : 'ml'})
+                              </span>
+                            )}
+                          </td>
+                          {isDual ? (
+                            <>
+                              <td className="py-2 text-center font-mono-num font-bold text-[#111113] whitespace-nowrap">
+                                {item.price !== null ? `${item.price} ${currency}` : '—'}
+                              </td>
+                              <td className="py-2 text-end font-mono-num font-bold text-[#111113] whitespace-nowrap">
+                                {`${item.largePrice} ${currency}`}
+                              </td>
+                            </>
+                          ) : (
+                            <td
+                              colSpan={2}
+                              className="py-2 text-end font-mono-num font-bold text-[#111113] whitespace-nowrap"
+                            >
+                              {item.price !== null ? `${item.price} ${currency}` : '—'}
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </section>
@@ -448,6 +472,9 @@ export function PrintableMenuModal({
                 <div className="flex items-baseline justify-between pb-1.5 border-b border-[#111113]">
                   <h2 className="text-base font-bold text-[#111113]">
                     {lang === 'ar' ? saucesCat.nameAr : saucesCat.nameEn}
+                    <span className="text-[11px] font-display font-medium text-[#71717A] ms-1.5">
+                      {lang === 'ar' ? saucesCat.nameEn : saucesCat.nameAr}
+                    </span>
                   </h2>
                   <span className="font-mono-num text-xs font-bold text-[#111113]">
                     60 {lang === 'ar' ? 'مل' : 'ml'} · {defaultToppingPrice} {currency}

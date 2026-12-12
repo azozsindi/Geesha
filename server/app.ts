@@ -13,10 +13,15 @@ import {
 import {
   SCHEMA_LIMITS,
   type AdminUser,
+  type CustomerOrder,
   type MenuCategory,
   type MenuModifier,
   type MenuProduct,
   type MenuSettings,
+  type OrderItemSize,
+  type OrderLineItem,
+  type OrderSauceRef,
+  type OrderStatus,
 } from '../src/types/menu.ts';
 
 interface StoredAdminAuth {
@@ -58,9 +63,19 @@ function resolveWritableDataDir(): string {
   }
 }
 
+interface StoredOrderRecord extends CustomerOrder {
+  trackingToken: string;
+}
+
+interface OrdersStore {
+  nextOrderNumber: number;
+  orders: StoredOrderRecord[];
+}
+
 const DATA_DIR = resolveWritableDataDir();
 const MENU_STORE_PATH = path.resolve(DATA_DIR, 'menu-store.json');
 const ADMIN_AUTH_PATH = path.resolve(DATA_DIR, 'admin-auth.json');
+const ORDERS_STORE_PATH = path.resolve(DATA_DIR, 'orders-store.json');
 
 // Fallback CSPRNG signing key used only when neither SESSION_SECRET nor ADMIN_PASSWORD is configured
 const EPHEMERAL_FALLBACK_KEY = crypto.randomBytes(32).toString('hex');
@@ -68,8 +83,20 @@ const EPHEMERAL_FALLBACK_KEY = crypto.randomBytes(32).toString('hex');
 const TOKEN_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_MAX_ATTEMPTS = 15;
+const ORDER_WINDOW_MS = 10 * 60 * 1000;
+const ORDER_MAX_PER_WINDOW = 25;
+const MAX_STORED_ORDERS = 500;
+
+const VALID_ORDER_STATUSES: ReadonlySet<OrderStatus> = new Set([
+  'new',
+  'preparing',
+  'ready',
+  'completed',
+  'cancelled',
+]);
 
 const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+const orderAttempts = new Map<string, { count: number; resetAt: number }>();
 let claimInFlight = false;
 
 // ============================================================================
@@ -239,6 +266,17 @@ function checkLoginRateLimit(ip: string): boolean {
   return record.count <= LOGIN_MAX_ATTEMPTS;
 }
 
+function checkOrderRateLimit(ip: string): boolean {
+  const now = Date.now();
+  const record = orderAttempts.get(ip);
+  if (!record || record.resetAt <= now) {
+    orderAttempts.set(ip, { count: 1, resetAt: now + ORDER_WINDOW_MS });
+    return true;
+  }
+  record.count += 1;
+  return record.count <= ORDER_MAX_PER_WINDOW;
+}
+
 // ============================================================================
 // Menu Store Persistence & Validation
 // ============================================================================
@@ -341,6 +379,45 @@ function saveMenuStore(store: MenuStore): void {
   } catch {
     // Keep in-memory store updated even if disk is read-only
   }
+}
+
+let cachedOrdersStore: OrdersStore | null = null;
+
+function getOrdersStore(): OrdersStore {
+  if (cachedOrdersStore) return cachedOrdersStore;
+  try {
+    if (fs.existsSync(ORDERS_STORE_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(ORDERS_STORE_PATH, 'utf8')) as Partial<OrdersStore>;
+      if (Array.isArray(parsed.orders) && typeof parsed.nextOrderNumber === 'number') {
+        cachedOrdersStore = {
+          nextOrderNumber: Math.max(101, Math.floor(parsed.nextOrderNumber)),
+          orders: parsed.orders,
+        };
+        return cachedOrdersStore;
+      }
+    }
+  } catch {
+    // Fall back to empty store if unreadable
+  }
+  cachedOrdersStore = { nextOrderNumber: 101, orders: [] };
+  return cachedOrdersStore;
+}
+
+function saveOrdersStore(store: OrdersStore): void {
+  if (store.orders.length > MAX_STORED_ORDERS) {
+    store.orders = store.orders.slice(0, MAX_STORED_ORDERS);
+  }
+  cachedOrdersStore = store;
+  try {
+    writeJsonAtomic(ORDERS_STORE_PATH, store);
+  } catch {
+    // Keep in-memory store updated even if disk is read-only
+  }
+}
+
+function toPublicOrder(record: StoredOrderRecord): CustomerOrder {
+  const { trackingToken: _hidden, ...order } = record;
+  return order;
 }
 
 // ============================================================================
@@ -1012,6 +1089,293 @@ export function createApiApp(): Express {
     saveMenuStore(fresh);
     res.json({ ok: true });
   });
+
+  // ==========================================================================
+  // Public Customer Ordering & Status Tracking Routes
+  // ==========================================================================
+
+  app.post('/api/orders', (req: Request, res: Response) => {
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    if (!checkOrderRateLimit(clientIp)) {
+      res.status(429).json({ error: 'TOO_MANY_ORDERS' });
+      return;
+    }
+
+    const customerName = clampString(req.body?.customerName, 60);
+    const customerPhone = clampString(req.body?.customerPhone, 30);
+    const notes = clampString(req.body?.notes, 250);
+    const rawItems: unknown[] = Array.isArray(req.body?.items) ? req.body.items : [];
+
+    if (!customerName) {
+      res.status(400).json({ error: 'CUSTOMER_NAME_REQUIRED' });
+      return;
+    }
+    if (rawItems.length === 0 || rawItems.length > 30) {
+      res.status(400).json({ error: 'INVALID_ITEMS' });
+      return;
+    }
+
+    const menuStore = getMenuStore();
+    const publishedProducts = menuStore.publishedProducts.filter(
+      (p) => p.visible && p.isApproved && p.available
+    );
+    const publishedModifiers = menuStore.publishedModifiers.filter(
+      (m) => m.active && m.isApproved
+    );
+    const defaultToppingPrice = menuStore.settings.defaultToppingPrice ?? 3;
+
+    const validatedLines: OrderLineItem[] = [];
+
+    for (let i = 0; i < rawItems.length; i += 1) {
+      const entry = rawItems[i] as Record<string, unknown> | null;
+      if (!entry || typeof entry !== 'object') {
+        res.status(400).json({ error: 'INVALID_ITEM' });
+        return;
+      }
+
+      const kind = entry.kind === 'sauce' ? 'sauce' : 'product';
+      const itemId = typeof entry.itemId === 'string' ? entry.itemId.trim() : '';
+      const rawQty = Number(entry.quantity);
+      if (!itemId || !Number.isInteger(rawQty) || rawQty < 1 || rawQty > 20) {
+        res.status(400).json({ error: 'INVALID_QUANTITY' });
+        return;
+      }
+
+      if (kind === 'sauce') {
+        const sauce = publishedModifiers.find((m) => m.id === itemId && m.type === 'topping');
+        if (!sauce) {
+          res.status(400).json({ error: 'ITEM_UNAVAILABLE' });
+          return;
+        }
+        const unitPrice = sauce.price ?? defaultToppingPrice;
+        validatedLines.push({
+          lineId: generateSafeId('line'),
+          kind: 'sauce',
+          itemId: sauce.id,
+          nameAr: sauce.nameAr,
+          nameEn: sauce.nameEn,
+          size: 'standard',
+          sizeLabel: '60 ml',
+          unitPrice,
+          quantity: rawQty,
+          lineTotal: Number((unitPrice * rawQty).toFixed(2)),
+        });
+        continue;
+      }
+
+      const product = publishedProducts.find((p) => p.id === itemId);
+      if (!product) {
+        res.status(400).json({ error: 'ITEM_UNAVAILABLE' });
+        return;
+      }
+
+      const hasDualSize =
+        product.price !== null &&
+        product.largePrice !== null &&
+        product.largePrice !== undefined;
+
+      let resolvedSize: OrderItemSize = 'standard';
+      let sizeLabel: string | undefined;
+      let basePrice = product.price ?? 0;
+
+      if (hasDualSize) {
+        if (entry.size === 'large') {
+          resolvedSize = 'large';
+          sizeLabel = product.largeSizeLabel || '26 oz';
+          basePrice = product.largePrice ?? basePrice;
+        } else {
+          resolvedSize = 'small';
+          sizeLabel = product.smallSizeLabel || '20 oz';
+          basePrice = product.price ?? 0;
+        }
+      } else if (product.volumeMl !== null) {
+        sizeLabel = `${product.volumeApprox ? '~' : ''}${product.volumeMl} ml`;
+      }
+
+      // Resolve optional cup/bowl choices (e.g. Signature Cup) strictly from published modifiers
+      let cupChoice: { id: string; nameAr: string; nameEn: string } | null = null;
+      let bowlChoice: { id: string; nameAr: string; nameEn: string } | null = null;
+      let extraUnitPrice = 0;
+
+      if (typeof entry.cupModifierId === 'string' && entry.cupModifierId.trim()) {
+        const cupMod = publishedModifiers.find(
+          (m) =>
+            m.id === entry.cupModifierId &&
+            m.type === 'flavor' &&
+            m.productIds.includes(product.id)
+        );
+        if (cupMod) {
+          cupChoice = { id: cupMod.id, nameAr: cupMod.nameAr, nameEn: cupMod.nameEn };
+          extraUnitPrice += cupMod.price ?? 0;
+        }
+      }
+
+      if (typeof entry.bowlModifierId === 'string' && entry.bowlModifierId.trim()) {
+        const bowlMod = publishedModifiers.find(
+          (m) =>
+            m.id === entry.bowlModifierId &&
+            m.type === 'option' &&
+            m.productIds.includes(product.id)
+        );
+        if (bowlMod) {
+          bowlChoice = { id: bowlMod.id, nameAr: bowlMod.nameAr, nameEn: bowlMod.nameEn };
+          extraUnitPrice += bowlMod.price ?? 0;
+        }
+      }
+
+      // Resolve optional extra sauces strictly from published topping modifiers
+      const extraSauces: OrderSauceRef[] = [];
+      if (Array.isArray(entry.sauceIds)) {
+        const uniqueIds = Array.from(
+          new Set(
+            (entry.sauceIds as unknown[]).filter(
+              (s): s is string => typeof s === 'string' && SCHEMA_LIMITS.ID_REGEX.test(s)
+            )
+          )
+        ).slice(0, 10);
+        for (const sId of uniqueIds) {
+          const sauceMod = publishedModifiers.find((m) => m.id === sId && m.type === 'topping');
+          if (sauceMod) {
+            const sPrice = sauceMod.price ?? defaultToppingPrice;
+            extraSauces.push({
+              id: sauceMod.id,
+              nameAr: sauceMod.nameAr,
+              nameEn: sauceMod.nameEn,
+              price: sPrice,
+            });
+            extraUnitPrice += sPrice;
+          }
+        }
+      }
+
+      const unitPrice = Number((basePrice + extraUnitPrice).toFixed(2));
+      validatedLines.push({
+        lineId: generateSafeId('line'),
+        kind: 'product',
+        itemId: product.id,
+        nameAr: product.nameAr,
+        nameEn: product.nameEn,
+        size: resolvedSize,
+        sizeLabel,
+        cupChoice,
+        bowlChoice,
+        extraSauces: extraSauces.length > 0 ? extraSauces : undefined,
+        unitPrice,
+        quantity: rawQty,
+        lineTotal: Number((unitPrice * rawQty).toFixed(2)),
+      });
+    }
+
+    const totalAmount = Number(
+      validatedLines.reduce((sum, line) => sum + line.lineTotal, 0).toFixed(2)
+    );
+    const now = new Date().toISOString();
+    const ordersStore = getOrdersStore();
+    const orderNumber = ordersStore.nextOrderNumber;
+    ordersStore.nextOrderNumber = orderNumber + 1;
+
+    const trackingToken = crypto.randomBytes(16).toString('hex');
+    const record: StoredOrderRecord = {
+      id: generateSafeId('ord'),
+      orderNumber,
+      customerName,
+      customerPhone,
+      notes,
+      items: validatedLines,
+      totalAmount,
+      currency: 'SAR',
+      status: 'new',
+      createdAt: now,
+      updatedAt: now,
+      trackingToken,
+    };
+
+    ordersStore.orders.unshift(record);
+    saveOrdersStore(ordersStore);
+
+    res.status(201).json({
+      order: toPublicOrder(record),
+      trackingToken,
+    });
+  });
+
+  // Token-gated live status check (returns ONLY status + order number, zero customer PII)
+  app.get('/api/orders/:id/status', (req: Request, res: Response) => {
+    const token = typeof req.query.token === 'string' ? req.query.token.trim() : '';
+    if (!token) {
+      res.status(401).json({ error: 'MISSING_TOKEN' });
+      return;
+    }
+    const ordersStore = getOrdersStore();
+    const found = ordersStore.orders.find((o) => o.id === req.params.id);
+    if (!found || !safeEqualString(token, found.trackingToken)) {
+      res.status(404).json({ error: 'ORDER_NOT_FOUND' });
+      return;
+    }
+    res.json({
+      id: found.id,
+      orderNumber: found.orderNumber,
+      status: found.status,
+      updatedAt: found.updatedAt,
+    });
+  });
+
+  // ==========================================================================
+  // Protected Admin Incoming Orders API Routes
+  // ==========================================================================
+
+  app.get('/api/admin/orders', requireAdmin, (_req: AuthedRequest, res: Response) => {
+    const ordersStore = getOrdersStore();
+    const orders = ordersStore.orders.map(toPublicOrder);
+    const activeCount = orders.filter(
+      (o) => o.status === 'new' || o.status === 'preparing' || o.status === 'ready'
+    ).length;
+    const newCount = orders.filter((o) => o.status === 'new').length;
+    res.json({ orders, activeCount, newCount });
+  });
+
+  app.patch('/api/admin/orders/:id/status', requireAdmin, (req: AuthedRequest, res: Response) => {
+    const nextStatus = typeof req.body?.status === 'string' ? (req.body.status as OrderStatus) : null;
+    if (!nextStatus || !VALID_ORDER_STATUSES.has(nextStatus)) {
+      res.status(400).json({ error: 'INVALID_STATUS' });
+      return;
+    }
+    const ordersStore = getOrdersStore();
+    const target = ordersStore.orders.find((o) => o.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'ORDER_NOT_FOUND' });
+      return;
+    }
+    target.status = nextStatus;
+    target.updatedAt = new Date().toISOString();
+    saveOrdersStore(ordersStore);
+    res.json({ order: toPublicOrder(target) });
+  });
+
+  app.delete('/api/admin/orders/:id', requireAdmin, (req: AuthedRequest, res: Response) => {
+    const ordersStore = getOrdersStore();
+    const before = ordersStore.orders.length;
+    ordersStore.orders = ordersStore.orders.filter((o) => o.id !== req.params.id);
+    if (ordersStore.orders.length === before) {
+      res.status(404).json({ error: 'ORDER_NOT_FOUND' });
+      return;
+    }
+    saveOrdersStore(ordersStore);
+    res.json({ ok: true });
+  });
+
+  app.post(
+    '/api/admin/orders/clear-completed',
+    requireAdmin,
+    (_req: AuthedRequest, res: Response) => {
+      const ordersStore = getOrdersStore();
+      ordersStore.orders = ordersStore.orders.filter(
+        (o) => o.status !== 'completed' && o.status !== 'cancelled'
+      );
+      saveOrdersStore(ordersStore);
+      res.json({ ok: true });
+    }
+  );
 
   // Ensure unknown /api/* routes always return JSON (never fall through to HTML)
   app.all('/api/*', (_req: Request, res: Response) => {

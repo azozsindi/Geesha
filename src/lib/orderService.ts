@@ -1,0 +1,104 @@
+import type {
+  CreateOrderPayload,
+  CustomerOrder,
+  OrderStatus,
+  SubmittedOrderReceipt,
+} from '../types/menu';
+import { getAuthToken, signOutAdmin } from './authClient';
+
+async function parseJson<T>(res: Response): Promise<T> {
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.toLowerCase().includes('application/json')) {
+    throw new Error('API_UNAVAILABLE');
+  }
+  return (await res.json()) as T;
+}
+
+export async function submitCustomerOrder(
+  payload: CreateOrderPayload
+): Promise<SubmittedOrderReceipt> {
+  const res = await fetch('/api/orders', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await parseJson<SubmittedOrderReceipt & { error?: string }>(res);
+  if (!res.ok || !data.order) {
+    throw new Error(data.error || 'ORDER_FAILED');
+  }
+  return { order: data.order, trackingToken: data.trackingToken };
+}
+
+export async function fetchOrderTrackingStatus(
+  orderId: string,
+  trackingToken: string
+): Promise<{ id: string; orderNumber: number; status: OrderStatus; updatedAt: string }> {
+  const res = await fetch(
+    `/api/orders/${encodeURIComponent(orderId)}/status?token=${encodeURIComponent(trackingToken)}`,
+    { cache: 'no-store' }
+  );
+  const data = await parseJson<{
+    id: string;
+    orderNumber: number;
+    status: OrderStatus;
+    updatedAt: string;
+    error?: string;
+  }>(res);
+  if (!res.ok) {
+    throw new Error(data.error || 'ORDER_NOT_FOUND');
+  }
+  return data;
+}
+
+async function adminOrderFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const token = getAuthToken();
+  if (!token) throw new Error('UNAUTHORIZED');
+  const headers = new Headers(init.headers);
+  headers.set('Authorization', `Bearer ${token}`);
+  if (init.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  const res = await fetch(path, { ...init, headers });
+  if (res.status === 401) {
+    signOutAdmin();
+    throw new Error('SESSION_EXPIRED');
+  }
+  if (!res.ok) {
+    const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(errBody.error || `HTTP_${res.status}`);
+  }
+  return res;
+}
+
+export async function fetchAdminOrders(): Promise<{
+  orders: CustomerOrder[];
+  activeCount: number;
+  newCount: number;
+}> {
+  const res = await adminOrderFetch('/api/admin/orders', { cache: 'no-store' });
+  return parseJson<{ orders: CustomerOrder[]; activeCount: number; newCount: number }>(res);
+}
+
+export async function updateAdminOrderStatus(
+  orderId: string,
+  status: OrderStatus
+): Promise<CustomerOrder> {
+  const res = await adminOrderFetch(`/api/admin/orders/${encodeURIComponent(orderId)}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status }),
+  });
+  const data = await parseJson<{ order: CustomerOrder }>(res);
+  return data.order;
+}
+
+export async function deleteAdminOrder(orderId: string): Promise<void> {
+  await adminOrderFetch(`/api/admin/orders/${encodeURIComponent(orderId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function clearCompletedAdminOrders(): Promise<void> {
+  await adminOrderFetch('/api/admin/orders/clear-completed', {
+    method: 'POST',
+  });
+}
