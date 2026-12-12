@@ -325,6 +325,19 @@ export function AdminDashboard({
       .sort((a, b) => a.sortOrder - b.sortOrder);
   }, [modifiers, modifierTypeFilter]);
 
+  const activeOrdersCount = useMemo(
+    () =>
+      orders.filter(
+        (o) => o.status === 'new' || o.status === 'preparing' || o.status === 'ready'
+      ).length,
+    [orders]
+  );
+
+  const newOrdersCount = useMemo(
+    () => orders.filter((o) => o.status === 'new').length,
+    [orders]
+  );
+
   // =========================================================================
   // Auth Gate Screens (Zero Firebase — Direct Server Username & Password)
   // =========================================================================
@@ -945,18 +958,6 @@ export function AdminDashboard({
       setBusyAction(null);
     }
   };
-
-  const activeOrdersCount = useMemo(
-    () =>
-      orders.filter(
-        (o) => o.status === 'new' || o.status === 'preparing' || o.status === 'ready'
-      ).length,
-    [orders]
-  );
-  const newOrdersCount = useMemo(
-    () => orders.filter((o) => o.status === 'new').length,
-    [orders]
-  );
 
   const handleOrderStatusChange = async (orderId: string, status: OrderStatus) => {
     setBusyOrderId(orderId);
