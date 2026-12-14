@@ -7,7 +7,6 @@ import {
   Plus,
   ShoppingBag,
   Trash2,
-  Volume2,
   X,
 } from 'lucide-react';
 import type {
@@ -19,6 +18,8 @@ import type {
 } from '../types/menu';
 import { fetchOrderTrackingStatus, submitCustomerOrder } from '../lib/orderService';
 import { triggerCustomerReadyPulse, unlockAudioAlerts } from '../lib/alertSound';
+import { SaudiRiyalSymbol } from './SaudiRiyalSymbol';
+import { useBodyScrollLock } from '../lib/useBodyScrollLock';
 
 interface OrderCartDrawerProps {
   open: boolean;
@@ -98,7 +99,8 @@ export function OrderCartDrawer({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const currencyLabel = lang === 'ar' ? 'ر.س' : 'SAR';
+  useBodyScrollLock(open);
+
   const totalCount = cart.reduce((sum, item) => sum + item.quantity, 0);
   const totalAmount = Number(
     cart.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0).toFixed(2)
@@ -209,14 +211,14 @@ export function OrderCartDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-[2px] p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-[2px] p-0 sm:p-4 overscroll-none"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label={lang === 'ar' ? 'سلة الطلب' : 'Your Order'}
     >
       <div
-        className="w-full sm:max-w-lg bg-white rounded-t-2xl sm:rounded-2xl border border-[#E6E6E8] overflow-hidden max-h-[92vh] flex flex-col"
+        className="w-full sm:max-w-lg bg-white rounded-t-2xl sm:rounded-2xl border border-[#E6E6E8] overflow-hidden max-h-[92dvh] flex flex-col overscroll-contain"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -245,7 +247,7 @@ export function OrderCartDrawer({
 
         {/* Body */}
         {showingReceipt && activeReceipt ? (
-          <div className="p-5 sm:p-6 overflow-y-auto space-y-5">
+          <div className="p-5 sm:p-6 overflow-y-auto overscroll-contain space-y-5">
             {(() => {
               const info = getStatusInfo(activeReceipt.order.status, lang);
               const isReady = activeReceipt.order.status === 'ready';
@@ -288,19 +290,6 @@ export function OrderCartDrawer({
                     >
                       {info.hint}
                     </p>
-                    {isReady && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          unlockAudioAlerts();
-                          triggerCustomerReadyPulse();
-                        }}
-                        className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-white/15 hover:bg-white/25 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
-                      >
-                        <Volume2 className="w-3.5 h-3.5" />
-                        <span>{lang === 'ar' ? 'إعادة التنبيه' : 'Replay Alert'}</span>
-                      </button>
-                    )}
                   </div>
 
                   {isWaiting && (
@@ -414,8 +403,9 @@ export function OrderCartDrawer({
                       </div>
                     )}
                   </div>
-                  <div className="font-mono-num text-sm font-bold text-[#111113] shrink-0">
-                    {line.lineTotal} {currencyLabel}
+                  <div className="font-mono-num text-sm font-bold text-[#111113] shrink-0 inline-flex items-center gap-1">
+                    <span>{line.lineTotal}</span>
+                    <SaudiRiyalSymbol className="h-[0.9em] w-auto" />
                   </div>
                 </div>
               ))}
@@ -430,8 +420,9 @@ export function OrderCartDrawer({
                   {lang === 'ar' ? 'الدفع عند الاستلام من الكاشير' : 'Pay at the cashier window'}
                 </div>
               </div>
-              <div className="font-mono-num text-xl font-bold text-[#111113]">
-                {activeReceipt.order.totalAmount} {currencyLabel}
+              <div className="font-mono-num text-xl font-bold text-[#111113] inline-flex items-center gap-1.5">
+                <span>{activeReceipt.order.totalAmount}</span>
+                <SaudiRiyalSymbol className="h-[0.78em] w-auto" />
               </div>
             </div>
 
@@ -468,7 +459,7 @@ export function OrderCartDrawer({
           </div>
         ) : (
           <form onSubmit={handleSubmitOrder} className="flex flex-col min-h-0 flex-1">
-            <div className="p-5 overflow-y-auto space-y-5 flex-1">
+            <div className="p-5 overflow-y-auto overscroll-contain space-y-5 flex-1">
               {/* Cart Line Items */}
               <div className="divide-y divide-[#F0F0F2]">
                 {cart.map((item) => (
@@ -524,8 +515,9 @@ export function OrderCartDrawer({
                         </div>
                       )}
 
-                      <div className="font-mono-num text-xs font-bold text-[#111113] mt-1">
-                        {Number((item.unitPrice * item.quantity).toFixed(2))} {currencyLabel}
+                      <div className="font-mono-num text-xs font-bold text-[#111113] mt-1 inline-flex items-center gap-1">
+                        <span>{Number((item.unitPrice * item.quantity).toFixed(2))}</span>
+                        <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
                       </div>
                     </div>
 
@@ -632,23 +624,33 @@ export function OrderCartDrawer({
                     ? `الإجمالي (${totalCount} ${totalCount === 1 ? 'صنف' : 'أصناف'}) · الدفع عند الاستلام`
                     : `Total (${totalCount} ${totalCount === 1 ? 'item' : 'items'}) · Pay at pickup`}
                 </div>
-                <div className="font-mono-num text-xl font-bold text-[#111113]">
-                  {totalAmount} {currencyLabel}
+                <div className="font-mono-num text-xl font-bold text-[#111113] inline-flex items-center gap-1.5">
+                  <span>{totalAmount}</span>
+                  <SaudiRiyalSymbol className="h-[0.78em] w-auto" />
                 </div>
               </div>
 
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full py-3 px-5 bg-[#111113] hover:bg-[#27272A] disabled:opacity-60 text-white text-sm font-bold rounded-xl transition-colors cursor-pointer"
+                className="w-full py-3 px-5 bg-[#111113] hover:bg-[#27272A] disabled:opacity-60 text-white text-sm font-bold rounded-xl transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5"
               >
-                {submitting
-                  ? lang === 'ar'
-                    ? 'جارٍ إرسال الطلب...'
-                    : 'Submitting Order...'
-                  : lang === 'ar'
-                  ? `إرسال الطلب الآن — ${totalAmount} ${currencyLabel}`
-                  : `Submit Order — ${totalAmount} ${currencyLabel}`}
+                {submitting ? (
+                  lang === 'ar' ? (
+                    'جارٍ إرسال الطلب...'
+                  ) : (
+                    'Submitting Order...'
+                  )
+                ) : (
+                  <>
+                    <span>
+                      {lang === 'ar'
+                        ? `إرسال الطلب الآن — ${totalAmount}`
+                        : `Submit Order — ${totalAmount}`}
+                    </span>
+                    <SaudiRiyalSymbol className="h-[0.92em] w-auto" />
+                  </>
+                )}
               </button>
             </div>
           </form>

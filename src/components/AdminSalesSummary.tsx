@@ -10,6 +10,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import type { CustomerOrder, Language } from '../types/menu';
+import { SaudiRiyalSymbol } from './SaudiRiyalSymbol';
 
 type SalesPeriod = 'today' | 'yesterday' | 'week' | 'all';
 
@@ -70,8 +71,6 @@ export function AdminSalesSummary({
 }: AdminSalesSummaryProps) {
   const [period, setPeriod] = useState<SalesPeriod>('today');
   const [copied, setCopied] = useState(false);
-
-  const currencyLabel = lang === 'ar' ? 'ر.س' : 'SAR';
 
   const periodOrders = useMemo(
     () => orders.filter((o) => isOrderInPeriod(o.createdAt, period)),
@@ -289,14 +288,17 @@ export function AdminSalesSummary({
             </span>
             <TrendingUp className="w-4 h-4 text-white/70 shrink-0" />
           </div>
-          <div className="font-mono-num text-3xl font-bold tracking-tight">
-            {formatMoney(stats.totalRevenue)}{' '}
-            <span className="text-sm font-semibold text-white/75">{currencyLabel}</span>
+          <div className="font-mono-num text-3xl font-bold tracking-tight inline-flex items-center gap-2">
+            <span>{formatMoney(stats.totalRevenue)}</span>
+            <SaudiRiyalSymbol className="h-[0.72em] w-auto text-white/80" />
           </div>
-          <div className="text-[11px] text-white/70 tabular-nums">
-            {lang === 'ar'
-              ? `تم تسليمها: ${formatMoney(stats.completedRevenue)} ${currencyLabel}`
-              : `Completed: ${formatMoney(stats.completedRevenue)} ${currencyLabel}`}
+          <div className="text-[11px] text-white/70 tabular-nums inline-flex items-center gap-1">
+            <span>
+              {lang === 'ar'
+                ? `تم تسليمها: ${formatMoney(stats.completedRevenue)}`
+                : `Completed: ${formatMoney(stats.completedRevenue)}`}
+            </span>
+            <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
           </div>
         </div>
 
@@ -328,9 +330,9 @@ export function AdminSalesSummary({
             </span>
             <BarChart3 className="w-4 h-4 text-[#71717A] shrink-0" />
           </div>
-          <div className="font-mono-num text-3xl font-bold text-[#111113]">
-            {formatMoney(stats.avgOrderValue)}{' '}
-            <span className="text-sm font-semibold text-[#5C5C62]">{currencyLabel}</span>
+          <div className="font-mono-num text-3xl font-bold text-[#111113] inline-flex items-center gap-2">
+            <span>{formatMoney(stats.avgOrderValue)}</span>
+            <SaudiRiyalSymbol className="h-[0.72em] w-auto text-[#5C5C62]" />
           </div>
           <div className="text-[11px] text-[#5C5C62]">
             {lang === 'ar' ? 'لكل طلب غير ملغي' : 'Per valid order'}
@@ -403,8 +405,9 @@ export function AdminSalesSummary({
                       <span className="font-mono-num text-xs font-semibold text-[#5C5C62]">
                         {item.quantity}×
                       </span>
-                      <span className="font-mono-num text-sm font-bold text-[#111113] min-w-[72px] text-end">
-                        {formatMoney(item.revenue)} {currencyLabel}
+                      <span className="font-mono-num text-sm font-bold text-[#111113] min-w-[72px] inline-flex items-center justify-end gap-1">
+                        <span>{formatMoney(item.revenue)}</span>
+                        <SaudiRiyalSymbol className="h-[0.88em] w-auto" />
                       </span>
                     </div>
                   </div>

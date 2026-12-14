@@ -11,7 +11,6 @@ import {
   Search,
   ShieldAlert,
   ShoppingBag,
-  Volume2,
   X,
 } from 'lucide-react';
 import {
@@ -35,13 +34,13 @@ import {
   bindAutoAudioUnlock,
   startCustomerReadyAlarm,
   stopCustomerReadyAlarm,
-  triggerCustomerReadyPulse,
-  unlockAudioAlerts,
 } from '../lib/alertSound';
 import { BrandLogo } from './BrandLogo';
 import { ProductImage } from './ProductImage';
 import { ProductDetailModal } from './ProductDetailModal';
 import { OrderCartDrawer } from './OrderCartDrawer';
+import { SaudiRiyalSymbol } from './SaudiRiyalSymbol';
+import { useBodyScrollLock } from '../lib/useBodyScrollLock';
 
 interface CustomerMenuViewProps {
   mode: 'home' | 'qr' | 'preview';
@@ -116,6 +115,8 @@ export function CustomerMenuView({
   const alertedReadyOrderIdRef = useRef<string | null>(null);
 
   const orderingEnabled = mode !== 'preview';
+
+  useBodyScrollLock(orderingEnabled && readyAlertOpen && Boolean(activeReceipt));
 
   // Unlock browser audio on first customer interaction so Smart Buzzer can chime later
   useEffect(() => {
@@ -370,8 +371,6 @@ export function CustomerMenuView({
     return { src: product.imageUrl, isPlaceholder: product.isPlaceholderImage };
   };
 
-  const currencyLabel = lang === 'ar' ? 'ر.س' : 'SAR';
-
   return (
     <div className="min-h-screen bg-[#FAFAFA] text-[#111113] flex flex-col">
       {/* Draft Preview Banner (Admin preview only) */}
@@ -546,8 +545,11 @@ export function CustomerMenuView({
                         </div>
                         {catSub && <p className="text-xs text-[#71717A] mt-0.5">{catSub}</p>}
                       </div>
-                      <span className="font-mono-num text-sm font-bold text-[#111113] shrink-0">
-                        60 {t(lang, 'ml')} · {defaultToppingPrice} {currencyLabel}
+                      <span className="font-mono-num text-sm font-bold text-[#111113] shrink-0 inline-flex items-center gap-1">
+                        <span>
+                          60 {t(lang, 'ml')} · {defaultToppingPrice}
+                        </span>
+                        <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
                       </span>
                     </div>
 
@@ -594,11 +596,9 @@ export function CustomerMenuView({
                               </div>
 
                               <div className="pt-2.5 border-t border-[#F2F2F4] flex items-center justify-between gap-2">
-                                <span className="font-mono-num text-base font-bold text-[#111113]">
-                                  {sauce.price ?? defaultToppingPrice}{' '}
-                                  <span className="text-xs font-semibold text-[#5C5C62]">
-                                    {currencyLabel}
-                                  </span>
+                                <span className="font-mono-num text-base font-bold text-[#111113] inline-flex items-center gap-1">
+                                  <span>{sauce.price ?? defaultToppingPrice}</span>
+                                  <SaudiRiyalSymbol className="h-[0.82em] w-auto text-[#5C5C62]" />
                                 </span>
                                 {orderingEnabled ? (
                                   (() => {
@@ -723,8 +723,9 @@ export function CustomerMenuView({
                         {catSub && <p className="text-xs text-[#71717A] mt-0.5">{catSub}</p>}
                       </div>
                       {sig.price !== null && (
-                        <span className="font-mono-num text-base font-bold text-[#111113] shrink-0">
-                          {sig.price} {currencyLabel}
+                        <span className="font-mono-num text-base font-bold text-[#111113] shrink-0 inline-flex items-center gap-1">
+                          <span>{sig.price}</span>
+                          <SaudiRiyalSymbol className="h-[0.85em] w-auto" />
                         </span>
                       )}
                     </div>
@@ -766,11 +767,9 @@ export function CustomerMenuView({
                                 )}
                             </div>
                             {sig.price !== null && (
-                              <div className="px-3.5 py-2 bg-[#111113] text-white rounded-xl font-mono-num text-xl font-bold shrink-0 leading-none">
-                                {sig.price}{' '}
-                                <span className="text-xs font-medium text-white/80">
-                                  {currencyLabel}
-                                </span>
+                              <div className="px-3.5 py-2 bg-[#111113] text-white rounded-xl font-mono-num text-xl font-bold shrink-0 leading-none inline-flex items-center gap-1.5">
+                                <span>{sig.price}</span>
+                                <SaudiRiyalSymbol className="h-[0.75em] w-auto text-white/90" />
                               </div>
                             )}
                           </div>
@@ -799,10 +798,13 @@ export function CustomerMenuView({
                         </div>
 
                         <div className="pt-3 border-t border-[#F0F0F2] flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-xs text-[#5C5C62]">
-                            {lang === 'ar'
-                              ? `إضافة علبة صلصة (60 مل): ${defaultToppingPrice} ر.س`
-                              : `Extra 60 ml sauce cup: ${defaultToppingPrice} SAR`}
+                          <span className="text-xs text-[#5C5C62] inline-flex items-center gap-1">
+                            <span>
+                              {lang === 'ar'
+                                ? `إضافة علبة صلصة (60 مل): ${defaultToppingPrice}`
+                                : `Extra 60 ml sauce cup: ${defaultToppingPrice}`}
+                            </span>
+                            <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
                           </span>
                           <span className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#111113] text-white text-xs font-semibold rounded-lg whitespace-nowrap shrink-0">
                             <Plus className="w-3.5 h-3.5" />
@@ -970,11 +972,9 @@ export function CustomerMenuView({
                                       <Plus className="w-3.5 h-3.5 shrink-0" />
                                     )}
                                   </div>
-                                  <div className="font-mono-num text-base font-bold mt-0.5">
-                                    {product.price}{' '}
-                                    <span className="text-[11px] font-semibold opacity-75">
-                                      {currencyLabel}
-                                    </span>
+                                  <div className="font-mono-num text-base font-bold mt-0.5 inline-flex items-center gap-1">
+                                    <span>{product.price}</span>
+                                    <SaudiRiyalSymbol className="h-[0.8em] w-auto opacity-80" />
                                   </div>
                                 </button>
                                 <button
@@ -995,22 +995,18 @@ export function CustomerMenuView({
                                       <Plus className="w-3.5 h-3.5 shrink-0" />
                                     )}
                                   </div>
-                                  <div className="font-mono-num text-base font-bold mt-0.5">
-                                    {product.largePrice}{' '}
-                                    <span className="text-[11px] font-semibold opacity-75">
-                                      {currencyLabel}
-                                    </span>
+                                  <div className="font-mono-num text-base font-bold mt-0.5 inline-flex items-center gap-1">
+                                    <span>{product.largePrice}</span>
+                                    <SaudiRiyalSymbol className="h-[0.8em] w-auto opacity-80" />
                                   </div>
                                 </button>
                               </div>
                             ) : (
                               <div className="pt-3 border-t border-[#F2F2F4] flex items-center justify-between gap-2">
                                 {product.price !== null ? (
-                                  <div className="font-mono-num text-xl font-bold text-[#111113]">
-                                    {product.price}{' '}
-                                    <span className="text-xs font-semibold text-[#5C5C62]">
-                                      {currencyLabel}
-                                    </span>
+                                  <div className="font-mono-num text-xl font-bold text-[#111113] inline-flex items-center gap-1.5">
+                                    <span>{product.price}</span>
+                                    <SaudiRiyalSymbol className="h-[0.75em] w-auto text-[#5C5C62]" />
                                   </div>
                                 ) : (
                                   <span className="text-xs font-semibold text-[#5C5C62]">
@@ -1208,8 +1204,9 @@ export function CustomerMenuView({
                   ({cartItemCount})
                 </span>
               </div>
-              <span className="font-mono-num text-sm sm:text-base font-bold whitespace-nowrap shrink-0">
-                {cartTotal} {currencyLabel}
+              <span className="font-mono-num text-sm sm:text-base font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1">
+                <span>{cartTotal}</span>
+                <SaudiRiyalSymbol className="h-[0.88em] w-auto" />
               </span>
             </button>
           </div>
@@ -1312,17 +1309,6 @@ export function CustomerMenuView({
                 className="w-full py-3.5 px-5 bg-white text-emerald-800 hover:bg-emerald-50 text-sm sm:text-base font-extrabold rounded-xl transition-colors cursor-pointer"
               >
                 {lang === 'ar' ? 'إيقاف التنبيه · متجه للاستلام' : 'Stop Alert · Going to Pickup'}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  unlockAudioAlerts();
-                  triggerCustomerReadyPulse();
-                }}
-                className="w-full py-2.5 px-4 bg-emerald-700/70 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <Volume2 className="w-3.5 h-3.5" />
-                <span>{lang === 'ar' ? 'إعادة صوت واهتزاز التنبيه' : 'Replay Sound & Vibration'}</span>
               </button>
             </div>
           </div>

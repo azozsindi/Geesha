@@ -46,6 +46,7 @@ import {
   type OrderStatus,
 } from '../types/menu';
 import { t } from '../i18n/translations';
+import { SaudiRiyalSymbol } from './SaudiRiyalSymbol';
 import {
   changeAdminPassword,
   claimFirstRunAdmin,
@@ -1596,7 +1597,12 @@ export function AdminDashboard({
                     <tr className="border-b border-[#E6E6E8] bg-[#FAFAFA] text-xs text-[#5C5C62]">
                       <th className="py-3 px-4 text-start font-semibold">{t(lang, 'tabProducts')}</th>
                       <th className="py-3 px-3 text-start font-semibold">{t(lang, 'fieldCategory')}</th>
-                      <th className="py-3 px-3 text-start font-semibold">SAR</th>
+                      <th className="py-3 px-3 text-start font-semibold">
+                        <span className="inline-flex items-center gap-1">
+                          <span>{lang === 'ar' ? 'السعر' : 'Price'}</span>
+                          <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
+                        </span>
+                      </th>
                       <th className="py-3 px-3 text-start font-semibold">{t(lang, 'ml')}</th>
                       <th className="py-3 px-3 text-start font-semibold">{t(lang, 'available')}</th>
                       <th className="py-3 px-3 text-start font-semibold">{t(lang, 'approved')}</th>
@@ -1644,11 +1650,18 @@ export function AdminDashboard({
                             {cat ? (lang === 'ar' ? cat.nameAr : cat.nameEn) : '—'}
                           </td>
                           <td className="py-3 px-3 font-mono-num font-semibold text-[#111113] whitespace-nowrap">
-                            {prod.price !== null
-                              ? prod.largePrice !== null && prod.largePrice !== undefined
-                                ? `${prod.price} / ${prod.largePrice} SAR`
-                                : `${prod.price} SAR`
-                              : t(lang, 'priceUnspecified')}
+                            {prod.price !== null ? (
+                              <span className="inline-flex items-center gap-1">
+                                <span>
+                                  {prod.largePrice !== null && prod.largePrice !== undefined
+                                    ? `${prod.price} / ${prod.largePrice}`
+                                    : prod.price}
+                                </span>
+                                <SaudiRiyalSymbol className="h-[0.9em] w-auto text-[#5C5C62]" />
+                              </span>
+                            ) : (
+                              t(lang, 'priceUnspecified')
+                            )}
                           </td>
                           <td className="py-3 px-3 font-mono-num text-xs text-[#5C5C62] whitespace-nowrap">
                             {prod.smallSizeLabel && prod.largeSizeLabel
@@ -1982,7 +1995,14 @@ export function AdminDashboard({
                           </span>
                           <span aria-hidden="true">·</span>
                           <span className="font-mono-num font-semibold text-[#111113]">
-                            {mod.price !== null ? `${mod.price} SAR` : t(lang, 'priceUnspecified')}
+                            {mod.price !== null ? (
+                              <span className="inline-flex items-center gap-1">
+                                <span>{mod.price}</span>
+                                <SaudiRiyalSymbol className="h-[0.95em] w-auto text-[#5C5C62]" />
+                              </span>
+                            ) : (
+                              t(lang, 'priceUnspecified')
+                            )}
                           </span>
                           {linkedNames && (
                             <>

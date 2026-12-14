@@ -12,6 +12,7 @@ import {
   OFFICIAL_ALLERGEN_LIST,
 } from '../catalog/defaultMenu';
 import { BrandLogo } from './BrandLogo';
+import { SaudiRiyalSymbol } from './SaudiRiyalSymbol';
 
 interface PrintableMenuModalProps {
   open: boolean;
@@ -72,8 +73,6 @@ export function PrintableMenuModal({
   }, [open, qrTargetUrl]);
 
   if (!open) return null;
-
-  const currency = lang === 'ar' ? 'ر.س' : 'SAR';
 
   const visibleCats = [...categories]
     .filter((c) => c.visible)
@@ -234,8 +233,9 @@ export function PrintableMenuModal({
                   </p>
                 </div>
                 {sigProduct.price !== null && (
-                  <div className="px-3 py-1 bg-[#111113] text-white rounded-lg font-mono-num text-base font-bold shrink-0">
-                    {sigProduct.price} {currency}
+                  <div className="px-3 py-1 bg-[#111113] text-white rounded-lg font-mono-num text-base font-bold shrink-0 inline-flex items-center gap-1">
+                    <span>{sigProduct.price}</span>
+                    <SaudiRiyalSymbol className="h-[0.85em] w-auto" />
                   </div>
                 )}
               </div>
@@ -321,8 +321,9 @@ export function PrintableMenuModal({
                             </div>
                           )}
                         </div>
-                        <span className="font-mono-num font-bold text-[#111113] shrink-0">
-                          {item.price} {currency}
+                        <span className="font-mono-num font-bold text-[#111113] shrink-0 inline-flex items-center gap-1">
+                          <span>{item.price}</span>
+                          <SaudiRiyalSymbol className="h-[0.9em] w-auto" />
                         </span>
                       </div>
                     );
@@ -370,8 +371,9 @@ export function PrintableMenuModal({
                           {lang === 'ar' ? item.nameEn : item.nameAr}
                         </span>
                       </div>
-                      <span className="font-mono-num font-bold text-[#111113] shrink-0">
-                        {item.price} {currency}
+                      <span className="font-mono-num font-bold text-[#111113] shrink-0 inline-flex items-center gap-1">
+                        <span>{item.price}</span>
+                        <SaudiRiyalSymbol className="h-[0.9em] w-auto" />
                       </span>
                     </div>
                   ))}
@@ -400,11 +402,13 @@ export function PrintableMenuModal({
                           {lang === 'ar' ? item.nameAr : item.nameEn}
                         </span>
                         {item.price !== null && (
-                          <span className="font-mono-num font-bold text-[#111113] shrink-0">
-                            {item.largePrice
-                              ? `${item.price} / ${item.largePrice}`
-                              : item.price}{' '}
-                            {currency}
+                          <span className="font-mono-num font-bold text-[#111113] shrink-0 inline-flex items-center gap-1">
+                            <span>
+                              {item.largePrice
+                                ? `${item.price} / ${item.largePrice}`
+                                : item.price}
+                            </span>
+                            <SaudiRiyalSymbol className="h-[0.9em] w-auto" />
                           </span>
                         )}
                       </div>
@@ -465,10 +469,20 @@ export function PrintableMenuModal({
                           {isDual ? (
                             <>
                               <td className="py-2 text-center font-mono-num font-bold text-[#111113] whitespace-nowrap">
-                                {item.price !== null ? `${item.price} ${currency}` : '—'}
+                                {item.price !== null ? (
+                                  <span className="inline-flex items-center gap-1">
+                                    <span>{item.price}</span>
+                                    <SaudiRiyalSymbol className="h-[0.9em] w-auto" />
+                                  </span>
+                                ) : (
+                                  '—'
+                                )}
                               </td>
                               <td className="py-2 text-end font-mono-num font-bold text-[#111113] whitespace-nowrap">
-                                {`${item.largePrice} ${currency}`}
+                                <span className="inline-flex items-center gap-1">
+                                  <span>{item.largePrice}</span>
+                                  <SaudiRiyalSymbol className="h-[0.9em] w-auto" />
+                                </span>
                               </td>
                             </>
                           ) : (
@@ -476,7 +490,14 @@ export function PrintableMenuModal({
                               colSpan={2}
                               className="py-2 text-end font-mono-num font-bold text-[#111113] whitespace-nowrap"
                             >
-                              {item.price !== null ? `${item.price} ${currency}` : '—'}
+                              {item.price !== null ? (
+                                <span className="inline-flex items-center gap-1">
+                                  <span>{item.price}</span>
+                                  <SaudiRiyalSymbol className="h-[0.9em] w-auto" />
+                                </span>
+                              ) : (
+                                '—'
+                              )}
                             </td>
                           )}
                         </tr>
@@ -496,8 +517,11 @@ export function PrintableMenuModal({
                       {lang === 'ar' ? saucesCat.nameEn : saucesCat.nameAr}
                     </span>
                   </h2>
-                  <span className="font-mono-num text-xs font-bold text-[#111113]">
-                    60 {lang === 'ar' ? 'مل' : 'ml'} · {defaultToppingPrice} {currency}
+                  <span className="font-mono-num text-xs font-bold text-[#111113] inline-flex items-center gap-1">
+                    <span>
+                      60 {lang === 'ar' ? 'مل' : 'ml'} · {defaultToppingPrice}
+                    </span>
+                    <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
                   </span>
                 </div>
 
@@ -513,8 +537,9 @@ export function PrintableMenuModal({
                         </span>
                         {stripSizeParens(lang === 'ar' ? sauce.nameAr : sauce.nameEn)}
                       </span>
-                      <span className="font-mono-num text-[11px] font-semibold text-[#5C5C62] shrink-0">
-                        {sauce.price ?? defaultToppingPrice} {currency}
+                      <span className="font-mono-num text-[11px] font-semibold text-[#5C5C62] shrink-0 inline-flex items-center gap-0.5">
+                        <span>{sauce.price ?? defaultToppingPrice}</span>
+                        <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
                       </span>
                     </div>
                   ))}

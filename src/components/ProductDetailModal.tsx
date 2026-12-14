@@ -17,6 +17,8 @@ import {
   SIGNATURE_CHOICE_INGREDIENTS_META,
 } from '../catalog/defaultMenu';
 import { ProductImage } from './ProductImage';
+import { SaudiRiyalSymbol } from './SaudiRiyalSymbol';
+import { useBodyScrollLock } from '../lib/useBodyScrollLock';
 
 interface ProductDetailModalProps {
   product: MenuProduct | null;
@@ -74,6 +76,8 @@ export function ProductDetailModal({
     setQuantity(1);
   }, [product, flavors, options]);
 
+  useBodyScrollLock(Boolean(product));
+
   if (!product) return null;
 
   const isSignature = product.id === 'prod_signature' || product.categoryId === 'cat_signature';
@@ -82,7 +86,6 @@ export function ProductDetailModal({
   const desc = lang === 'ar' ? product.descriptionAr : product.descriptionEn;
   const catName = category ? (lang === 'ar' ? category.nameAr : category.nameEn) : '';
   const allergen = PRODUCT_ALLERGENS_META[product.id];
-  const currencyLabel = lang === 'ar' ? 'ر.س' : 'SAR';
   const hasDualSize =
     product.price !== null && product.largePrice !== null && product.largePrice !== undefined;
 
@@ -168,14 +171,14 @@ export function ProductDetailModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-[2px] p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-[2px] p-0 sm:p-4 overscroll-none"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label={productName}
     >
       <div
-        className="w-full sm:max-w-xl bg-white rounded-t-2xl sm:rounded-2xl border border-[#E6E6E8] overflow-hidden max-h-[90vh] flex flex-col"
+        className="w-full sm:max-w-xl bg-white rounded-t-2xl sm:rounded-2xl border border-[#E6E6E8] overflow-hidden max-h-[90dvh] flex flex-col overscroll-contain"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="relative shrink-0 bg-[#F4F4F5]">
@@ -213,7 +216,7 @@ export function ProductDetailModal({
           </button>
         </div>
 
-        <div className="p-5 sm:p-6 overflow-y-auto space-y-5">
+        <div className="p-5 sm:p-6 overflow-y-auto overscroll-contain space-y-5">
           {/* Header & Price */}
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
@@ -256,9 +259,9 @@ export function ProductDetailModal({
             {!hasDualSize && (
               <div className="shrink-0 text-end">
                 {product.price !== null ? (
-                  <div className="font-mono-num text-2xl font-bold text-[#111113]">
-                    {product.price}{' '}
-                    <span className="text-sm font-semibold text-[#5C5C62]">{currencyLabel}</span>
+                  <div className="font-mono-num text-2xl font-bold text-[#111113] inline-flex items-center gap-1.5">
+                    <span>{product.price}</span>
+                    <SaudiRiyalSymbol className="h-[0.75em] w-auto text-[#5C5C62]" />
                   </div>
                 ) : (
                   <div className="text-xs font-semibold text-[#5C5C62]">
@@ -292,15 +295,13 @@ export function ProductDetailModal({
                   >
                     {lang === 'ar' ? 'صغير' : 'Small'} ({product.smallSizeLabel || '20 oz'})
                   </div>
-                  <div className="font-mono-num text-xl font-bold mt-1">
-                    {product.price}{' '}
-                    <span
-                      className={`text-xs font-semibold ${
-                        selectedSize === 'small' ? 'text-white/80' : 'text-[#5C5C62]'
+                  <div className="font-mono-num text-xl font-bold mt-1 inline-flex items-center gap-1.5">
+                    <span>{product.price}</span>
+                    <SaudiRiyalSymbol
+                      className={`h-[0.75em] w-auto ${
+                        selectedSize === 'small' ? 'text-white/85' : 'text-[#5C5C62]'
                       }`}
-                    >
-                      {currencyLabel}
-                    </span>
+                    />
                   </div>
                 </button>
 
@@ -320,15 +321,13 @@ export function ProductDetailModal({
                   >
                     {lang === 'ar' ? 'كبير' : 'Large'} ({product.largeSizeLabel || '26 oz'})
                   </div>
-                  <div className="font-mono-num text-xl font-bold mt-1">
-                    {product.largePrice}{' '}
-                    <span
-                      className={`text-xs font-semibold ${
-                        selectedSize === 'large' ? 'text-white/80' : 'text-[#5C5C62]'
+                  <div className="font-mono-num text-xl font-bold mt-1 inline-flex items-center gap-1.5">
+                    <span>{product.largePrice}</span>
+                    <SaudiRiyalSymbol
+                      className={`h-[0.75em] w-auto ${
+                        selectedSize === 'large' ? 'text-white/85' : 'text-[#5C5C62]'
                       }`}
-                    >
-                      {currencyLabel}
-                    </span>
+                    />
                   </div>
                 </button>
               </div>
@@ -479,8 +478,9 @@ export function ProductDetailModal({
                 <h3 className="text-sm font-bold text-[#111113]">
                   {lang === 'ar' ? 'إضافة علب صلصات (اختياري)' : 'Add Extra Sauce Cups (Optional)'}
                 </h3>
-                <span className="text-[11px] font-medium text-[#71717A]">
-                  +{defaultToppingPrice} {currencyLabel}
+                <span className="text-[11px] font-medium text-[#71717A] inline-flex items-center gap-1">
+                  <span>+{defaultToppingPrice}</span>
+                  <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
                 </span>
               </div>
               <div className="space-y-2">
@@ -514,8 +514,9 @@ export function ProductDetailModal({
                         )}
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
-                        <span className="font-mono-num text-xs font-semibold">
-                          +{topPrice} {currencyLabel}
+                        <span className="font-mono-num text-xs font-semibold inline-flex items-center gap-1">
+                          <span>+{topPrice}</span>
+                          <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
                         </span>
                         <span
                           className={`w-5 h-5 rounded border flex items-center justify-center ${
@@ -565,10 +566,13 @@ export function ProductDetailModal({
                 className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#111113] text-white text-sm font-bold rounded-lg hover:bg-[#27272A] transition-colors cursor-pointer whitespace-nowrap"
               >
                 <ShoppingBag className="w-4 h-4 shrink-0" />
-                <span>
-                  {lang === 'ar'
-                    ? `إضافة للطلب · ${totalPrice} ${currencyLabel}`
-                    : `Add to Order · ${totalPrice} ${currencyLabel}`}
+                <span className="inline-flex items-center gap-1">
+                  <span>
+                    {lang === 'ar'
+                      ? `إضافة للطلب · ${totalPrice}`
+                      : `Add to Order · ${totalPrice}`}
+                  </span>
+                  <SaudiRiyalSymbol className="h-[0.92em] w-auto" />
                 </span>
               </button>
             </>

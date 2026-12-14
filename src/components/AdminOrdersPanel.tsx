@@ -15,6 +15,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { CustomerOrder, Language, OrderStatus } from '../types/menu';
+import { SaudiRiyalSymbol } from './SaudiRiyalSymbol';
 
 type OrderFilter = 'active' | 'new' | 'preparing' | 'ready' | 'completed' | 'all';
 
@@ -79,7 +80,6 @@ export function AdminOrdersPanel({
   onClearCompleted,
 }: AdminOrdersPanelProps) {
   const [filter, setFilter] = useState<OrderFilter>('active');
-  const currencyLabel = lang === 'ar' ? 'ر.س' : 'SAR';
 
   const counts = useMemo(() => {
     const now = new Date();
@@ -278,9 +278,9 @@ export function AdminOrdersPanel({
               <span>{lang === 'ar' ? 'مبيعات اليوم' : "Today's Sales"}</span>
               <BarChart3 className="w-3.5 h-3.5 shrink-0" />
             </div>
-            <div className="font-mono-num text-2xl font-bold mt-0.5 truncate">
-              {counts.todayRevenue}{' '}
-              <span className="text-xs font-semibold text-white/75">{currencyLabel}</span>
+            <div className="font-mono-num text-2xl font-bold mt-0.5 truncate inline-flex items-center gap-1.5">
+              <span>{counts.todayRevenue}</span>
+              <SaudiRiyalSymbol className="h-[0.72em] w-auto text-white/80" />
             </div>
           </button>
         </div>
@@ -411,9 +411,9 @@ export function AdminOrdersPanel({
                     </div>
 
                     <div className="text-end shrink-0">
-                      <div className="font-mono-num text-xl font-bold text-[#111113]">
-                        {order.totalAmount}{' '}
-                        <span className="text-xs font-semibold text-[#5C5C62]">{currencyLabel}</span>
+                      <div className="font-mono-num text-xl font-bold text-[#111113] inline-flex items-center gap-1.5">
+                        <span>{order.totalAmount}</span>
+                        <SaudiRiyalSymbol className="h-[0.75em] w-auto text-[#5C5C62]" />
                       </div>
                     </div>
                   </div>
@@ -485,8 +485,9 @@ export function AdminOrdersPanel({
                           )}
                         </div>
 
-                        <div className="font-mono-num text-xs font-bold text-[#111113] shrink-0 mt-0.5">
-                          {line.lineTotal} {currencyLabel}
+                        <div className="font-mono-num text-xs font-bold text-[#111113] shrink-0 mt-0.5 inline-flex items-center gap-1">
+                          <span>{line.lineTotal}</span>
+                          <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
                         </div>
                       </div>
                     ))}

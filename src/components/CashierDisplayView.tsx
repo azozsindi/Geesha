@@ -11,6 +11,7 @@ import { t } from '../i18n/translations';
 import { SAUCE_INGREDIENTS_META } from '../catalog/defaultMenu';
 import { BrandLogo } from './BrandLogo';
 import { ProductImage } from './ProductImage';
+import { SaudiRiyalSymbol } from './SaudiRiyalSymbol';
 
 interface CashierDisplayViewProps {
   lang: Language;
@@ -192,8 +193,9 @@ export function CashierDisplayView({
                         <h2 className="text-xl font-bold text-white tracking-wide">{catTitle}</h2>
                         {catSub && <p className="text-xs text-[#A1A1AA] mt-0.5">{catSub}</p>}
                       </div>
-                      <span className="font-mono-num text-2xl font-bold text-white">
-                        {defaultToppingPrice} <span className="text-xs text-[#A1A1AA]">SAR</span>
+                      <span className="font-mono-num text-2xl font-bold text-white inline-flex items-center gap-1.5">
+                        <span>{defaultToppingPrice}</span>
+                        <SaudiRiyalSymbol className="h-[0.75em] w-auto text-[#A1A1AA]" />
                       </span>
                     </div>
                     <div className="p-5">
@@ -216,8 +218,9 @@ export function CashierDisplayView({
                                     </div>
                                   )}
                                 </div>
-                                <span className="font-mono-num text-sm lg:text-base font-bold text-white shrink-0">
-                                  {top.price ?? defaultToppingPrice} SAR
+                                <span className="font-mono-num text-sm lg:text-base font-bold text-white shrink-0 inline-flex items-center gap-1">
+                                  <span>{top.price ?? defaultToppingPrice}</span>
+                                  <SaudiRiyalSymbol className="h-[0.85em] w-auto text-[#A1A1AA]" />
                                 </span>
                               </div>
                             );
@@ -228,8 +231,9 @@ export function CashierDisplayView({
                           <p className="text-sm text-[#D4D4D8]">
                             {t(lang, 'toppingStandardRuleDesc')}
                           </p>
-                          <span className="font-mono-num text-xl font-bold text-white shrink-0">
-                            {defaultToppingPrice} SAR
+                          <span className="font-mono-num text-xl font-bold text-white shrink-0 inline-flex items-center gap-1.5">
+                            <span>{defaultToppingPrice}</span>
+                            <SaudiRiyalSymbol className="h-[0.78em] w-auto text-[#A1A1AA]" />
                           </span>
                         </div>
                       )}
@@ -299,11 +303,9 @@ export function CashierDisplayView({
 
                           <div className="shrink-0 text-end">
                             {prod.price !== null ? (
-                              <div className="font-mono-num text-2xl lg:text-3xl font-bold text-white">
-                                {prod.price}
-                                <span className="text-xs font-semibold text-[#A1A1AA] ms-1">
-                                  SAR
-                                </span>
+                              <div className="font-mono-num text-2xl lg:text-3xl font-bold text-white inline-flex items-center gap-1.5">
+                                <span>{prod.price}</span>
+                                <SaudiRiyalSymbol className="h-[0.72em] w-auto text-[#A1A1AA]" />
                               </div>
                             ) : (
                               <span className="text-xs font-medium text-[#A1A1AA]">
