@@ -1,11 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
+  BellRing,
   CheckCircle2,
   Clock,
   Minus,
   Plus,
   ShoppingBag,
   Trash2,
+  Volume2,
   X,
 } from 'lucide-react';
 import type {
@@ -16,6 +18,7 @@ import type {
   SubmittedOrderReceipt,
 } from '../types/menu';
 import { fetchOrderTrackingStatus, submitCustomerOrder } from '../lib/orderService';
+import { triggerCustomerReadyPulse, unlockAudioAlerts } from '../lib/alertSound';
 
 interface OrderCartDrawerProps {
   open: boolean;
@@ -124,7 +127,7 @@ export function OrderCartDrawer({
 
     const timer = window.setInterval(() => {
       void poll();
-    }, 5000);
+    }, 3500);
 
     return () => {
       cancelled = true;
@@ -180,6 +183,9 @@ export function OrderCartDrawer({
       sauceIds: item.extraSauces?.map((s) => s.id),
       quantity: item.quantity,
     }));
+
+    // Unlock Web Audio right inside the submit click gesture so the Smart Buzzer rings reliably
+    unlockAudioAlerts();
 
     setSubmitting(true);
     try {
@@ -243,40 +249,87 @@ export function OrderCartDrawer({
             {(() => {
               const info = getStatusInfo(activeReceipt.order.status, lang);
               const isReady = activeReceipt.order.status === 'ready';
+              const isWaiting =
+                activeReceipt.order.status === 'new' ||
+                activeReceipt.order.status === 'preparing';
               return (
-                <div
-                  className={`rounded-2xl p-5 text-center border ${
-                    isReady
-                      ? 'bg-[#111113] text-white border-[#111113]'
-                      : 'bg-[#FAFAFA] text-[#111113] border-[#E6E6E8]'
-                  }`}
-                >
-                  <div className="flex justify-center mb-2">
-                    {activeReceipt.order.status === 'ready' ||
-                    activeReceipt.order.status === 'completed' ? (
-                      <CheckCircle2 className="w-8 h-8" />
-                    ) : (
-                      <Clock className="w-8 h-8" />
+                <div className="space-y-3">
+                  <div
+                    className={`rounded-2xl p-5 text-center border transition-colors ${
+                      isReady
+                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        : 'bg-[#FAFAFA] text-[#111113] border-[#E6E6E8]'
+                    }`}
+                  >
+                    <div className="flex justify-center mb-2">
+                      {isReady ? (
+                        <BellRing className="w-8 h-8 animate-bounce" />
+                      ) : activeReceipt.order.status === 'completed' ? (
+                        <CheckCircle2 className="w-8 h-8" />
+                      ) : (
+                        <Clock className="w-8 h-8" />
+                      )}
+                    </div>
+                    <div
+                      className={`text-xs font-semibold ${
+                        isReady ? 'text-emerald-100' : 'text-[#5C5C62]'
+                      }`}
+                    >
+                      {lang === 'ar' ? 'رقم طلبك للاستلام' : 'Pickup Order Number'}
+                    </div>
+                    <div className="font-mono-num text-4xl font-bold mt-1 tracking-tight">
+                      #{activeReceipt.order.orderNumber}
+                    </div>
+                    <div className="text-base font-bold mt-2">{info.label}</div>
+                    <p
+                      className={`text-xs mt-1 leading-relaxed ${
+                        isReady ? 'text-emerald-50' : 'text-[#5C5C62]'
+                      }`}
+                    >
+                      {info.hint}
+                    </p>
+                    {isReady && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          unlockAudioAlerts();
+                          triggerCustomerReadyPulse();
+                        }}
+                        className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-white/15 hover:bg-white/25 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+                      >
+                        <Volume2 className="w-3.5 h-3.5" />
+                        <span>{lang === 'ar' ? 'إعادة التنبيه' : 'Replay Alert'}</span>
+                      </button>
                     )}
                   </div>
-                  <div
-                    className={`text-xs font-semibold ${
-                      isReady ? 'text-white/75' : 'text-[#5C5C62]'
-                    }`}
-                  >
-                    {lang === 'ar' ? 'رقم طلبك للاستلام' : 'Pickup Order Number'}
-                  </div>
-                  <div className="font-mono-num text-4xl font-bold mt-1 tracking-tight">
-                    #{activeReceipt.order.orderNumber}
-                  </div>
-                  <div className="text-base font-bold mt-2">{info.label}</div>
-                  <p
-                    className={`text-xs mt-1 leading-relaxed ${
-                      isReady ? 'text-white/80' : 'text-[#5C5C62]'
-                    }`}
-                  >
-                    {info.hint}
-                  </p>
+
+                  {isWaiting && (
+                    <div className="rounded-xl border border-[#E6E6E8] bg-white px-3.5 py-3 flex items-center justify-between gap-3">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <BellRing className="w-4 h-4 text-[#111113] shrink-0 mt-0.5" />
+                        <div className="text-xs leading-relaxed">
+                          <div className="font-bold text-[#111113]">
+                            {lang === 'ar' ? 'البيجر الذكي مفعّل' : 'Smart Buzzer Active'}
+                          </div>
+                          <div className="text-[#5C5C62]">
+                            {lang === 'ar'
+                              ? 'سيرن جوالك ويهتز تلقائياً فور جاهزية طلبك. أبقِ الصفحة مفتوحة.'
+                              : 'Your phone will chime & vibrate as soon as your order is ready. Keep this page open.'}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          unlockAudioAlerts();
+                          triggerCustomerReadyPulse();
+                        }}
+                        className="px-2.5 py-1.5 bg-[#FAFAFA] hover:bg-[#111113] hover:text-white text-[#111113] border border-[#E6E6E8] hover:border-[#111113] text-[11px] font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        {lang === 'ar' ? 'تجربة' : 'Test'}
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })()}

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import { jsPDF } from 'jspdf';
-import { Check, Copy, Download, ExternalLink, FileText, Printer } from 'lucide-react';
+import { AlertTriangle, Check, Copy, Download, ExternalLink, FileText, Printer } from 'lucide-react';
 import { OFFICIAL_LOGO_PATH, type Language } from '../types/menu';
 import { t } from '../i18n/translations';
 import { BrandLogo } from './BrandLogo';
@@ -18,10 +18,23 @@ export function QrStudioPanel({ lang, onOpenQrMenu }: QrStudioPanelProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [exporting, setExporting] = useState<'png' | 'pdf' | null>(null);
 
+  const currentOrigin = typeof window !== 'undefined' ? window.location.origin : PRODUCTION_BASE_URL;
+  const isPrivatePreview =
+    currentOrigin.includes('ais-dev-') ||
+    currentOrigin.includes('localhost') ||
+    currentOrigin.includes('127.0.0.1');
+
+  // Default to the public production domain when inside a private Google-protected dev preview
+  const [linkMode, setLinkMode] = useState<'public' | 'current'>(() =>
+    isPrivatePreview ? 'public' : 'current'
+  );
+
   const baseUrl = useMemo(() => {
-    if (typeof window === 'undefined') return PRODUCTION_BASE_URL;
-    return window.location.origin;
-  }, []);
+    if (isPrivatePreview && linkMode === 'public') {
+      return PRODUCTION_BASE_URL;
+    }
+    return currentOrigin;
+  }, [currentOrigin, isPrivatePreview, linkMode]);
 
   const qrUrl = `${baseUrl}/`;
   const adminUrl = `${baseUrl}/admin`;
@@ -232,6 +245,43 @@ export function QrStudioPanel({ lang, onOpenQrMenu }: QrStudioPanelProps) {
 
         {/* Controls & Export Actions */}
         <div className="lg:col-span-7 space-y-5 no-print">
+          {isPrivatePreview && (
+            <div className="bg-white border border-[#111113] rounded-xl p-4 space-y-3">
+              <div className="flex items-start gap-2.5 text-xs text-[#111113] leading-relaxed">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <p>
+                  {lang === 'ar'
+                    ? 'رابط المعاينة داخل بيئة التطوير (ais-dev) يطلب تسجيل دخول بحساب قوقل على الجوال. لكي يفتح للعملاء على الآيفون مباشرة بدون قوقل، استخدم الرابط العام المنشور (geesha.vercel.app).'
+                    : 'The private development preview URL (ais-dev) requires Google Sign-In on mobile devices. Use your public deployed URL (geesha.vercel.app) so customers on iPhone/Android open the menu directly with zero login.'}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setLinkMode('public')}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                    linkMode === 'public'
+                      ? 'bg-[#111113] text-white border-[#111113]'
+                      : 'bg-[#FAFAFA] text-[#5C5C62] border-[#E6E6E8] hover:text-[#111113]'
+                  }`}
+                >
+                  {lang === 'ar' ? 'الرابط العام للعملاء (بدون قوقل)' : 'Public Customer URL (No Login)'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLinkMode('current')}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
+                    linkMode === 'current'
+                      ? 'bg-[#111113] text-white border-[#111113]'
+                      : 'bg-[#FAFAFA] text-[#5C5C62] border-[#E6E6E8] hover:text-[#111113]'
+                  }`}
+                >
+                  {lang === 'ar' ? 'رابط المعاينة الحالي' : 'Current Preview URL'}
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Official Permanent Links */}
           <div className="bg-white border border-[#E6E6E8] rounded-xl p-5 space-y-4">
             {[

@@ -230,29 +230,17 @@ function AppContent() {
 
           {isAdmin && (
             <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-[#5C5C62]">
-              {(
-                [
-                  { id: 'menu', label: t(lang, 'navMenu') },
-                  { id: 'qr', label: t(lang, 'navQr') },
-                  { id: 'admin', label: t(lang, 'navAdmin') },
-                ] as const
-              ).map((link) => {
-                const active = view === link.id;
-                return (
-                  <button
-                    key={link.id}
-                    type="button"
-                    onClick={() => navigate(link.id)}
-                    className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer border-b-2 ${
-                      active
-                        ? 'text-[#111113] font-semibold border-[#111113]'
-                        : 'border-transparent hover:text-[#111113]'
-                    }`}
-                  >
-                    {link.label}
-                  </button>
-                );
-              })}
+              <button
+                type="button"
+                onClick={() => navigate('admin')}
+                className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer border-b-2 ${
+                  view === 'admin'
+                    ? 'text-[#111113] font-semibold border-[#111113]'
+                    : 'border-transparent hover:text-[#111113]'
+                }`}
+              >
+                {t(lang, 'navAdmin')}
+              </button>
             </nav>
           )}
 
@@ -268,28 +256,16 @@ function AppContent() {
         </div>
 
         {isAdmin && (
-          <div className="md:hidden border-t border-[#F0F0F2] px-4 py-2 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
-            {(
-              [
-                { id: 'menu', label: t(lang, 'navMenu') },
-                { id: 'qr', label: t(lang, 'navQr') },
-                { id: 'admin', label: t(lang, 'navAdmin') },
-              ] as const
-            ).map((link) => {
-              const active = view === link.id;
-              return (
-                <button
-                  key={link.id}
-                  type="button"
-                  onClick={() => navigate(link.id)}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap shrink-0 cursor-pointer ${
-                    active ? 'bg-[#111113] text-white' : 'text-[#5C5C62]'
-                  }`}
-                >
-                  {link.label}
-                </button>
-              );
-            })}
+          <div className="md:hidden border-t border-[#F0F0F2] px-4 py-2 flex items-center justify-start gap-2 overflow-x-auto no-scrollbar">
+            <button
+              type="button"
+              onClick={() => navigate('admin')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap shrink-0 cursor-pointer ${
+                view === 'admin' ? 'bg-[#111113] text-white' : 'text-[#5C5C62]'
+              }`}
+            >
+              {t(lang, 'navAdmin')}
+            </button>
           </div>
         )}
       </header>

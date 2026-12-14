@@ -1,7 +1,8 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
+  BellRing,
   Check,
   Clock,
   Eye,
@@ -10,6 +11,7 @@ import {
   Search,
   ShieldAlert,
   ShoppingBag,
+  Volume2,
   X,
 } from 'lucide-react';
 import {
@@ -29,6 +31,13 @@ import {
   PRODUCT_ALLERGENS_META,
   SAUCE_INGREDIENTS_META,
 } from '../catalog/defaultMenu';
+import {
+  bindAutoAudioUnlock,
+  startCustomerReadyAlarm,
+  stopCustomerReadyAlarm,
+  triggerCustomerReadyPulse,
+  unlockAudioAlerts,
+} from '../lib/alertSound';
 import { BrandLogo } from './BrandLogo';
 import { ProductImage } from './ProductImage';
 import { ProductDetailModal } from './ProductDetailModal';
@@ -59,6 +68,30 @@ function stripSizeParens(label: string): string {
   return label.replace(/\s*\(\s*~?\d+\s*(?:مل|ml)\s*\)/gi, '').trim();
 }
 
+const ACTIVE_RECEIPT_KEY = 'geesha_active_receipt_v1';
+
+function readStoredReceipt(): SubmittedOrderReceipt | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(ACTIVE_RECEIPT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as SubmittedOrderReceipt;
+    if (
+      parsed &&
+      parsed.order &&
+      typeof parsed.order.id === 'string' &&
+      typeof parsed.trackingToken === 'string' &&
+      parsed.order.status !== 'completed' &&
+      parsed.order.status !== 'cancelled'
+    ) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function CustomerMenuView({
   mode,
   lang,
@@ -75,10 +108,70 @@ export function CustomerMenuView({
   const [selectedProduct, setSelectedProduct] = useState<MenuProduct | null>(null);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
-  const [activeReceipt, setActiveReceipt] = useState<SubmittedOrderReceipt | null>(null);
+  const [activeReceipt, setActiveReceipt] = useState<SubmittedOrderReceipt | null>(() =>
+    mode === 'preview' ? null : readStoredReceipt()
+  );
+  const [readyAlertOpen, setReadyAlertOpen] = useState(false);
   const [addedToast, setAddedToast] = useState<string | null>(null);
+  const alertedReadyOrderIdRef = useRef<string | null>(null);
 
   const orderingEnabled = mode !== 'preview';
+
+  // Unlock browser audio on first customer interaction so Smart Buzzer can chime later
+  useEffect(() => {
+    if (!orderingEnabled) return;
+    return bindAutoAudioUnlock();
+  }, [orderingEnabled]);
+
+  // Persist active non-terminal receipt in sessionStorage across accidental page reloads
+  useEffect(() => {
+    if (!orderingEnabled) return;
+    try {
+      if (
+        activeReceipt &&
+        activeReceipt.order.status !== 'completed' &&
+        activeReceipt.order.status !== 'cancelled'
+      ) {
+        window.sessionStorage.setItem(ACTIVE_RECEIPT_KEY, JSON.stringify(activeReceipt));
+      } else {
+        window.sessionStorage.removeItem(ACTIVE_RECEIPT_KEY);
+      }
+    } catch {
+      // Ignore storage restrictions
+    }
+  }, [activeReceipt, orderingEnabled]);
+
+  // Keep phone screen awake while waiting for order preparation if browser supports Wake Lock
+  useEffect(() => {
+    if (!orderingEnabled || !activeReceipt) return;
+    const status = activeReceipt.order.status;
+    if (status !== 'new' && status !== 'preparing') return;
+
+    let wakeLock: { release: () => Promise<void> } | null = null;
+    const navWithWake = navigator as Navigator & {
+      wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+    };
+    if (navWithWake.wakeLock) {
+      void navWithWake.wakeLock
+        .request('screen')
+        .then((sentinel) => {
+          wakeLock = sentinel;
+        })
+        .catch(() => {});
+    }
+    return () => {
+      if (wakeLock) {
+        void wakeLock.release().catch(() => {});
+      }
+    };
+  }, [activeReceipt?.order.id, activeReceipt?.order.status, orderingEnabled]);
+
+  // Clean up buzzer alarm on unmount
+  useEffect(() => {
+    return () => {
+      stopCustomerReadyAlarm();
+    };
+  }, []);
 
   const triggerAddedToast = useCallback((label: string) => {
     setAddedToast(label);
@@ -173,10 +266,29 @@ export function CustomerMenuView({
     [defaultToppingPrice, handleAddToCart, orderingEnabled]
   );
 
+  // Trigger Smart Buzzer alarm + overlay whenever active order enters 'ready' status
+  useEffect(() => {
+    if (!orderingEnabled || !activeReceipt) return;
+    const { id, status } = activeReceipt.order;
+    if (status === 'ready' && alertedReadyOrderIdRef.current !== id) {
+      alertedReadyOrderIdRef.current = id;
+      setReadyAlertOpen(true);
+      startCustomerReadyAlarm(5);
+    } else if (status === 'completed' || status === 'cancelled') {
+      stopCustomerReadyAlarm();
+      setReadyAlertOpen(false);
+    }
+  }, [activeReceipt, orderingEnabled]);
+
   const handleReceiptStatusUpdated = useCallback((status: OrderStatus) => {
     setActiveReceipt((prev) =>
       prev ? { ...prev, order: { ...prev.order, status } } : prev
     );
+  }, []);
+
+  const handleDismissReadyAlert = useCallback(() => {
+    stopCustomerReadyAlarm();
+    setReadyAlertOpen(false);
   }, []);
 
   const cartItemCount = useMemo(
@@ -1111,21 +1223,29 @@ export function CustomerMenuView({
             <button
               type="button"
               onClick={() => setCartOpen(true)}
-              className="w-full h-12 px-4 sm:px-5 bg-[#111113] hover:bg-[#27272A] text-white rounded-xl flex items-center justify-between gap-3 transition-colors cursor-pointer"
+              className={`w-full h-12 px-4 sm:px-5 text-white rounded-xl flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                activeReceipt.order.status === 'ready'
+                  ? 'bg-emerald-600 hover:bg-emerald-700'
+                  : 'bg-[#111113] hover:bg-[#27272A]'
+              }`}
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <Clock className="w-4 h-4 shrink-0" />
+                {activeReceipt.order.status === 'ready' ? (
+                  <BellRing className="w-4 h-4 shrink-0 animate-bounce" />
+                ) : (
+                  <Clock className="w-4 h-4 shrink-0" />
+                )}
                 <span className="text-sm font-bold whitespace-nowrap">
                   {lang === 'ar'
                     ? `طلبك #${activeReceipt.order.orderNumber}`
                     : `Order #${activeReceipt.order.orderNumber}`}
                 </span>
               </div>
-              <span className="text-xs sm:text-sm font-semibold text-white/85 whitespace-nowrap shrink-0">
+              <span className="text-xs sm:text-sm font-semibold text-white/95 whitespace-nowrap shrink-0">
                 {activeReceipt.order.status === 'ready'
                   ? lang === 'ar'
-                    ? 'جاهز للاستلام!'
-                    : 'Ready for Pickup!'
+                    ? 'جاهز للاستلام الآن!'
+                    : 'Ready for Pickup Now!'
                   : activeReceipt.order.status === 'preparing'
                   ? lang === 'ar'
                     ? 'جاري التحضير...'
@@ -1139,10 +1259,72 @@ export function CustomerMenuView({
                     ? 'ملغي'
                     : 'Cancelled'
                   : lang === 'ar'
-                  ? 'تم الاستلام · عرض الإيصال'
-                  : 'Received · View Receipt'}
+                  ? 'البيجر الذكي مفعّل · عرض الإيصال'
+                  : 'Buzzer Active · View Receipt'}
               </span>
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Smart Buzzer Full-Attention Ready Alert Modal */}
+      {orderingEnabled && readyAlertOpen && activeReceipt && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          role="alertdialog"
+          aria-modal="true"
+          aria-label={lang === 'ar' ? 'طلبك جاهز للاستلام' : 'Your order is ready'}
+        >
+          <div className="w-full max-w-md bg-emerald-600 text-white rounded-3xl p-6 sm:p-8 text-center shadow-2xl border-2 border-emerald-300/60 space-y-5">
+            <div className="flex justify-center">
+              <div className="w-20 h-20 rounded-full bg-white/15 flex items-center justify-center ring-8 ring-white/20 animate-pulse">
+                <BellRing className="w-10 h-10 text-white animate-bounce" />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-xs font-bold uppercase tracking-wider text-emerald-100">
+                {lang === 'ar' ? 'قيشا بايتز · البيجر الذكي' : "GEESHA'S BITE · SMART BUZZER"}
+              </div>
+              <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+                {lang === 'ar' ? 'طلبك جاهز للاستلام!' : 'Your Order is Ready!'}
+              </h2>
+              <p className="text-sm text-emerald-50">
+                {lang === 'ar'
+                  ? `تفضّل يا ${activeReceipt.order.customerName} إلى شباك الاستلام`
+                  : `${activeReceipt.order.customerName}, please head to the pickup window`}
+              </p>
+            </div>
+
+            <div className="bg-white text-[#111113] rounded-2xl py-4 px-5 shadow-inner">
+              <div className="text-[11px] font-semibold text-[#5C5C62]">
+                {lang === 'ar' ? 'رقم طلبك' : 'Order Number'}
+              </div>
+              <div className="font-mono-num text-5xl font-extrabold tracking-tight text-emerald-700 mt-1">
+                #{activeReceipt.order.orderNumber}
+              </div>
+            </div>
+
+            <div className="space-y-2.5 pt-1">
+              <button
+                type="button"
+                onClick={handleDismissReadyAlert}
+                className="w-full py-3.5 px-5 bg-white text-emerald-800 hover:bg-emerald-50 text-sm sm:text-base font-extrabold rounded-xl transition-colors cursor-pointer"
+              >
+                {lang === 'ar' ? 'إيقاف التنبيه · متجه للاستلام' : 'Stop Alert · Going to Pickup'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  unlockAudioAlerts();
+                  triggerCustomerReadyPulse();
+                }}
+                className="w-full py-2.5 px-4 bg-emerald-700/70 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Volume2 className="w-3.5 h-3.5" />
+                <span>{lang === 'ar' ? 'إعادة صوت واهتزاز التنبيه' : 'Replay Sound & Vibration'}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -1170,9 +1352,15 @@ export function CustomerMenuView({
           onUpdateQty={handleUpdateCartQty}
           onRemoveItem={handleRemoveCartItem}
           onClearCart={() => setCart([])}
-          onOrderSubmitted={(receipt) => setActiveReceipt(receipt)}
+          onOrderSubmitted={(receipt) => {
+            alertedReadyOrderIdRef.current = null;
+            setActiveReceipt(receipt);
+          }}
           onReceiptStatusUpdated={handleReceiptStatusUpdated}
           onStartNewOrder={() => {
+            stopCustomerReadyAlarm();
+            setReadyAlertOpen(false);
+            alertedReadyOrderIdRef.current = null;
             setActiveReceipt(null);
             setCartOpen(false);
           }}

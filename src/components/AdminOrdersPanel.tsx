@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  BarChart3,
+  BellRing,
   CheckCircle2,
   ChefHat,
   Clock,
@@ -25,6 +27,8 @@ interface AdminOrdersPanelProps {
   soundEnabled: boolean;
   busyOrderId: string | null;
   onToggleSound: () => void;
+  onTestBell?: () => void;
+  onOpenSales?: () => void;
   onRefresh: () => void;
   onChangeStatus: (orderId: string, status: OrderStatus) => Promise<void>;
   onDeleteOrder: (orderId: string) => Promise<void>;
@@ -67,6 +71,8 @@ export function AdminOrdersPanel({
   soundEnabled,
   busyOrderId,
   onToggleSound,
+  onTestBell,
+  onOpenSales,
   onRefresh,
   onChangeStatus,
   onDeleteOrder,
@@ -76,12 +82,34 @@ export function AdminOrdersPanel({
   const currencyLabel = lang === 'ar' ? 'ر.س' : 'SAR';
 
   const counts = useMemo(() => {
+    const now = new Date();
+    const todayY = now.getFullYear();
+    const todayM = now.getMonth();
+    const todayD = now.getDate();
+
     const newCount = orders.filter((o) => o.status === 'new').length;
     const prepCount = orders.filter((o) => o.status === 'preparing').length;
     const readyCount = orders.filter((o) => o.status === 'ready').length;
     const completedCount = orders.filter(
       (o) => o.status === 'completed' || o.status === 'cancelled'
     ).length;
+
+    let todayRevenue = 0;
+    let todayOrdersCount = 0;
+    for (const o of orders) {
+      if (o.status === 'cancelled') continue;
+      const d = new Date(o.createdAt);
+      if (
+        !Number.isNaN(d.getTime()) &&
+        d.getFullYear() === todayY &&
+        d.getMonth() === todayM &&
+        d.getDate() === todayD
+      ) {
+        todayRevenue += o.totalAmount;
+        todayOrdersCount += 1;
+      }
+    }
+
     return {
       active: newCount + prepCount + readyCount,
       new: newCount,
@@ -89,6 +117,8 @@ export function AdminOrdersPanel({
       ready: readyCount,
       completed: completedCount,
       all: orders.length,
+      todayRevenue: Number(todayRevenue.toFixed(2)),
+      todayOrdersCount,
     };
   }, [orders]);
 
@@ -150,13 +180,24 @@ export function AdminOrdersPanel({
               <span>
                 {soundEnabled
                   ? lang === 'ar'
-                    ? 'التنبيه الصوتي مفعّل'
-                    : 'Sound On'
+                    ? 'جرس الطلبات مفعّل'
+                    : 'Order Bell On'
                   : lang === 'ar'
-                  ? 'التنبيه الصوتي مكتوم'
-                  : 'Sound Off'}
+                  ? 'جرس الطلبات مكتوم'
+                  : 'Order Bell Off'}
               </span>
             </button>
+
+            {onTestBell && (
+              <button
+                type="button"
+                onClick={onTestBell}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-white text-[#111113] border border-[#E6E6E8] hover:border-[#111113] rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <BellRing className="w-3.5 h-3.5" />
+                <span>{lang === 'ar' ? 'تجربة الجرس' : 'Test Bell'}</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -182,7 +223,7 @@ export function AdminOrdersPanel({
         </div>
 
         {/* Summary Strip */}
-        <div className="grid grid-cols-3 gap-3 pt-3 border-t border-[#F0F0F2]">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-[#F0F0F2]">
           <div className="bg-[#FAFAFA] border border-[#E6E6E8] rounded-lg p-3">
             <div className="text-[11px] text-[#71717A]">{lang === 'ar' ? 'طلبات جديدة' : 'New'}</div>
             <div className="font-mono-num text-2xl font-bold text-[#111113] mt-0.5">{counts.new}</div>
@@ -199,10 +240,24 @@ export function AdminOrdersPanel({
             <div className="text-[11px] text-[#71717A]">
               {lang === 'ar' ? 'جاهز للاستلام' : 'Ready'}
             </div>
-            <div className="font-mono-num text-2xl font-bold text-[#111113] mt-0.5">
+            <div className="font-mono-num text-2xl font-bold text-emerald-700 mt-0.5">
               {counts.ready}
             </div>
           </div>
+          <button
+            type="button"
+            onClick={onOpenSales}
+            className="text-start bg-[#111113] hover:bg-[#27272A] text-white rounded-lg p-3 transition-colors cursor-pointer"
+          >
+            <div className="flex items-center justify-between gap-1 text-[11px] text-white/75">
+              <span>{lang === 'ar' ? 'مبيعات اليوم' : "Today's Sales"}</span>
+              <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+            </div>
+            <div className="font-mono-num text-2xl font-bold mt-0.5 truncate">
+              {counts.todayRevenue}{' '}
+              <span className="text-xs font-semibold text-white/75">{currencyLabel}</span>
+            </div>
+          </button>
         </div>
 
         {/* Filter Tabs */}
@@ -444,10 +499,14 @@ export function AdminOrdersPanel({
                         type="button"
                         disabled={isBusy}
                         onClick={() => void onChangeStatus(order.id, 'ready')}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#111113] hover:bg-[#27272A] disabled:opacity-60 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
                       >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>{lang === 'ar' ? 'جاهز للاستلام' : 'Mark Ready'}</span>
+                        <BellRing className="w-3.5 h-3.5" />
+                        <span>
+                          {lang === 'ar'
+                            ? 'جاهز · تنبيه العميل'
+                            : 'Mark Ready · Buzz Customer'}
+                        </span>
                       </button>
                     )}
 

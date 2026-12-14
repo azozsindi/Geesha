@@ -1,0 +1,425 @@
+import { useMemo, useState } from 'react';
+import {
+  Award,
+  BarChart3,
+  Check,
+  Copy,
+  Receipt,
+  RefreshCw,
+  ShoppingBag,
+  TrendingUp,
+} from 'lucide-react';
+import type { CustomerOrder, Language } from '../types/menu';
+
+type SalesPeriod = 'today' | 'yesterday' | 'week' | 'all';
+
+interface AdminSalesSummaryProps {
+  lang: Language;
+  orders: CustomerOrder[];
+  loading: boolean;
+  onRefresh: () => void;
+}
+
+interface TopItemStat {
+  key: string;
+  nameAr: string;
+  nameEn: string;
+  quantity: number;
+  revenue: number;
+}
+
+function getLocalDayKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function isOrderInPeriod(iso: string, period: SalesPeriod): boolean {
+  if (period === 'all') return true;
+  const orderDate = new Date(iso);
+  if (Number.isNaN(orderDate.getTime())) return false;
+
+  const now = new Date();
+  const todayKey = getLocalDayKey(now);
+  const orderKey = getLocalDayKey(orderDate);
+
+  if (period === 'today') {
+    return orderKey === todayKey;
+  }
+  if (period === 'yesterday') {
+    const yesterday = new Date(now);
+    yesterday.setDate(now.getDate() - 1);
+    return orderKey === getLocalDayKey(yesterday);
+  }
+  // Last 7 days inclusive of today
+  const sevenDaysAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
+  return orderDate.getTime() >= sevenDaysAgo.getTime();
+}
+
+function formatMoney(amount: number): string {
+  const rounded = Number(amount.toFixed(2));
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2);
+}
+
+export function AdminSalesSummary({
+  lang,
+  orders,
+  loading,
+  onRefresh,
+}: AdminSalesSummaryProps) {
+  const [period, setPeriod] = useState<SalesPeriod>('today');
+  const [copied, setCopied] = useState(false);
+
+  const currencyLabel = lang === 'ar' ? 'ر.س' : 'SAR';
+
+  const periodOrders = useMemo(
+    () => orders.filter((o) => isOrderInPeriod(o.createdAt, period)),
+    [orders, period]
+  );
+
+  const stats = useMemo(() => {
+    let totalRevenue = 0;
+    let completedRevenue = 0;
+    let completedCount = 0;
+    let activeCount = 0;
+    let cancelledCount = 0;
+    let totalItemsSold = 0;
+
+    const itemMap = new Map<string, TopItemStat>();
+
+    for (const order of periodOrders) {
+      if (order.status === 'cancelled') {
+        cancelledCount += 1;
+        continue;
+      }
+
+      totalRevenue += order.totalAmount;
+      if (order.status === 'completed') {
+        completedCount += 1;
+        completedRevenue += order.totalAmount;
+      } else {
+        activeCount += 1;
+      }
+
+      for (const line of order.items) {
+        totalItemsSold += line.quantity;
+        const flavorSuffixAr =
+          line.cupChoice && line.itemId !== 'prod_signature'
+            ? ` (${line.cupChoice.nameAr})`
+            : '';
+        const flavorSuffixEn =
+          line.cupChoice && line.itemId !== 'prod_signature'
+            ? ` (${line.cupChoice.nameEn})`
+            : '';
+        const key = `${line.kind}:${line.itemId}:${flavorSuffixEn}`;
+        const existing = itemMap.get(key);
+        if (existing) {
+          existing.quantity += line.quantity;
+          existing.revenue += line.lineTotal;
+        } else {
+          itemMap.set(key, {
+            key,
+            nameAr: `${line.nameAr}${flavorSuffixAr}`,
+            nameEn: `${line.nameEn}${flavorSuffixEn}`,
+            quantity: line.quantity,
+            revenue: line.lineTotal,
+          });
+        }
+      }
+    }
+
+    const validOrderCount = completedCount + activeCount;
+    const avgOrderValue = validOrderCount > 0 ? totalRevenue / validOrderCount : 0;
+
+    const topItems = Array.from(itemMap.values()).sort((a, b) => {
+      if (b.quantity !== a.quantity) return b.quantity - a.quantity;
+      return b.revenue - a.revenue;
+    });
+
+    return {
+      totalRevenue,
+      completedRevenue,
+      validOrderCount,
+      completedCount,
+      activeCount,
+      cancelledCount,
+      totalItemsSold,
+      avgOrderValue,
+      topItems,
+    };
+  }, [periodOrders]);
+
+  const periodOptions: { id: SalesPeriod; labelAr: string; labelEn: string }[] = [
+    { id: 'today', labelAr: 'اليوم', labelEn: 'Today' },
+    { id: 'yesterday', labelAr: 'أمس', labelEn: 'Yesterday' },
+    { id: 'week', labelAr: 'آخر 7 أيام', labelEn: 'Last 7 Days' },
+    { id: 'all', labelAr: 'الكل', labelEn: 'All Time' },
+  ];
+
+  const activePeriodLabel =
+    periodOptions.find((p) => p.id === period)?.[lang === 'ar' ? 'labelAr' : 'labelEn'] ?? '';
+
+  const handleCopySummary = async () => {
+    const todayFormatted = new Intl.DateTimeFormat(lang === 'ar' ? 'ar-SA' : 'en-US', {
+      dateStyle: 'medium',
+    }).format(new Date());
+
+    const topLines = stats.topItems
+      .slice(0, 5)
+      .map((item, idx) =>
+        lang === 'ar'
+          ? `${idx + 1}. ${item.nameAr} — ${item.quantity}× (${formatMoney(item.revenue)} ر.س)`
+          : `${idx + 1}. ${item.nameEn} — ${item.quantity}x (${formatMoney(item.revenue)} SAR)`
+      )
+      .join('\n');
+
+    const reportText =
+      lang === 'ar'
+        ? [
+            `تقفيل مبيعات قيشا بايتز (${activePeriodLabel} · ${todayFormatted})`,
+            `────────────────────`,
+            `إجمالي المبيعات: ${formatMoney(stats.totalRevenue)} ر.س`,
+            `الطلبات المحتسبة: ${stats.validOrderCount} (مكتمل: ${stats.completedCount} · نشط: ${stats.activeCount} · ملغي: ${stats.cancelledCount})`,
+            `متوسط الطلب: ${formatMoney(stats.avgOrderValue)} ر.س`,
+            `إجمالي الأصناف المباعة: ${stats.totalItemsSold}`,
+            topLines ? `\nالأكثر مبيعاً:\n${topLines}` : '',
+          ]
+            .filter(Boolean)
+            .join('\n')
+        : [
+            `Geesha's Bite Sales Summary (${activePeriodLabel} · ${todayFormatted})`,
+            `────────────────────`,
+            `Total Revenue: ${formatMoney(stats.totalRevenue)} SAR`,
+            `Orders: ${stats.validOrderCount} (Completed: ${stats.completedCount} · Active: ${stats.activeCount} · Cancelled: ${stats.cancelledCount})`,
+            `Avg Order Value: ${formatMoney(stats.avgOrderValue)} SAR`,
+            `Items Sold: ${stats.totalItemsSold}`,
+            topLines ? `\nTop Selling Items:\n${topLines}` : '',
+          ]
+            .filter(Boolean)
+            .join('\n');
+
+    try {
+      await navigator.clipboard.writeText(reportText);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2200);
+    } catch {
+      // Ignore clipboard permission errors
+    }
+  };
+
+  const maxTopQty = stats.topItems[0]?.quantity ?? 1;
+
+  return (
+    <div className="space-y-5">
+      {/* Header & Period Switcher */}
+      <div className="bg-white border border-[#E6E6E8] rounded-xl p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-bold text-[#111113] flex items-center gap-2">
+              <BarChart3 className="w-5 h-5 text-[#111113]" />
+              <span>
+                {lang === 'ar' ? 'ملخص المبيعات وتقفيل اليومية' : 'Daily Sales & Closing Summary'}
+              </span>
+            </h2>
+            <p className="text-xs text-[#5C5C62] mt-0.5">
+              {lang === 'ar'
+                ? 'إحصائية فورية لإجمالي المبيعات، الطلبات المكتملة، وأكثر الأصناف مبيعاً (تستبعد الطلبات الملغية تلقائياً).'
+                : 'Live revenue, order volume, and bestselling items (cancelled orders are automatically excluded).'}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleCopySummary()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[#111113] hover:bg-[#27272A] text-white rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>
+                {copied
+                  ? lang === 'ar'
+                    ? 'تم نسخ التقرير!'
+                    : 'Report Copied!'
+                  : lang === 'ar'
+                  ? 'نسخ تقرير التقفيل'
+                  : 'Copy Closing Report'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onRefresh}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-white text-[#111113] border border-[#E6E6E8] hover:border-[#111113] rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>{lang === 'ar' ? 'تحديث' : 'Refresh'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Period Filter Buttons */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1 border-t border-[#F0F0F2]">
+          {periodOptions.map((opt) => {
+            const active = period === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setPeriod(opt.id)}
+                className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  active
+                    ? 'bg-[#111113] text-white'
+                    : 'bg-[#FAFAFA] text-[#5C5C62] border border-[#E6E6E8] hover:text-[#111113]'
+                }`}
+              >
+                {lang === 'ar' ? opt.labelAr : opt.labelEn}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* KPI Metrics Grid */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div className="bg-[#111113] text-white rounded-xl p-5 flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-white/75">
+              {lang === 'ar' ? `إجمالي المبيعات (${activePeriodLabel})` : `Total Revenue (${activePeriodLabel})`}
+            </span>
+            <TrendingUp className="w-4 h-4 text-white/70 shrink-0" />
+          </div>
+          <div className="font-mono-num text-3xl font-bold tracking-tight">
+            {formatMoney(stats.totalRevenue)}{' '}
+            <span className="text-sm font-semibold text-white/75">{currencyLabel}</span>
+          </div>
+          <div className="text-[11px] text-white/70 tabular-nums">
+            {lang === 'ar'
+              ? `تم تسليمها: ${formatMoney(stats.completedRevenue)} ${currencyLabel}`
+              : `Completed: ${formatMoney(stats.completedRevenue)} ${currencyLabel}`}
+          </div>
+        </div>
+
+        <div className="bg-white border border-[#E6E6E8] rounded-xl p-5 flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-[#71717A]">
+              {lang === 'ar' ? 'عدد الطلبات' : 'Orders Count'}
+            </span>
+            <Receipt className="w-4 h-4 text-[#71717A] shrink-0" />
+          </div>
+          <div className="font-mono-num text-3xl font-bold text-[#111113]">
+            {stats.validOrderCount}
+          </div>
+          <div className="text-[11px] text-[#5C5C62] tabular-nums">
+            {lang === 'ar'
+              ? `مكتمل: ${stats.completedCount} · نشط: ${stats.activeCount}${
+                  stats.cancelledCount > 0 ? ` · ملغي: ${stats.cancelledCount}` : ''
+                }`
+              : `Done: ${stats.completedCount} · Active: ${stats.activeCount}${
+                  stats.cancelledCount > 0 ? ` · Cancelled: ${stats.cancelledCount}` : ''
+                }`}
+          </div>
+        </div>
+
+        <div className="bg-white border border-[#E6E6E8] rounded-xl p-5 flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-[#71717A]">
+              {lang === 'ar' ? 'متوسط قيمة الطلب' : 'Avg Order Value'}
+            </span>
+            <BarChart3 className="w-4 h-4 text-[#71717A] shrink-0" />
+          </div>
+          <div className="font-mono-num text-3xl font-bold text-[#111113]">
+            {formatMoney(stats.avgOrderValue)}{' '}
+            <span className="text-sm font-semibold text-[#5C5C62]">{currencyLabel}</span>
+          </div>
+          <div className="text-[11px] text-[#5C5C62]">
+            {lang === 'ar' ? 'لكل طلب غير ملغي' : 'Per valid order'}
+          </div>
+        </div>
+
+        <div className="bg-white border border-[#E6E6E8] rounded-xl p-5 flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-[#71717A]">
+              {lang === 'ar' ? 'إجمالي الأصناف المباعة' : 'Items Sold'}
+            </span>
+            <ShoppingBag className="w-4 h-4 text-[#71717A] shrink-0" />
+          </div>
+          <div className="font-mono-num text-3xl font-bold text-[#111113]">
+            {stats.totalItemsSold}
+          </div>
+          <div className="text-[11px] text-[#5C5C62]">
+            {lang === 'ar'
+              ? `${stats.topItems.length} أصناف مختلفة`
+              : `${stats.topItems.length} distinct items`}
+          </div>
+        </div>
+      </div>
+
+      {/* Top Selling Items Leaderboard */}
+      <div className="bg-white border border-[#E6E6E8] rounded-xl p-5 space-y-4">
+        <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#F0F0F2]">
+          <div className="flex items-center gap-2">
+            <Award className="w-4 h-4 text-[#111113]" />
+            <h3 className="text-base font-bold text-[#111113]">
+              {lang === 'ar' ? 'الأصناف الأكثر مبيعاً' : 'Top Selling Items'}
+            </h3>
+          </div>
+          <span className="text-xs text-[#71717A] tabular-nums">{activePeriodLabel}</span>
+        </div>
+
+        {stats.topItems.length === 0 ? (
+          <div className="py-8 text-center space-y-1.5">
+            <p className="text-sm font-semibold text-[#111113]">
+              {lang === 'ar' ? 'لا توجد مبيعات مسجلة في هذه الفترة بعد' : 'No sales recorded in this period yet'}
+            </p>
+            <p className="text-xs text-[#71717A]">
+              {lang === 'ar'
+                ? 'بمجرد وصول طلبات من العملاء ستظهر إحصائيات المبيعات والأكثر طلباً هنا تلقائياً.'
+                : 'Once customer orders come in, sales stats and bestsellers will appear here automatically.'}
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3.5">
+            {stats.topItems.slice(0, 10).map((item, idx) => {
+              const barPct = Math.max(8, Math.round((item.quantity / maxTopQty) * 100));
+              return (
+                <div key={item.key} className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-3 text-sm">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`font-mono-num text-xs font-bold w-6 h-6 rounded-md flex items-center justify-center shrink-0 ${
+                          idx === 0
+                            ? 'bg-[#111113] text-white'
+                            : 'bg-[#F4F4F5] text-[#5C5C62]'
+                        }`}
+                      >
+                        {idx + 1}
+                      </span>
+                      <span className="font-semibold text-[#111113] truncate">
+                        {lang === 'ar' ? item.nameAr : item.nameEn}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-3 shrink-0 tabular-nums">
+                      <span className="font-mono-num text-xs font-semibold text-[#5C5C62]">
+                        {item.quantity}×
+                      </span>
+                      <span className="font-mono-num text-sm font-bold text-[#111113] min-w-[72px] text-end">
+                        {formatMoney(item.revenue)} {currencyLabel}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="h-1.5 w-full bg-[#F4F4F5] rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-[#111113] rounded-full transition-all duration-300"
+                      style={{ width: `${barPct}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

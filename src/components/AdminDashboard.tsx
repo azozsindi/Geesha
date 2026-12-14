@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  BarChart3,
   BellRing,
   Check,
   CheckCircle2,
@@ -73,14 +74,20 @@ import {
   fetchAdminOrders,
   updateAdminOrderStatus,
 } from '../lib/orderService';
+import {
+  bindAutoAudioUnlock,
+  playAdminNewOrderBell,
+  unlockAudioAlerts,
+} from '../lib/alertSound';
 import { ProductImage } from './ProductImage';
 import { BrandLogo } from './BrandLogo';
 import { QrStudioPanel } from './QrStudioPanel';
 import { CustomerMenuView } from './CustomerMenuView';
 import { PrintableMenuModal } from './PrintableMenuModal';
 import { AdminOrdersPanel } from './AdminOrdersPanel';
+import { AdminSalesSummary } from './AdminSalesSummary';
 
-type AdminTab = 'orders' | 'products' | 'categories' | 'modifiers' | 'qr' | 'publish';
+type AdminTab = 'orders' | 'sales' | 'products' | 'categories' | 'modifiers' | 'qr' | 'publish';
 
 interface AdminDashboardProps {
   lang: Language;
@@ -123,38 +130,24 @@ export function AdminDashboard({
   const [ordersError, setOrdersError] = useState<string | null>(null);
   const [ephemeralStorage, setEphemeralStorage] = useState(false);
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
-  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    return window.localStorage.getItem('geesha_admin_sound_enabled') !== 'false';
+  });
   const seenOrderIdsRef = useRef<Set<string> | null>(null);
 
-  const playNewOrderChime = useCallback(() => {
-    try {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      const now = ctx.currentTime;
-      const playTone = (freq: number, start: number, duration: number) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, start);
-        gain.gain.setValueAtTime(0.14, start);
-        gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(start);
-        osc.stop(start + duration);
-      };
-      playTone(880, now, 0.16);
-      playTone(1174.66, now + 0.17, 0.24);
-      window.setTimeout(() => {
-        void ctx.close().catch(() => {});
-      }, 600);
-    } catch {
-      // Ignore autoplay restrictions before user interaction
-    }
+  // Unlock browser Web Audio on first tap/click anywhere in Admin so new-order bell never fails
+  useEffect(() => {
+    return bindAutoAudioUnlock();
   }, []);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('geesha_admin_sound_enabled', soundEnabled ? 'true' : 'false');
+    } catch {
+      // Ignore storage errors
+    }
+  }, [soundEnabled]);
 
   const loadOrders = useCallback(
     async (silent = false) => {
@@ -168,7 +161,7 @@ export function AdminDashboard({
             (o) => o.status === 'new' && !seenOrderIdsRef.current!.has(o.id)
           );
           if (hasBrandNew && soundEnabled) {
-            playNewOrderChime();
+            playAdminNewOrderBell();
           }
         }
         seenOrderIdsRef.current = new Set(incomingOrders.map((o) => o.id));
@@ -188,7 +181,7 @@ export function AdminDashboard({
         if (!silent) setOrdersLoading(false);
       }
     },
-    [lang, playNewOrderChime, soundEnabled, user]
+    [lang, soundEnabled, user]
   );
 
   useEffect(() => {
@@ -443,6 +436,7 @@ export function AdminDashboard({
       return;
     }
 
+    unlockAudioAlerts();
     setAuthSubmitting(true);
     try {
       if (isFirstRunSetup) {
@@ -1021,6 +1015,11 @@ export function AdminDashboard({
       icon: BellRing,
       badgeCount: activeOrdersCount,
     },
+    {
+      id: 'sales',
+      label: lang === 'ar' ? 'ملخص المبيعات' : 'Sales Summary',
+      icon: BarChart3,
+    },
     { id: 'products', label: t(lang, 'tabProducts'), icon: Package },
     { id: 'categories', label: t(lang, 'tabCategories'), icon: FolderKanban },
     { id: 'modifiers', label: t(lang, 'tabModifiers'), icon: Sliders },
@@ -1253,11 +1252,33 @@ export function AdminDashboard({
             ephemeralStorage={ephemeralStorage}
             soundEnabled={soundEnabled}
             busyOrderId={busyOrderId}
-            onToggleSound={() => setSoundEnabled((prev) => !prev)}
+            onToggleSound={() => {
+              unlockAudioAlerts();
+              setSoundEnabled((prev) => {
+                const next = !prev;
+                if (next) playAdminNewOrderBell();
+                return next;
+              });
+            }}
+            onTestBell={() => {
+              unlockAudioAlerts();
+              playAdminNewOrderBell();
+            }}
+            onOpenSales={() => setActiveTab('sales')}
             onRefresh={() => void loadOrders(false)}
             onChangeStatus={handleOrderStatusChange}
             onDeleteOrder={handleDeleteOrder}
             onClearCompleted={handleClearCompletedOrders}
+          />
+        )}
+
+        {/* TAB 0.5: DAILY SALES SUMMARY */}
+        {activeTab === 'sales' && (
+          <AdminSalesSummary
+            lang={lang}
+            orders={orders}
+            loading={ordersLoading}
+            onRefresh={() => void loadOrders(false)}
           />
         )}
 

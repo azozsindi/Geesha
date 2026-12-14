@@ -42,7 +42,15 @@ export function PrintableMenuModal({
 
   const qrTargetUrl = useMemo(() => {
     if (typeof window === 'undefined') return PRODUCTION_MENU_URL;
-    return `${window.location.origin}/`;
+    const origin = window.location.origin;
+    if (
+      origin.includes('ais-dev-') ||
+      origin.includes('localhost') ||
+      origin.includes('127.0.0.1')
+    ) {
+      return PRODUCTION_MENU_URL;
+    }
+    return `${origin}/`;
   }, []);
 
   useEffect(() => {
