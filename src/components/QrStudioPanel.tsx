@@ -20,15 +20,6 @@ export function QrStudioPanel({ lang, onOpenQrMenu }: QrStudioPanelProps) {
 
   const baseUrl = useMemo(() => {
     if (typeof window === 'undefined') return PRODUCTION_BASE_URL;
-    const host = window.location.hostname;
-    if (
-      host === 'localhost' ||
-      host === '127.0.0.1' ||
-      host.includes('run.app') ||
-      host === 'geesha.vercel.app'
-    ) {
-      return PRODUCTION_BASE_URL;
-    }
     return window.location.origin;
   }, []);
 

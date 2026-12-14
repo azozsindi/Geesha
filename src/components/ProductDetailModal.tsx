@@ -363,7 +363,9 @@ export function ProductDetailModal({
                     ? lang === 'ar'
                       ? 'اختر الكوب (700 مل)'
                       : 'Choose Cup (700 ml)'
-                    : t(lang, 'flavorsTitle')}
+                    : lang === 'ar'
+                    ? 'اختر النكهة'
+                    : 'Choose Flavor'}
                 </h3>
                 <span className="text-[11px] font-medium text-[#71717A]">
                   {lang === 'ar' ? 'اختيار واحد' : 'Pick 1'}

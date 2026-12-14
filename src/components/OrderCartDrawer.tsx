@@ -333,7 +333,13 @@ export function OrderCartDrawer({
                       <div className="text-xs text-[#5C5C62] mt-0.5">
                         {line.cupChoice && (
                           <span>
-                            {lang === 'ar' ? 'الكوب: ' : 'Cup: '}
+                            {line.bowlChoice || line.itemId === 'prod_signature'
+                              ? lang === 'ar'
+                                ? 'الكوب: '
+                                : 'Cup: '
+                              : lang === 'ar'
+                              ? 'النكهة: '
+                              : 'Flavor: '}
                             {lang === 'ar' ? line.cupChoice.nameAr : line.cupChoice.nameEn}
                           </span>
                         )}
@@ -436,7 +442,13 @@ export function OrderCartDrawer({
                         <div className="text-xs text-[#5C5C62] mt-0.5">
                           {item.cupChoice && (
                             <span>
-                              {lang === 'ar' ? 'الكوب: ' : 'Cup: '}
+                              {item.bowlChoice || item.itemId === 'prod_signature'
+                                ? lang === 'ar'
+                                  ? 'الكوب: '
+                                  : 'Cup: '
+                                : lang === 'ar'
+                                ? 'النكهة: '
+                                : 'Flavor: '}
                               {lang === 'ar' ? item.cupChoice.nameAr : item.cupChoice.nameEn}
                             </span>
                           )}

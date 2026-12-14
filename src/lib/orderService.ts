@@ -74,9 +74,15 @@ export async function fetchAdminOrders(): Promise<{
   orders: CustomerOrder[];
   activeCount: number;
   newCount: number;
+  ephemeralStorage?: boolean;
 }> {
   const res = await adminOrderFetch('/api/admin/orders', { cache: 'no-store' });
-  return parseJson<{ orders: CustomerOrder[]; activeCount: number; newCount: number }>(res);
+  return parseJson<{
+    orders: CustomerOrder[];
+    activeCount: number;
+    newCount: number;
+    ephemeralStorage?: boolean;
+  }>(res);
 }
 
 export async function updateAdminOrderStatus(

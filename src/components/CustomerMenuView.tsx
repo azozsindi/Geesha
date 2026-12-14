@@ -747,6 +747,16 @@ export function CustomerMenuView({
                         product.price !== null &&
                         product.largePrice !== null &&
                         product.largePrice !== undefined;
+                      const productFlavors = modifiers
+                        .filter(
+                          (m) =>
+                            m.active &&
+                            m.isApproved &&
+                            m.type === 'flavor' &&
+                            m.productIds.includes(product.id)
+                        )
+                        .sort((a, b) => a.sortOrder - b.sortOrder);
+                      const hasFlavorChoice = productFlavors.length > 0;
 
                       return (
                         <article
@@ -800,6 +810,17 @@ export function CustomerMenuView({
                               {description && (
                                 <p className="text-xs sm:text-sm text-[#5C5C62] mt-2 line-clamp-3 leading-relaxed">
                                   {description}
+                                </p>
+                              )}
+
+                              {hasFlavorChoice && (
+                                <p className="text-xs text-[#111113] font-medium mt-2">
+                                  <span className="text-[#71717A] font-normal">
+                                    {lang === 'ar' ? 'النكهات: ' : 'Flavors: '}
+                                  </span>
+                                  {productFlavors
+                                    .map((f) => (lang === 'ar' ? f.nameAr : f.nameEn))
+                                    .join(' · ')}
                                 </p>
                               )}
 
@@ -886,51 +907,67 @@ export function CustomerMenuView({
                                 )}
 
                                 {orderingEnabled && product.available && product.price !== null ? (
-                                  (() => {
-                                    const pKey = `product|${product.id}|standard|||`;
-                                    const inCart = cart.find((c) => c.cartKey === pKey);
-                                    if (inCart) {
+                                  hasFlavorChoice ? (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setSelectedProduct(product);
+                                      }}
+                                      className="inline-flex items-center gap-1 px-3.5 py-2 bg-[#111113] hover:bg-[#27272A] text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                                    >
+                                      <Plus className="w-3.5 h-3.5" />
+                                      <span>
+                                        {lang === 'ar' ? 'اختر النكهة' : 'Choose Flavor'}
+                                      </span>
+                                    </button>
+                                  ) : (
+                                    (() => {
+                                      const pKey = `product|${product.id}|standard|||`;
+                                      const inCart = cart.find((c) => c.cartKey === pKey);
+                                      if (inCart) {
+                                        return (
+                                          <div
+                                            className="flex items-center gap-1.5"
+                                            onClick={(e) => e.stopPropagation()}
+                                          >
+                                            <button
+                                              type="button"
+                                              onClick={() => handleUpdateCartQty(pKey, -1)}
+                                              aria-label={lang === 'ar' ? 'تقليل' : 'Decrease'}
+                                              className="w-8 h-8 rounded-lg border border-[#E6E6E8] bg-[#FAFAFA] hover:border-[#111113] flex items-center justify-center text-[#111113] cursor-pointer"
+                                            >
+                                              <Minus className="w-3.5 h-3.5" />
+                                            </button>
+                                            <span className="font-mono-num w-5 text-center text-xs font-bold text-[#111113]">
+                                              {inCart.quantity}
+                                            </span>
+                                            <button
+                                              type="button"
+                                              onClick={() => handleUpdateCartQty(pKey, 1)}
+                                              aria-label={lang === 'ar' ? 'زيادة' : 'Increase'}
+                                              className="w-8 h-8 rounded-lg bg-[#111113] text-white hover:bg-[#27272A] flex items-center justify-center cursor-pointer"
+                                            >
+                                              <Plus className="w-3.5 h-3.5" />
+                                            </button>
+                                          </div>
+                                        );
+                                      }
                                       return (
-                                        <div
-                                          className="flex items-center gap-1.5"
-                                          onClick={(e) => e.stopPropagation()}
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleQuickAddProduct(product, 'standard');
+                                          }}
+                                          className="inline-flex items-center gap-1 px-3.5 py-2 bg-[#111113] hover:bg-[#27272A] text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
                                         >
-                                          <button
-                                            type="button"
-                                            onClick={() => handleUpdateCartQty(pKey, -1)}
-                                            aria-label={lang === 'ar' ? 'تقليل' : 'Decrease'}
-                                            className="w-8 h-8 rounded-lg border border-[#E6E6E8] bg-[#FAFAFA] hover:border-[#111113] flex items-center justify-center text-[#111113] cursor-pointer"
-                                          >
-                                            <Minus className="w-3.5 h-3.5" />
-                                          </button>
-                                          <span className="font-mono-num w-5 text-center text-xs font-bold text-[#111113]">
-                                            {inCart.quantity}
-                                          </span>
-                                          <button
-                                            type="button"
-                                            onClick={() => handleUpdateCartQty(pKey, 1)}
-                                            aria-label={lang === 'ar' ? 'زيادة' : 'Increase'}
-                                            className="w-8 h-8 rounded-lg bg-[#111113] text-white hover:bg-[#27272A] flex items-center justify-center cursor-pointer"
-                                          >
-                                            <Plus className="w-3.5 h-3.5" />
-                                          </button>
-                                        </div>
+                                          <Plus className="w-3.5 h-3.5" />
+                                          <span>{lang === 'ar' ? 'إضافة للطلب' : 'Add'}</span>
+                                        </button>
                                       );
-                                    }
-                                    return (
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          handleQuickAddProduct(product, 'standard');
-                                        }}
-                                        className="inline-flex items-center gap-1 px-3.5 py-2 bg-[#111113] hover:bg-[#27272A] text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                                      >
-                                        <Plus className="w-3.5 h-3.5" />
-                                        <span>{lang === 'ar' ? 'إضافة للطلب' : 'Add'}</span>
-                                      </button>
-                                    );
-                                  })()
+                                    })()
+                                  )
                                 ) : (
                                   <span className="text-xs font-medium text-[#71717A] group-hover:text-[#111113] transition-colors shrink-0">
                                     {lang === 'ar' ? 'التفاصيل' : 'Details'}

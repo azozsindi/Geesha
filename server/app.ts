@@ -388,37 +388,135 @@ function saveMenuStore(store: MenuStore): void {
   }
 }
 
-let cachedOrdersStore: OrdersStore | null = null;
+const ORDERS_KV_KEY = 'geesha_bite_orders_v1';
 
-function getOrdersStore(): OrdersStore {
-  if (cachedOrdersStore) return cachedOrdersStore;
+function getRemoteKvConfig(): { url: string; token: string } | null {
+  const rawUrl = (
+    process.env.KV_REST_API_URL ||
+    process.env.UPSTASH_REDIS_REST_URL ||
+    ''
+  ).trim();
+  const token = (
+    process.env.KV_REST_API_TOKEN ||
+    process.env.UPSTASH_REDIS_REST_TOKEN ||
+    ''
+  ).trim();
+  if (!rawUrl || !token) return null;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return null;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '::1' ||
+      host === '169.254.169.254' ||
+      host.startsWith('10.') ||
+      host.startsWith('192.168.') ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
+    ) {
+      return null;
+    }
+    return { url: rawUrl.replace(/\/+$/, ''), token };
+  } catch {
+    return null;
+  }
+}
+
+async function kvGetOrders(): Promise<OrdersStore | null> {
+  const cfg = getRemoteKvConfig();
+  if (!cfg) return null;
+  const res = await fetch(`${cfg.url}/get/${encodeURIComponent(ORDERS_KV_KEY)}`, {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${cfg.token}` },
+  });
+  if (!res.ok) return null;
+  const body = (await res.json()) as { result?: string | null };
+  if (!body.result || typeof body.result !== 'string') return null;
+  const parsed = JSON.parse(body.result) as Partial<OrdersStore>;
+  if (Array.isArray(parsed.orders) && typeof parsed.nextOrderNumber === 'number') {
+    return {
+      nextOrderNumber: Math.max(101, Math.floor(parsed.nextOrderNumber)),
+      orders: parsed.orders,
+    };
+  }
+  return null;
+}
+
+async function kvSetOrders(store: OrdersStore): Promise<void> {
+  const cfg = getRemoteKvConfig();
+  if (!cfg) return;
+  await fetch(cfg.url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${cfg.token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(['SET', ORDERS_KV_KEY, JSON.stringify(store)]),
+  });
+}
+
+let cachedOrdersStore: OrdersStore | null = null;
+let cachedOrdersMtimeMs = 0;
+
+function readOrdersFromDisk(): OrdersStore {
   try {
     if (fs.existsSync(ORDERS_STORE_PATH)) {
+      const stat = fs.statSync(ORDERS_STORE_PATH);
+      if (cachedOrdersStore && stat.mtimeMs === cachedOrdersMtimeMs) {
+        return cachedOrdersStore;
+      }
       const parsed = JSON.parse(fs.readFileSync(ORDERS_STORE_PATH, 'utf8')) as Partial<OrdersStore>;
       if (Array.isArray(parsed.orders) && typeof parsed.nextOrderNumber === 'number') {
         cachedOrdersStore = {
           nextOrderNumber: Math.max(101, Math.floor(parsed.nextOrderNumber)),
           orders: parsed.orders,
         };
+        cachedOrdersMtimeMs = stat.mtimeMs;
         return cachedOrdersStore;
       }
     }
   } catch {
-    // Fall back to empty store if unreadable
+    // Fall back to cached/empty store if unreadable
   }
-  cachedOrdersStore = { nextOrderNumber: 101, orders: [] };
+  if (!cachedOrdersStore) {
+    cachedOrdersStore = { nextOrderNumber: 101, orders: [] };
+  }
   return cachedOrdersStore;
 }
 
-function saveOrdersStore(store: OrdersStore): void {
+async function loadOrdersStore(): Promise<OrdersStore> {
+  if (getRemoteKvConfig()) {
+    try {
+      const remote = await kvGetOrders();
+      if (remote) {
+        cachedOrdersStore = remote;
+        return remote;
+      }
+    } catch {
+      // Fall back to local store if KV request fails transiently
+    }
+  }
+  return readOrdersFromDisk();
+}
+
+async function persistOrdersStore(store: OrdersStore): Promise<void> {
   if (store.orders.length > MAX_STORED_ORDERS) {
     store.orders = store.orders.slice(0, MAX_STORED_ORDERS);
   }
   cachedOrdersStore = store;
   try {
     writeJsonAtomic(ORDERS_STORE_PATH, store);
+    cachedOrdersMtimeMs = fs.statSync(ORDERS_STORE_PATH).mtimeMs;
   } catch {
     // Keep in-memory store updated even if disk is read-only
+  }
+  if (getRemoteKvConfig()) {
+    try {
+      await kvSetOrders(store);
+    } catch {
+      // Do not crash order creation if remote KV write fails transiently
+    }
   }
 }
 
@@ -1101,7 +1199,8 @@ export function createApiApp(): Express {
   // Public Customer Ordering & Status Tracking Routes
   // ==========================================================================
 
-  app.post('/api/orders', (req: Request, res: Response) => {
+  app.post('/api/orders', async (req: Request, res: Response, next: NextFunction) => {
+    try {
     const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
     if (!checkOrderRateLimit(clientIp)) {
       res.status(429).json({ error: 'TOO_MANY_ORDERS' });
@@ -1277,7 +1376,7 @@ export function createApiApp(): Express {
       validatedLines.reduce((sum, line) => sum + line.lineTotal, 0).toFixed(2)
     );
     const now = new Date().toISOString();
-    const ordersStore = getOrdersStore();
+    const ordersStore = await loadOrdersStore();
     const orderNumber = ordersStore.nextOrderNumber;
     ordersStore.nextOrderNumber = orderNumber + 1;
 
@@ -1298,89 +1397,126 @@ export function createApiApp(): Express {
     };
 
     ordersStore.orders.unshift(record);
-    saveOrdersStore(ordersStore);
+    await persistOrdersStore(ordersStore);
 
     res.status(201).json({
       order: toPublicOrder(record),
       trackingToken,
     });
+    } catch (err) {
+      next(err);
+    }
   });
 
   // Token-gated live status check (returns ONLY status + order number, zero customer PII)
-  app.get('/api/orders/:id/status', (req: Request, res: Response) => {
-    const token = typeof req.query.token === 'string' ? req.query.token.trim() : '';
-    if (!token) {
-      res.status(401).json({ error: 'MISSING_TOKEN' });
-      return;
+  app.get('/api/orders/:id/status', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const token = typeof req.query.token === 'string' ? req.query.token.trim() : '';
+      if (!token) {
+        res.status(401).json({ error: 'MISSING_TOKEN' });
+        return;
+      }
+      const ordersStore = await loadOrdersStore();
+      const found = ordersStore.orders.find((o) => o.id === req.params.id);
+      if (!found || !safeEqualString(token, found.trackingToken)) {
+        res.status(404).json({ error: 'ORDER_NOT_FOUND' });
+        return;
+      }
+      res.json({
+        id: found.id,
+        orderNumber: found.orderNumber,
+        status: found.status,
+        updatedAt: found.updatedAt,
+      });
+    } catch (err) {
+      next(err);
     }
-    const ordersStore = getOrdersStore();
-    const found = ordersStore.orders.find((o) => o.id === req.params.id);
-    if (!found || !safeEqualString(token, found.trackingToken)) {
-      res.status(404).json({ error: 'ORDER_NOT_FOUND' });
-      return;
-    }
-    res.json({
-      id: found.id,
-      orderNumber: found.orderNumber,
-      status: found.status,
-      updatedAt: found.updatedAt,
-    });
   });
 
   // ==========================================================================
   // Protected Admin Incoming Orders API Routes
   // ==========================================================================
 
-  app.get('/api/admin/orders', requireAdmin, (_req: AuthedRequest, res: Response) => {
-    const ordersStore = getOrdersStore();
-    const orders = ordersStore.orders.map(toPublicOrder);
-    const activeCount = orders.filter(
-      (o) => o.status === 'new' || o.status === 'preparing' || o.status === 'ready'
-    ).length;
-    const newCount = orders.filter((o) => o.status === 'new').length;
-    res.json({ orders, activeCount, newCount });
-  });
+  app.get(
+    '/api/admin/orders',
+    requireAdmin,
+    async (_req: AuthedRequest, res: Response, next: NextFunction) => {
+      try {
+        const ordersStore = await loadOrdersStore();
+        const orders = ordersStore.orders.map(toPublicOrder);
+        const activeCount = orders.filter(
+          (o) => o.status === 'new' || o.status === 'preparing' || o.status === 'ready'
+        ).length;
+        const newCount = orders.filter((o) => o.status === 'new').length;
+        const ephemeralStorage = Boolean(process.env.VERCEL === '1' && !getRemoteKvConfig());
+        res.json({ orders, activeCount, newCount, ephemeralStorage });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
 
-  app.patch('/api/admin/orders/:id/status', requireAdmin, (req: AuthedRequest, res: Response) => {
-    const nextStatus = typeof req.body?.status === 'string' ? (req.body.status as OrderStatus) : null;
-    if (!nextStatus || !VALID_ORDER_STATUSES.has(nextStatus)) {
-      res.status(400).json({ error: 'INVALID_STATUS' });
-      return;
+  app.patch(
+    '/api/admin/orders/:id/status',
+    requireAdmin,
+    async (req: AuthedRequest, res: Response, next: NextFunction) => {
+      try {
+        const nextStatus =
+          typeof req.body?.status === 'string' ? (req.body.status as OrderStatus) : null;
+        if (!nextStatus || !VALID_ORDER_STATUSES.has(nextStatus)) {
+          res.status(400).json({ error: 'INVALID_STATUS' });
+          return;
+        }
+        const ordersStore = await loadOrdersStore();
+        const target = ordersStore.orders.find((o) => o.id === req.params.id);
+        if (!target) {
+          res.status(404).json({ error: 'ORDER_NOT_FOUND' });
+          return;
+        }
+        target.status = nextStatus;
+        target.updatedAt = new Date().toISOString();
+        await persistOrdersStore(ordersStore);
+        res.json({ order: toPublicOrder(target) });
+      } catch (err) {
+        next(err);
+      }
     }
-    const ordersStore = getOrdersStore();
-    const target = ordersStore.orders.find((o) => o.id === req.params.id);
-    if (!target) {
-      res.status(404).json({ error: 'ORDER_NOT_FOUND' });
-      return;
-    }
-    target.status = nextStatus;
-    target.updatedAt = new Date().toISOString();
-    saveOrdersStore(ordersStore);
-    res.json({ order: toPublicOrder(target) });
-  });
+  );
 
-  app.delete('/api/admin/orders/:id', requireAdmin, (req: AuthedRequest, res: Response) => {
-    const ordersStore = getOrdersStore();
-    const before = ordersStore.orders.length;
-    ordersStore.orders = ordersStore.orders.filter((o) => o.id !== req.params.id);
-    if (ordersStore.orders.length === before) {
-      res.status(404).json({ error: 'ORDER_NOT_FOUND' });
-      return;
+  app.delete(
+    '/api/admin/orders/:id',
+    requireAdmin,
+    async (req: AuthedRequest, res: Response, next: NextFunction) => {
+      try {
+        const ordersStore = await loadOrdersStore();
+        const before = ordersStore.orders.length;
+        ordersStore.orders = ordersStore.orders.filter((o) => o.id !== req.params.id);
+        if (ordersStore.orders.length === before) {
+          res.status(404).json({ error: 'ORDER_NOT_FOUND' });
+          return;
+        }
+        await persistOrdersStore(ordersStore);
+        res.json({ ok: true });
+      } catch (err) {
+        next(err);
+      }
     }
-    saveOrdersStore(ordersStore);
-    res.json({ ok: true });
-  });
+  );
 
   app.post(
     '/api/admin/orders/clear-completed',
     requireAdmin,
-    (_req: AuthedRequest, res: Response) => {
-      const ordersStore = getOrdersStore();
-      ordersStore.orders = ordersStore.orders.filter(
-        (o) => o.status !== 'completed' && o.status !== 'cancelled'
-      );
-      saveOrdersStore(ordersStore);
-      res.json({ ok: true });
+    async (_req: AuthedRequest, res: Response, next: NextFunction) => {
+      try {
+        const ordersStore = await loadOrdersStore();
+        ordersStore.orders = ordersStore.orders.filter(
+          (o) => o.status !== 'completed' && o.status !== 'cancelled'
+        );
+        await persistOrdersStore(ordersStore);
+        res.json({ ok: true });
+      } catch (err) {
+        next(err);
+      }
     }
   );
 

@@ -120,6 +120,8 @@ export function AdminDashboard({
   // Incoming Orders live state (auto-refreshed every 4s while signed in)
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
+  const [ordersError, setOrdersError] = useState<string | null>(null);
+  const [ephemeralStorage, setEphemeralStorage] = useState(false);
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const seenOrderIdsRef = useRef<Set<string> | null>(null);
@@ -171,18 +173,29 @@ export function AdminDashboard({
         }
         seenOrderIdsRef.current = new Set(incomingOrders.map((o) => o.id));
         setOrders(incomingOrders);
-      } catch {
-        // Ignore transient poll errors
+        setEphemeralStorage(Boolean(data.ephemeralStorage));
+        setOrdersError(null);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        if (msg !== 'SESSION_EXPIRED') {
+          setOrdersError(
+            lang === 'ar'
+              ? 'تعذّر تحديث قائمة الطلبات حالياً. اضغط «تحديث» لإعادة المحاولة.'
+              : 'Could not refresh orders right now. Click Refresh to try again.'
+          );
+        }
       } finally {
         if (!silent) setOrdersLoading(false);
       }
     },
-    [playNewOrderChime, soundEnabled, user]
+    [lang, playNewOrderChime, soundEnabled, user]
   );
 
   useEffect(() => {
     if (!user) {
       setOrders([]);
+      setOrdersError(null);
+      setEphemeralStorage(false);
       seenOrderIdsRef.current = null;
       return;
     }
@@ -1236,6 +1249,8 @@ export function AdminDashboard({
             lang={lang}
             orders={orders}
             loading={ordersLoading}
+            errorMessage={ordersError}
+            ephemeralStorage={ephemeralStorage}
             soundEnabled={soundEnabled}
             busyOrderId={busyOrderId}
             onToggleSound={() => setSoundEnabled((prev) => !prev)}

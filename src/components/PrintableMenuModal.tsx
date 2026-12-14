@@ -42,15 +42,6 @@ export function PrintableMenuModal({
 
   const qrTargetUrl = useMemo(() => {
     if (typeof window === 'undefined') return PRODUCTION_MENU_URL;
-    const host = window.location.hostname;
-    if (
-      host === 'localhost' ||
-      host === '127.0.0.1' ||
-      host.includes('run.app') ||
-      host === 'geesha.vercel.app'
-    ) {
-      return PRODUCTION_MENU_URL;
-    }
     return `${window.location.origin}/`;
   }, []);
 
@@ -286,27 +277,48 @@ export function PrintableMenuModal({
                 </div>
 
                 <div className="divide-y divide-[#F0F0F2]">
-                  {drinkProds.map((item, idx) => (
-                    <div
-                      key={item.id}
-                      className="py-2 flex items-baseline justify-between gap-2 text-sm"
-                    >
-                      <div className="min-w-0">
-                        <span className="font-mono-num text-xs text-[#71717A] me-1.5">
-                          {idx + 1}.
-                        </span>
-                        <span className="font-bold text-[#111113]">
-                          {lang === 'ar' ? item.nameAr : item.nameEn}
-                        </span>
-                        <span className="text-[11px] font-display text-[#71717A] ms-1.5">
-                          {lang === 'ar' ? item.nameEn : item.nameAr}
+                  {drinkProds.map((item, idx) => {
+                    const drinkFlavors = modifiers
+                      .filter(
+                        (m) =>
+                          m.active &&
+                          m.isApproved &&
+                          m.type === 'flavor' &&
+                          m.productIds.includes(item.id)
+                      )
+                      .sort((a, b) => a.sortOrder - b.sortOrder);
+                    return (
+                      <div
+                        key={item.id}
+                        className="py-2 flex items-baseline justify-between gap-2 text-sm"
+                      >
+                        <div className="min-w-0">
+                          <div>
+                            <span className="font-mono-num text-xs text-[#71717A] me-1.5">
+                              {idx + 1}.
+                            </span>
+                            <span className="font-bold text-[#111113]">
+                              {lang === 'ar' ? item.nameAr : item.nameEn}
+                            </span>
+                            <span className="text-[11px] font-display text-[#71717A] ms-1.5">
+                              {lang === 'ar' ? item.nameEn : item.nameAr}
+                            </span>
+                          </div>
+                          {drinkFlavors.length > 0 && (
+                            <div className="text-[11px] text-[#5C5C62] mt-0.5 ps-4">
+                              {lang === 'ar' ? 'النكهات: ' : 'Flavors: '}
+                              {drinkFlavors
+                                .map((f) => (lang === 'ar' ? f.nameAr : f.nameEn))
+                                .join(' · ')}
+                            </div>
+                          )}
+                        </div>
+                        <span className="font-mono-num font-bold text-[#111113] shrink-0">
+                          {item.price} {currency}
                         </span>
                       </div>
-                      <span className="font-mono-num font-bold text-[#111113] shrink-0">
-                        {item.price} {currency}
-                      </span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
 
                 {/* Official Caffeine Notice */}

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   ChefHat,
   Clock,
@@ -19,6 +20,8 @@ interface AdminOrdersPanelProps {
   lang: Language;
   orders: CustomerOrder[];
   loading: boolean;
+  errorMessage?: string | null;
+  ephemeralStorage?: boolean;
   soundEnabled: boolean;
   busyOrderId: string | null;
   onToggleSound: () => void;
@@ -59,6 +62,8 @@ export function AdminOrdersPanel({
   lang,
   orders,
   loading,
+  errorMessage = null,
+  ephemeralStorage = false,
   soundEnabled,
   busyOrderId,
   onToggleSound,
@@ -222,6 +227,40 @@ export function AdminOrdersPanel({
         </div>
       </div>
 
+      {errorMessage && (
+        <div className="bg-[#111113] text-white rounded-xl p-4 flex items-center justify-between gap-3 text-xs sm:text-sm">
+          <div className="flex items-center gap-2.5">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{errorMessage}</span>
+          </div>
+          <button
+            type="button"
+            onClick={onRefresh}
+            className="px-3 py-1.5 bg-white text-[#111113] text-xs font-bold rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+          >
+            {lang === 'ar' ? 'إعادة المحاولة' : 'Retry'}
+          </button>
+        </div>
+      )}
+
+      {ephemeralStorage && (
+        <div className="bg-white border-2 border-[#111113] rounded-xl p-4 flex items-start gap-3 text-xs sm:text-sm text-[#111113]">
+          <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
+          <div className="space-y-1 leading-relaxed">
+            <div className="font-bold">
+              {lang === 'ar'
+                ? 'تنبيه مهم لاستقبال الطلبات على Vercel'
+                : 'Important Notice for Receiving Orders on Vercel'}
+            </div>
+            <p className="text-[#3F3F46]">
+              {lang === 'ar'
+                ? 'استضافة Vercel تحذف الملفات المؤقتة بين الطلبات، لذلك قد لا تظهر طلبات العملاء هنا تلقائياً إلا بعد ربط قاعدة تخزين سريعة (Upstash Redis) من قسم Storage في لوحة Vercel وإعادة النشر.'
+                : 'Vercel serverless instances do not share temporary disk files across requests. To receive customer orders reliably on Vercel, connect Upstash Redis in Vercel Storage (sets KV_REST_API_URL & KV_REST_API_TOKEN) and redeploy.'}
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Orders List */}
       {filteredOrders.length === 0 ? (
         <div className="bg-white border border-[#E6E6E8] rounded-xl p-10 text-center space-y-2">
@@ -336,7 +375,13 @@ export function AdminOrdersPanel({
                             <div className="text-xs text-[#5C5C62] mt-0.5">
                               {line.cupChoice && (
                                 <span>
-                                  {lang === 'ar' ? 'الكوب: ' : 'Cup: '}
+                                  {line.bowlChoice || line.itemId === 'prod_signature'
+                                    ? lang === 'ar'
+                                      ? 'الكوب: '
+                                      : 'Cup: '
+                                    : lang === 'ar'
+                                    ? 'النكهة: '
+                                    : 'Flavor: '}
                                   {lang === 'ar' ? line.cupChoice.nameAr : line.cupChoice.nameEn}
                                 </span>
                               )}
