@@ -16,7 +16,11 @@ import {
   buildDefaultSettings,
 } from './catalog/defaultMenu';
 import { t } from './i18n/translations';
-import { fetchAdminAuthStatus, subscribeAdminAuth } from './lib/authClient';
+import {
+  fetchAdminAuthStatus,
+  restoreAdminSession,
+  subscribeAdminAuth,
+} from './lib/authClient';
 import { subscribeAdminDraft, subscribePublishedMenu } from './lib/menuService';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { BrandLogo } from './components/BrandLogo';
@@ -118,7 +122,7 @@ function AppContent() {
 
   const refreshAuthStatus = async () => {
     try {
-      const status = await fetchAdminAuthStatus();
+      const [status] = await Promise.all([fetchAdminAuthStatus(), restoreAdminSession()]);
       setAuthStatus(status);
       setAuthApiUnavailable(false);
     } catch {

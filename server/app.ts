@@ -33,6 +33,8 @@ interface StoredAdminAuth {
   username: string;
   salt: string;
   hash: string;
+  recoverySalt?: string;
+  recoveryHash?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -230,6 +232,26 @@ function getSessionSigningKey(storedAuth?: StoredAdminAuth | null): string {
   return EPHEMERAL_FALLBACK_KEY;
 }
 
+function normalizeDigits(input: string): string {
+  return input
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+}
+
+function generateRecoveryCode(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = crypto.randomBytes(12);
+  let raw = '';
+  for (let i = 0; i < 12; i += 1) {
+    raw += alphabet[bytes[i] % alphabet.length];
+  }
+  return `GB-${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8, 12)}`;
+}
+
+function normalizeRecoveryCode(code: string): string {
+  return normalizeDigits(code).toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
 function safeEqualString(a: string, b: string): boolean {
   const hashA = crypto.createHash('sha256').update(a, 'utf8').digest();
   const hashB = crypto.createHash('sha256').update(b, 'utf8').digest();
@@ -300,18 +322,113 @@ function verifySessionToken(token: string, storedAuth?: StoredAdminAuth | null):
   }
 }
 
+const ADMIN_SESSION_COOKIE = 'geesha_admin_session';
+
+function readCookieValue(req: Request, name: string): string | null {
+  const raw = req.headers.cookie;
+  if (!raw) return null;
+  const pairs = raw.split(';');
+  for (const pair of pairs) {
+    const idx = pair.indexOf('=');
+    if (idx <= 0) continue;
+    const key = pair.slice(0, idx).trim();
+    if (key === name) {
+      try {
+        return decodeURIComponent(pair.slice(idx + 1).trim());
+      } catch {
+        return pair.slice(idx + 1).trim();
+      }
+    }
+  }
+  return null;
+}
+
+function isHttpsRequest(req: Request): boolean {
+  return (
+    req.secure ||
+    req.headers['x-forwarded-proto'] === 'https' ||
+    process.env.VERCEL === '1'
+  );
+}
+
+function setAdminSessionCookie(req: Request, res: Response, token: string): void {
+  const maxAgeSec = Math.floor(TOKEN_TTL_MS / 1000);
+  const https = isHttpsRequest(req);
+  const parts = [
+    `${ADMIN_SESSION_COOKIE}=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    `Max-Age=${maxAgeSec}`,
+    https ? 'SameSite=None' : 'SameSite=Lax',
+  ];
+  if (https) {
+    parts.push('Secure', 'Partitioned');
+  }
+  res.setHeader('Set-Cookie', parts.join('; '));
+}
+
+function clearAdminSessionCookie(req: Request, res: Response): void {
+  const https = isHttpsRequest(req);
+  const parts = [
+    `${ADMIN_SESSION_COOKIE}=`,
+    'Path=/',
+    'HttpOnly',
+    'Max-Age=0',
+    https ? 'SameSite=None' : 'SameSite=Lax',
+  ];
+  if (https) {
+    parts.push('Secure', 'Partitioned');
+  }
+  res.setHeader('Set-Cookie', parts.join('; '));
+}
+
+function passesCookieCsrfCheck(req: Request): boolean {
+  const method = req.method.toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
+    return true;
+  }
+  if (req.headers['x-requested-with']) {
+    return true;
+  }
+  const origin = req.headers.origin;
+  const host = (req.headers['x-forwarded-host'] || req.headers.host || '')
+    .toString()
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  if (origin && host) {
+    try {
+      return new URL(origin).host.toLowerCase() === host;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 async function requireAdmin(
   req: AuthedRequest,
   res: Response,
   next: NextFunction
 ): Promise<void> {
   try {
+    let token = '';
+    let usedCookie = false;
     const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      token = authHeader.slice('Bearer '.length).trim();
+    } else {
+      token = readCookieValue(req, ADMIN_SESSION_COOKIE)?.trim() || '';
+      usedCookie = Boolean(token);
+    }
+    if (!token) {
       res.status(401).json({ error: 'UNAUTHORIZED' });
       return;
     }
-    const token = authHeader.slice('Bearer '.length).trim();
+    if (usedCookie && !passesCookieCsrfCheck(req)) {
+      res.status(403).json({ error: 'CSRF_CHECK_FAILED' });
+      return;
+    }
     const stored = getEnvAdminCredentials() ? null : await loadStoredAdminAuth();
     const user = verifySessionToken(token, stored);
     if (!user) {
@@ -629,8 +746,10 @@ export function createApiApp(): Express {
         res.status(409).json({ error: 'ADMIN_ALREADY_CONFIGURED' });
         return;
       }
-      const rawUsername = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
-      const rawPassword = typeof req.body?.password === 'string' ? req.body.password : '';
+      const rawUsername =
+        typeof req.body?.username === 'string' ? normalizeDigits(req.body.username).trim() : '';
+      const rawPassword =
+        typeof req.body?.password === 'string' ? normalizeDigits(req.body.password).trim() : '';
       const username = rawUsername || 'ADMINX';
 
       if (username.length < 2 || username.length > 50 || !/^[a-zA-Z0-9._@-]+$/.test(username)) {
@@ -643,11 +762,15 @@ export function createApiApp(): Express {
       }
 
       const { salt, hash } = hashPassword(rawPassword);
+      const recoveryCode = generateRecoveryCode();
+      const recovery = hashPassword(normalizeRecoveryCode(recoveryCode));
       const now = new Date().toISOString();
       const record: StoredAdminAuth = {
         username,
         salt,
         hash,
+        recoverySalt: recovery.salt,
+        recoveryHash: recovery.hash,
         createdAt: now,
         updatedAt: now,
       };
@@ -655,7 +778,8 @@ export function createApiApp(): Express {
 
       const user: AdminUser = { uid: 'admin', username };
       const token = signSessionToken(user, record);
-      res.status(201).json({ token, user });
+      setAdminSessionCookie(req, res, token);
+      res.status(201).json({ token, user, recoveryCode });
     } catch (err) {
       next(err);
     } finally {
@@ -672,10 +796,12 @@ export function createApiApp(): Express {
         return;
       }
 
-      const rawUsername = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
+      const rawUsername =
+        typeof req.body?.username === 'string' ? normalizeDigits(req.body.username).trim() : '';
       const rawPassword = typeof req.body?.password === 'string' ? req.body.password : '';
+      const normalizedPassword = normalizeDigits(rawPassword).trim();
 
-      if (!rawUsername || !rawPassword) {
+      if (!rawUsername || !normalizedPassword) {
         res.status(400).json({ error: 'MISSING_CREDENTIALS' });
         return;
       }
@@ -683,14 +809,18 @@ export function createApiApp(): Express {
       const envCreds = getEnvAdminCredentials();
       if (envCreds) {
         const userMatch = safeEqualString(rawUsername.toLowerCase(), envCreds.username.toLowerCase());
-        const passMatch = safeEqualString(rawPassword, envCreds.password);
+        const passMatch =
+          safeEqualString(rawPassword, envCreds.password) ||
+          safeEqualString(normalizedPassword, envCreds.password);
         if (!userMatch || !passMatch) {
           res.status(401).json({ error: 'INVALID_CREDENTIALS' });
           return;
         }
         loginAttempts.delete(clientIp);
         const user: AdminUser = { uid: 'admin', username: envCreds.username };
-        res.json({ token: signSessionToken(user), user });
+        const token = signSessionToken(user);
+        setAdminSessionCookie(req, res, token);
+        res.json({ token, user });
         return;
       }
 
@@ -701,7 +831,10 @@ export function createApiApp(): Express {
       }
 
       const userMatch = safeEqualString(rawUsername.toLowerCase(), stored.username.toLowerCase());
-      const passMatch = verifyPasswordScrypt(rawPassword, stored.salt, stored.hash);
+      const passMatch =
+        verifyPasswordScrypt(rawPassword, stored.salt, stored.hash) ||
+        (normalizedPassword !== rawPassword &&
+          verifyPasswordScrypt(normalizedPassword, stored.salt, stored.hash));
       if (!userMatch || !passMatch) {
         res.status(401).json({ error: 'INVALID_CREDENTIALS' });
         return;
@@ -709,15 +842,92 @@ export function createApiApp(): Express {
 
       loginAttempts.delete(clientIp);
       const user: AdminUser = { uid: 'admin', username: stored.username };
-      res.json({ token: signSessionToken(user, stored), user });
+      const token = signSessionToken(user, stored);
+      setAdminSessionCookie(req, res, token);
+      res.json({ token, user });
     } catch (err) {
       next(err);
     }
   });
 
-  // 5. Verify Session
+  // 4b. Password Recovery Reset (requires valid Recovery Code OR server-configured ADMIN_RESET_KEY)
+  app.post('/api/auth/reset', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+      if (!checkLoginRateLimit(clientIp)) {
+        res.status(429).json({ error: 'TOO_MANY_ATTEMPTS' });
+        return;
+      }
+      if (getEnvAdminCredentials()) {
+        res.status(400).json({ error: 'MANAGED_BY_ENV' });
+        return;
+      }
+
+      const rawCode = typeof req.body?.recoveryCode === 'string' ? req.body.recoveryCode.trim() : '';
+      const newPassword =
+        typeof req.body?.newPassword === 'string' ? normalizeDigits(req.body.newPassword).trim() : '';
+      if (!rawCode) {
+        res.status(400).json({ error: 'RECOVERY_CODE_REQUIRED' });
+        return;
+      }
+      if (newPassword.length < 8 || newPassword.length > 128) {
+        res.status(400).json({ error: 'WEAK_PASSWORD' });
+        return;
+      }
+
+      const stored = await loadStoredAdminAuth();
+      const envResetKey = process.env.ADMIN_RESET_KEY?.trim() || '';
+      const matchesEnvResetKey = Boolean(envResetKey && safeEqualString(rawCode, envResetKey));
+      const matchesRecoveryCode = Boolean(
+        stored?.recoverySalt &&
+          stored?.recoveryHash &&
+          verifyPasswordScrypt(
+            normalizeRecoveryCode(rawCode),
+            stored.recoverySalt,
+            stored.recoveryHash
+          )
+      );
+
+      if (!matchesEnvResetKey && !matchesRecoveryCode) {
+        res.status(401).json({ error: 'INVALID_RECOVERY_CODE' });
+        return;
+      }
+
+      loginAttempts.delete(clientIp);
+      const username = stored?.username || 'ADMINX';
+      const { salt, hash } = hashPassword(newPassword);
+      const nextRecoveryCode = generateRecoveryCode();
+      const nextRecovery = hashPassword(normalizeRecoveryCode(nextRecoveryCode));
+      const now = new Date().toISOString();
+      const updated: StoredAdminAuth = {
+        username,
+        salt,
+        hash,
+        recoverySalt: nextRecovery.salt,
+        recoveryHash: nextRecovery.hash,
+        createdAt: stored?.createdAt || now,
+        updatedAt: now,
+      };
+      await persistStoredAdminAuth(updated);
+
+      const user: AdminUser = { uid: 'admin', username };
+      const token = signSessionToken(user, updated);
+      setAdminSessionCookie(req, res, token);
+      res.json({ token, user, recoveryCode: nextRecoveryCode });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // 5. Verify Session (supports Bearer header or HttpOnly cookie)
   app.get('/api/auth/me', requireAdmin, (req: AuthedRequest, res: Response) => {
     res.json({ user: req.adminUser });
+  });
+
+  // 5b. Clear HttpOnly Session Cookie
+  app.post('/api/auth/logout', (req: Request, res: Response) => {
+    clearAdminSessionCookie(req, res);
+    res.json({ ok: true });
   });
 
   // 6. Change Password (Authenticated Admin Only, when not env-locked)
@@ -735,10 +945,19 @@ export function createApiApp(): Express {
           res.status(409).json({ error: 'ADMIN_NOT_CONFIGURED' });
           return;
         }
-        const currentPassword =
+        const rawCurrent =
           typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
-        const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
-        if (!verifyPasswordScrypt(currentPassword, stored.salt, stored.hash)) {
+        const normalizedCurrent = normalizeDigits(rawCurrent).trim();
+        const newPassword =
+          typeof req.body?.newPassword === 'string'
+            ? normalizeDigits(req.body.newPassword).trim()
+            : '';
+
+        const currentOk =
+          verifyPasswordScrypt(rawCurrent, stored.salt, stored.hash) ||
+          (normalizedCurrent !== rawCurrent &&
+            verifyPasswordScrypt(normalizedCurrent, stored.salt, stored.hash));
+        if (!currentOk) {
           res.status(401).json({ error: 'INVALID_CREDENTIALS' });
           return;
         }
@@ -747,13 +966,23 @@ export function createApiApp(): Express {
           return;
         }
         const { salt, hash } = hashPassword(newPassword);
-        await persistStoredAdminAuth({
+        const nextRecoveryCode = generateRecoveryCode();
+        const nextRecovery = hashPassword(normalizeRecoveryCode(nextRecoveryCode));
+        const updated: StoredAdminAuth = {
           ...stored,
           salt,
           hash,
+          recoverySalt: nextRecovery.salt,
+          recoveryHash: nextRecovery.hash,
           updatedAt: new Date().toISOString(),
-        });
-        res.json({ ok: true });
+        };
+        await persistStoredAdminAuth(updated);
+
+        // Re-issue a fresh session token & cookie signed with the updated credential hash
+        const user: AdminUser = { uid: 'admin', username: updated.username };
+        const token = signSessionToken(user, updated);
+        setAdminSessionCookie(req, res, token);
+        res.json({ ok: true, token, user, recoveryCode: nextRecoveryCode });
       } catch (err) {
         next(err);
       }

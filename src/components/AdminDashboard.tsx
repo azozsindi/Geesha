@@ -7,6 +7,7 @@ import {
   BellRing,
   Check,
   CheckCircle2,
+  Copy,
   Eye,
   EyeOff,
   ExternalLink,
@@ -46,7 +47,9 @@ import {
 } from '../types/menu';
 import { t } from '../i18n/translations';
 import {
+  changeAdminPassword,
   claimFirstRunAdmin,
+  resetAdminPasswordWithRecovery,
   signInAdminWithCredentials,
   signOutAdmin,
 } from '../lib/authClient';
@@ -199,16 +202,34 @@ export function AdminDashboard({
     return () => window.clearInterval(timer);
   }, [loadOrders, user]);
 
-  // Username & Password Auth Form State (First-run claim when unconfigured, else login)
+  // Username & Password Auth Form State (First-run claim when unconfigured, else login/reset)
   const isFirstRunSetup = authStatus !== null && !authStatus.configured;
   const [usernameInput, setUsernameInput] = useState('ADMINX');
   const [passwordInput, setPasswordInput] = useState('');
   const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [resetMode, setResetMode] = useState(false);
+  const [recoveryCodeInput, setRecoveryCodeInput] = useState('');
+  const [freshRecoveryCode, setFreshRecoveryCode] = useState<string | null>(null);
+  const [recoveryCopied, setRecoveryCopied] = useState(false);
   const [authSubmitting, setAuthSubmitting] = useState(false);
   const [authNotice, setAuthNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
+
+  // In-Dashboard Change Password Modal State
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
+  const [currentPwdInput, setCurrentPwdInput] = useState('');
+  const [newPwdInput, setNewPwdInput] = useState('');
+  const [confirmNewPwdInput, setConfirmNewPwdInput] = useState('');
+  const [showModalPwd, setShowModalPwd] = useState(false);
+  const [pwdModalError, setPwdModalError] = useState<string | null>(null);
+  const [pwdSaving, setPwdSaving] = useState(false);
+
+  const normalizeDigitsInput = (val: string) =>
+    val
+      .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+      .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
 
   useEffect(() => {
     if (authStatus?.defaultUsername) {
@@ -352,8 +373,18 @@ export function AdminDashboard({
     const raw = err instanceof Error ? err.message : String(err);
     if (raw.includes('INVALID_CREDENTIALS')) {
       return lang === 'ar'
-        ? 'اسم المستخدم أو كلمة المرور غير صحيحة.'
-        : 'Invalid username or password.';
+        ? 'اسم المستخدم أو كلمة المرور غير صحيحة. تأكد من لغة لوحة المفاتيح وحالة الأحرف الكبيرة والصغيرة.'
+        : 'Invalid username or password. Please check keyboard layout and uppercase/lowercase letters.';
+    }
+    if (raw.includes('INVALID_RECOVERY_CODE')) {
+      return lang === 'ar'
+        ? 'رمز الاسترداد غير صحيح.'
+        : 'Invalid recovery code.';
+    }
+    if (raw.includes('MANAGED_BY_ENV')) {
+      return lang === 'ar'
+        ? 'كلمة المرور مُدارة من إعدادات البيئة (Vercel Environment Variables) ولا يمكن تغييرها من هنا.'
+        : 'Password is managed via Vercel Environment Variables.';
     }
     if (raw.includes('TOO_MANY_ATTEMPTS')) {
       return lang === 'ar'
@@ -402,7 +433,58 @@ export function AdminDashboard({
     e.preventDefault();
     setAuthNotice(null);
 
-    if (!usernameInput.trim()) {
+    const cleanUsername = normalizeDigitsInput(usernameInput).trim();
+    const cleanPassword = normalizeDigitsInput(passwordInput).trim();
+    const cleanConfirm = normalizeDigitsInput(confirmPasswordInput).trim();
+
+    if (resetMode) {
+      if (!recoveryCodeInput.trim()) {
+        setAuthNotice({
+          type: 'error',
+          text: lang === 'ar' ? 'يرجى إدخال رمز الاسترداد.' : 'Please enter your recovery code.',
+        });
+        return;
+      }
+      if (cleanPassword.length < 8) {
+        setAuthNotice({
+          type: 'error',
+          text:
+            lang === 'ar'
+              ? 'كلمة المرور الجديدة يجب أن تكون 8 أحرف على الأقل.'
+              : 'New password must be at least 8 characters.',
+        });
+        return;
+      }
+      if (cleanPassword !== cleanConfirm) {
+        setAuthNotice({
+          type: 'error',
+          text: lang === 'ar' ? 'كلمتا المرور غير متطابقتين.' : 'Passwords do not match.',
+        });
+        return;
+      }
+
+      unlockAudioAlerts();
+      setAuthSubmitting(true);
+      try {
+        const res = await resetAdminPasswordWithRecovery(recoveryCodeInput.trim(), cleanPassword);
+        if (res.recoveryCode) {
+          setFreshRecoveryCode(res.recoveryCode);
+          setRecoveryCopied(false);
+        }
+        setResetMode(false);
+        setRecoveryCodeInput('');
+        setPasswordInput('');
+        setConfirmPasswordInput('');
+        await onAuthStatusRefresh();
+      } catch (err) {
+        setAuthNotice({ type: 'error', text: formatAuthError(err) });
+      } finally {
+        setAuthSubmitting(false);
+      }
+      return;
+    }
+
+    if (!cleanUsername) {
       setAuthNotice({
         type: 'error',
         text: lang === 'ar' ? 'يرجى إدخال اسم المستخدم.' : 'Please enter your username.',
@@ -411,7 +493,7 @@ export function AdminDashboard({
     }
 
     if (isFirstRunSetup) {
-      if (passwordInput.length < 8) {
+      if (cleanPassword.length < 8) {
         setAuthNotice({
           type: 'error',
           text:
@@ -421,14 +503,14 @@ export function AdminDashboard({
         });
         return;
       }
-      if (passwordInput !== confirmPasswordInput) {
+      if (cleanPassword !== cleanConfirm) {
         setAuthNotice({
           type: 'error',
           text: lang === 'ar' ? 'كلمتا المرور غير متطابقتين.' : 'Passwords do not match.',
         });
         return;
       }
-    } else if (!passwordInput) {
+    } else if (!cleanPassword) {
       setAuthNotice({
         type: 'error',
         text: lang === 'ar' ? 'يرجى إدخال كلمة المرور.' : 'Please enter your password.',
@@ -440,10 +522,14 @@ export function AdminDashboard({
     setAuthSubmitting(true);
     try {
       if (isFirstRunSetup) {
-        await claimFirstRunAdmin(usernameInput, passwordInput);
+        const claimed = await claimFirstRunAdmin(cleanUsername, cleanPassword);
+        if (claimed.recoveryCode) {
+          setFreshRecoveryCode(claimed.recoveryCode);
+          setRecoveryCopied(false);
+        }
         await onAuthStatusRefresh();
       } else {
-        await signInAdminWithCredentials(usernameInput, passwordInput);
+        await signInAdminWithCredentials(cleanUsername, cleanPassword);
       }
       setPasswordInput('');
       setConfirmPasswordInput('');
@@ -475,17 +561,25 @@ export function AdminDashboard({
               <BrandLogo lang={lang} heightClass="h-12" />
             </div>
             <h1 className="text-xl sm:text-2xl font-bold text-[#111113]">
-              {isFirstRunSetup
+              {resetMode
+                ? lang === 'ar'
+                  ? 'إعادة تعيين كلمة المرور'
+                  : 'Reset Admin Password'
+                : isFirstRunSetup
                 ? lang === 'ar'
                   ? 'إعداد حساب المدير لأول مرة'
                   : 'First-Time Admin Setup'
                 : t(lang, 'adminLoginTitle')}
             </h1>
             <p className="text-xs sm:text-sm text-[#5C5C62] leading-relaxed mt-1.5">
-              {isFirstRunSetup
+              {resetMode
                 ? lang === 'ar'
-                  ? 'اختر اسم المستخدم وكلمة المرور لحماية لوحة تحكم قيشا بايتز، وسيتم الدخول مباشرة.'
-                  : "Set your admin username and password to secure Geesha's Bite dashboard and sign in immediately."
+                  ? 'أدخل رمز الاسترداد الخاص بك واختر كلمة مرور جديدة للدخول فوراً.'
+                  : 'Enter your recovery code and choose a new password to sign in immediately.'
+                : isFirstRunSetup
+                ? lang === 'ar'
+                  ? 'اختر اسم المستخدم وكلمة المرور لحماية لوحة تحكم قيشا بايتز، وسيتم إنشاء رمز استرداد احتياطي لك.'
+                  : "Set your admin username and password to secure Geesha's Bite dashboard. A backup recovery code will be generated."
                 : t(lang, 'adminLoginSubtitle')}
             </p>
           </div>
@@ -512,44 +606,78 @@ export function AdminDashboard({
           )}
 
           <form onSubmit={handleAuthFormSubmit} className="space-y-4">
-            <div>
-              <label className="block text-xs font-semibold text-[#111113] mb-1.5">
-                {t(lang, 'usernameLabel')}
-              </label>
-              <div className="relative">
-                <UserIcon className="w-4 h-4 text-[#71717A] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
-                <input
-                  type="text"
-                  dir="ltr"
-                  autoComplete="username"
-                  required
-                  value={usernameInput}
-                  onChange={(e) => setUsernameInput(e.target.value)}
-                  placeholder="ADMINX"
-                  className="w-full ps-10 pe-3.5 py-2.5 text-sm bg-[#FAFAFA] focus:bg-white border border-[#E6E6E8] focus:border-[#111113] rounded-lg focus:outline-none text-[#111113]"
-                />
+            {resetMode ? (
+              <div>
+                <label className="block text-xs font-semibold text-[#111113] mb-1.5">
+                  {lang === 'ar' ? 'رمز الاسترداد' : 'Recovery Code'}
+                </label>
+                <div className="relative">
+                  <KeyRound className="w-4 h-4 text-[#71717A] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
+                  <input
+                    type="text"
+                    dir="ltr"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    required
+                    value={recoveryCodeInput}
+                    onChange={(e) => setRecoveryCodeInput(normalizeDigitsInput(e.target.value))}
+                    placeholder="GB-XXXX-XXXX-XXXX"
+                    className="w-full ps-10 pe-3.5 py-2.5 text-sm font-mono bg-[#FAFAFA] focus:bg-white border border-[#E6E6E8] focus:border-[#111113] rounded-lg focus:outline-none text-[#111113]"
+                  />
+                </div>
               </div>
-            </div>
+            ) : (
+              <div>
+                <label className="block text-xs font-semibold text-[#111113] mb-1.5">
+                  {t(lang, 'usernameLabel')}
+                </label>
+                <div className="relative">
+                  <UserIcon className="w-4 h-4 text-[#71717A] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
+                  <input
+                    type="text"
+                    dir="ltr"
+                    autoComplete="username"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    required
+                    value={usernameInput}
+                    onChange={(e) => setUsernameInput(normalizeDigitsInput(e.target.value))}
+                    placeholder="ADMINX"
+                    className="w-full ps-10 pe-3.5 py-2.5 text-sm bg-[#FAFAFA] focus:bg-white border border-[#E6E6E8] focus:border-[#111113] rounded-lg focus:outline-none text-[#111113]"
+                  />
+                </div>
+              </div>
+            )}
 
             <div>
               <label className="block text-xs font-semibold text-[#111113] mb-1.5">
-                {t(lang, 'passwordLabel')}
+                {resetMode
+                  ? lang === 'ar'
+                    ? 'كلمة المرور الجديدة'
+                    : 'New Password'
+                  : t(lang, 'passwordLabel')}
               </label>
               <div className="relative">
                 <Lock className="w-4 h-4 text-[#71717A] absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
                 <input
                   type={showPassword ? 'text' : 'password'}
                   dir="ltr"
-                  autoComplete={isFirstRunSetup ? 'new-password' : 'current-password'}
+                  autoComplete={isFirstRunSetup || resetMode ? 'new-password' : 'current-password'}
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   required
                   value={passwordInput}
-                  onChange={(e) => setPasswordInput(e.target.value)}
+                  onChange={(e) => setPasswordInput(normalizeDigitsInput(e.target.value))}
                   placeholder="••••••••"
                   className="w-full ps-10 pe-10 py-2.5 text-sm bg-[#FAFAFA] focus:bg-white border border-[#E6E6E8] focus:border-[#111113] rounded-lg focus:outline-none text-[#111113]"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
                   className="absolute top-1/2 -translate-y-1/2 end-3 text-[#71717A] hover:text-[#111113] cursor-pointer"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -557,7 +685,7 @@ export function AdminDashboard({
               </div>
             </div>
 
-            {isFirstRunSetup && (
+            {(isFirstRunSetup || resetMode) && (
               <div>
                 <label className="block text-xs font-semibold text-[#111113] mb-1.5">
                   {t(lang, 'confirmPasswordLabel')}
@@ -568,9 +696,12 @@ export function AdminDashboard({
                     type={showPassword ? 'text' : 'password'}
                     dir="ltr"
                     autoComplete="new-password"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
                     required
                     value={confirmPasswordInput}
-                    onChange={(e) => setConfirmPasswordInput(e.target.value)}
+                    onChange={(e) => setConfirmPasswordInput(normalizeDigitsInput(e.target.value))}
                     placeholder="••••••••"
                     className="w-full ps-10 pe-3.5 py-2.5 text-sm bg-[#FAFAFA] focus:bg-white border border-[#E6E6E8] focus:border-[#111113] rounded-lg focus:outline-none text-[#111113]"
                   />
@@ -599,6 +730,10 @@ export function AdminDashboard({
               <span>
                 {authSubmitting
                   ? t(lang, 'signingIn')
+                  : resetMode
+                  ? lang === 'ar'
+                    ? 'تعيين كلمة المرور الجديدة والدخول'
+                    : 'Set New Password & Sign In'
                   : isFirstRunSetup
                   ? lang === 'ar'
                     ? 'حفظ كلمة المرور والدخول'
@@ -606,6 +741,36 @@ export function AdminDashboard({
                   : t(lang, 'signInBtn')}
               </span>
             </button>
+
+            {!isFirstRunSetup && !authStatus?.usesEnvCredentials && (
+              <div className="pt-2 text-center space-y-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResetMode((prev) => !prev);
+                    setAuthNotice(null);
+                    setPasswordInput('');
+                    setConfirmPasswordInput('');
+                  }}
+                  className="text-xs font-semibold text-[#5C5C62] hover:text-[#111113] underline underline-offset-4 cursor-pointer"
+                >
+                  {resetMode
+                    ? lang === 'ar'
+                      ? 'العودة لتسجيل الدخول'
+                      : 'Back to Sign In'
+                    : lang === 'ar'
+                    ? 'نسيت كلمة المرور؟ إعادة التعيين برمز الاسترداد'
+                    : 'Forgot password? Reset with recovery code'}
+                </button>
+                {resetMode && (
+                  <p className="text-[11px] text-[#71717A] leading-relaxed">
+                    {lang === 'ar'
+                      ? 'إذا لم تحفظ رمز الاسترداد بعد، يمكنك تثبيت كلمة المرور مباشرة بإضافة ADMIN_PASSWORD في إعدادات Vercel ثم Redeploy.'
+                      : 'If you do not have a recovery code yet, add ADMIN_PASSWORD in Vercel Environment Variables and redeploy.'}
+                  </p>
+                )}
+              </div>
+            )}
           </form>
         </div>
       </div>
@@ -1070,6 +1235,23 @@ export function AdminDashboard({
             );
           })}
 
+          {!authStatus?.usesEnvCredentials && (
+            <button
+              type="button"
+              onClick={() => {
+                setPwdModalError(null);
+                setCurrentPwdInput('');
+                setNewPwdInput('');
+                setConfirmNewPwdInput('');
+                setPasswordModalOpen(true);
+              }}
+              className="lg:hidden inline-flex items-center gap-2 px-3.5 py-2.5 rounded-lg text-sm font-medium text-[#5C5C62] hover:bg-[#F3F3F5] hover:text-[#111113] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <KeyRound className="w-4 h-4 shrink-0" />
+              <span>{lang === 'ar' ? 'تغيير كلمة المرور' : 'Change Password'}</span>
+            </button>
+          )}
+
           <div className="hidden lg:block pt-4 mt-2 border-t border-[#F0F0F2] space-y-1.5">
             <div className="px-3.5 text-[11px] font-semibold text-[#71717A] mb-1">
               {lang === 'ar' ? 'روابط المنيو' : 'Menu Links'}
@@ -1092,7 +1274,23 @@ export function AdminDashboard({
             </button>
           </div>
 
-          <div className="hidden lg:block pt-4 mt-auto border-t border-[#F0F0F2]">
+          <div className="hidden lg:block pt-4 mt-auto border-t border-[#F0F0F2] space-y-1">
+            {!authStatus?.usesEnvCredentials && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPwdModalError(null);
+                  setCurrentPwdInput('');
+                  setNewPwdInput('');
+                  setConfirmNewPwdInput('');
+                  setPasswordModalOpen(true);
+                }}
+                className="w-full inline-flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg text-sm font-medium text-[#5C5C62] hover:bg-[#F4F4F5] hover:text-[#111113] transition-colors cursor-pointer"
+              >
+                <KeyRound className="w-4 h-4 shrink-0" />
+                <span>{lang === 'ar' ? 'تغيير كلمة المرور' : 'Change Password'}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => signOutAdmin()}
@@ -1163,6 +1361,61 @@ export function AdminDashboard({
             </button>
           </div>
         </div>
+
+        {/* One-Time Backup Recovery Code Banner (shown right after setup / reset / password change) */}
+        {freshRecoveryCode && (
+          <div className="bg-white border-2 border-[#111113] rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 no-print">
+            <div className="space-y-1">
+              <div className="text-sm font-bold text-[#111113] flex items-center gap-2">
+                <KeyRound className="w-4 h-4 shrink-0" />
+                <span>
+                  {lang === 'ar'
+                    ? 'احفظ رمز الاسترداد الاحتياطي الخاص بك'
+                    : 'Save Your Backup Recovery Code'}
+                </span>
+              </div>
+              <p className="text-xs text-[#5C5C62] leading-relaxed">
+                {lang === 'ar'
+                  ? 'احتفظ بهذا الرمز في الملاحظات؛ يتيح لك إعادة تعيين كلمة مرور الإدارة في أي وقت إذا نسيتها.'
+                  : 'Keep this code in a safe place; it lets you reset your admin password anytime if forgotten.'}
+              </p>
+              <div
+                dir="ltr"
+                className="inline-block font-mono text-sm sm:text-base font-bold tracking-wider bg-[#F4F4F5] text-[#111113] px-3 py-1.5 rounded-lg mt-1 select-all"
+              >
+                {freshRecoveryCode}
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(freshRecoveryCode);
+                  setRecoveryCopied(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#111113] hover:bg-[#27272A] text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {recoveryCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>
+                  {recoveryCopied
+                    ? lang === 'ar'
+                      ? 'تم النسخ'
+                      : 'Copied'
+                    : lang === 'ar'
+                    ? 'نسخ الرمز'
+                    : 'Copy Code'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setFreshRecoveryCode(null)}
+                className="px-3 py-2 text-xs font-semibold text-[#5C5C62] hover:text-[#111113] border border-[#E6E6E8] rounded-lg cursor-pointer"
+              >
+                {lang === 'ar' ? 'حفظته' : 'Saved'}
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Inline Feedback Toast */}
         {feedback && (
@@ -2529,6 +2782,175 @@ export function AdminDashboard({
           </div>
         </div>
       )}
+      {/* =================================================================== */}
+      {/* CHANGE PASSWORD MODAL */}
+      {/* =================================================================== */}
+      {passwordModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          onClick={() => setPasswordModalOpen(false)}
+        >
+          <div
+            className="bg-white border border-[#E6E6E8] rounded-2xl max-w-md w-full p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#F0F0F2]">
+              <h3 className="text-base font-bold text-[#111113]">
+                {lang === 'ar' ? 'تغيير كلمة مرور الإدارة' : 'Change Admin Password'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setPasswordModalOpen(false)}
+                className="p-1 text-[#71717A] hover:text-[#111113] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              className="space-y-3.5"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setPwdModalError(null);
+                const cleanCurrent = normalizeDigitsInput(currentPwdInput).trim();
+                const cleanNew = normalizeDigitsInput(newPwdInput).trim();
+                const cleanConfirm = normalizeDigitsInput(confirmNewPwdInput).trim();
+
+                if (!cleanCurrent) {
+                  setPwdModalError(
+                    lang === 'ar' ? 'أدخل كلمة المرور الحالية.' : 'Enter your current password.'
+                  );
+                  return;
+                }
+                if (cleanNew.length < 8) {
+                  setPwdModalError(
+                    lang === 'ar'
+                      ? 'كلمة المرور الجديدة يجب أن تكون 8 أحرف على الأقل.'
+                      : 'New password must be at least 8 characters.'
+                  );
+                  return;
+                }
+                if (cleanNew !== cleanConfirm) {
+                  setPwdModalError(
+                    lang === 'ar' ? 'كلمتا المرور غير متطابقتين.' : 'New passwords do not match.'
+                  );
+                  return;
+                }
+
+                setPwdSaving(true);
+                try {
+                  const res = await changeAdminPassword(cleanCurrent, cleanNew);
+                  if (res.recoveryCode) {
+                    setFreshRecoveryCode(res.recoveryCode);
+                    setRecoveryCopied(false);
+                  }
+                  setPasswordModalOpen(false);
+                  showNotice(
+                    'success',
+                    lang === 'ar'
+                      ? 'تم تحديث كلمة المرور وإنشاء رمز استرداد جديد.'
+                      : 'Password updated and a fresh recovery code was generated.'
+                  );
+                } catch (err) {
+                  setPwdModalError(formatAuthError(err));
+                } finally {
+                  setPwdSaving(false);
+                }
+              }}
+            >
+              <div>
+                <label className="block text-xs font-semibold text-[#111113] mb-1">
+                  {lang === 'ar' ? 'كلمة المرور الحالية' : 'Current Password'}
+                </label>
+                <div className="relative">
+                  <input
+                    type={showModalPwd ? 'text' : 'password'}
+                    dir="ltr"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    required
+                    value={currentPwdInput}
+                    onChange={(e) => setCurrentPwdInput(normalizeDigitsInput(e.target.value))}
+                    className="w-full px-3.5 pe-10 py-2.5 text-sm bg-[#FAFAFA] focus:bg-white border border-[#E6E6E8] focus:border-[#111113] rounded-lg focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowModalPwd((prev) => !prev)}
+                    className="absolute top-1/2 -translate-y-1/2 end-3 text-[#71717A] hover:text-[#111113] cursor-pointer"
+                  >
+                    {showModalPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#111113] mb-1">
+                  {lang === 'ar' ? 'كلمة المرور الجديدة (8 أحرف على الأقل)' : 'New Password (min 8 chars)'}
+                </label>
+                <input
+                  type={showModalPwd ? 'text' : 'password'}
+                  dir="ltr"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  required
+                  value={newPwdInput}
+                  onChange={(e) => setNewPwdInput(normalizeDigitsInput(e.target.value))}
+                  className="w-full px-3.5 py-2.5 text-sm bg-[#FAFAFA] focus:bg-white border border-[#E6E6E8] focus:border-[#111113] rounded-lg focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#111113] mb-1">
+                  {lang === 'ar' ? 'تأكيد كلمة المرور الجديدة' : 'Confirm New Password'}
+                </label>
+                <input
+                  type={showModalPwd ? 'text' : 'password'}
+                  dir="ltr"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  required
+                  value={confirmNewPwdInput}
+                  onChange={(e) => setConfirmNewPwdInput(normalizeDigitsInput(e.target.value))}
+                  className="w-full px-3.5 py-2.5 text-sm bg-[#FAFAFA] focus:bg-white border border-[#E6E6E8] focus:border-[#111113] rounded-lg focus:outline-none"
+                />
+              </div>
+
+              {pwdModalError && (
+                <div className="p-3 rounded-lg bg-[#111113] text-white text-xs leading-relaxed">
+                  {pwdModalError}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPasswordModalOpen(false)}
+                  className="px-4 py-2 text-xs font-semibold text-[#5C5C62] cursor-pointer"
+                >
+                  {t(lang, 'cancel')}
+                </button>
+                <button
+                  type="submit"
+                  disabled={pwdSaving}
+                  className="px-5 py-2.5 bg-[#111113] hover:bg-[#27272A] disabled:opacity-60 text-white text-xs font-semibold rounded-lg cursor-pointer"
+                >
+                  {pwdSaving
+                    ? lang === 'ar'
+                      ? 'جاري الحفظ...'
+                      : 'Saving...'
+                    : lang === 'ar'
+                    ? 'حفظ كلمة المرور'
+                    : 'Save Password'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* =================================================================== */}
       {/* NEAT A4 PRINTABLE MENU MODAL (Admin Only) */}
       {/* =================================================================== */}

@@ -4,7 +4,7 @@ import type {
   MenuProduct,
   MenuSettings,
 } from '../types/menu';
-import { getAuthToken, signOutAdmin } from './authClient';
+import { getAuthToken, getCurrentAdminUser, signOutAdmin } from './authClient';
 
 interface CatalogPayload {
   categories: MenuCategory[];
@@ -26,15 +26,18 @@ function triggerDraftRefresh(): void {
 
 async function adminFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const token = getAuthToken();
-  if (!token) {
+  if (!token && !getCurrentAdminUser()) {
     throw new Error('UNAUTHORIZED');
   }
   const headers = new Headers(init.headers);
-  headers.set('Authorization', `Bearer ${token}`);
+  headers.set('X-Requested-With', 'XMLHttpRequest');
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
   if (init.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  const res = await fetch(path, { ...init, headers });
+  const res = await fetch(path, { ...init, headers, credentials: 'same-origin' });
   if (res.status === 401) {
     signOutAdmin();
     throw new Error('SESSION_EXPIRED');
