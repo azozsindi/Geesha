@@ -150,8 +150,33 @@ export function AdminOrdersPanel({
     { id: 'all', label: lang === 'ar' ? 'الكل' : 'All', count: counts.all },
   ];
 
+  const isAiStudioPreviewHost =
+    typeof window !== 'undefined' &&
+    (window.location.hostname.includes('ais-dev-') || window.location.hostname.includes('ais-pre-'));
+
   return (
     <div className="space-y-5">
+      {isAiStudioPreviewHost && (
+        <div className="bg-white border-2 border-[#111113] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs sm:text-sm text-[#111113]">
+          <div className="flex items-start gap-2.5 leading-relaxed">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>
+              {lang === 'ar'
+                ? 'أنت تتصفح الآن نسخة المعاينة المؤقتة. الطلبات المرسلة من الجوال عبر رمز QR تصل مباشرة إلى لوحة التحكم على موقعك الرسمي.'
+                : 'You are viewing the temporary preview. Orders placed from phones via the QR code arrive on your live production admin dashboard.'}
+            </span>
+          </div>
+          <a
+            href="https://geesha.vercel.app/admin"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center justify-center px-3.5 py-2 bg-[#111113] hover:bg-[#27272A] text-white text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0"
+          >
+            {lang === 'ar' ? 'فتح أدمن الموقع المباشر' : 'Open Live Admin'}
+          </a>
+        </div>
+      )}
+
       {/* Header & Controls */}
       <div className="bg-white border border-[#E6E6E8] rounded-xl p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -309,8 +334,8 @@ export function AdminOrdersPanel({
             </div>
             <p className="text-[#3F3F46]">
               {lang === 'ar'
-                ? 'استضافة Vercel تحذف الملفات المؤقتة بين الطلبات، لذلك قد لا تظهر طلبات العملاء هنا تلقائياً إلا بعد ربط قاعدة تخزين سريعة (Upstash Redis) من قسم Storage في لوحة Vercel وإعادة النشر.'
-                : 'Vercel serverless instances do not share temporary disk files across requests. To receive customer orders reliably on Vercel, connect Upstash Redis in Vercel Storage (sets KV_REST_API_URL & KV_REST_API_TOKEN) and redeploy.'}
+                ? 'استضافة Vercel لا تحفظ الطلبات بين الطلبات بدون قاعدة تخزين متصلة. ادخل لوحة Vercel ← Storage ← أنشئ Redis أو Upstash Redis واربطه بالمشروع ثم اضغط Redeploy، وستصل جميع طلبات الآيفون والأندرويد هنا فوراً.'
+                : 'Vercel serverless instances do not share temporary disk files across requests. In Vercel Dashboard → Storage, connect Redis or Upstash Redis to this project and redeploy so all mobile orders arrive here instantly.'}
             </p>
           </div>
         </div>
