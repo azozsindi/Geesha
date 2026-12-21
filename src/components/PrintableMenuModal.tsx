@@ -13,6 +13,7 @@ import {
 } from '../catalog/defaultMenu';
 import { BrandLogo } from './BrandLogo';
 import { SaudiRiyalSymbol } from './SaudiRiyalSymbol';
+import { useEscapeKey } from '../lib/useEscapeKey';
 
 interface PrintableMenuModalProps {
   open: boolean;
@@ -40,6 +41,7 @@ export function PrintableMenuModal({
   onClose,
 }: PrintableMenuModalProps) {
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  useEscapeKey(open, onClose);
 
   const qrTargetUrl = useMemo(() => {
     if (typeof window === 'undefined') return PRODUCTION_MENU_URL;

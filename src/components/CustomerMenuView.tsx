@@ -5,8 +5,12 @@ import {
   BellRing,
   Check,
   Clock,
+  ExternalLink,
   Eye,
+  MapPin,
+  MessageCircle,
   Minus,
+  Phone,
   Plus,
   Search,
   ShieldAlert,
@@ -20,6 +24,7 @@ import {
   type MenuCategory,
   type MenuModifier,
   type MenuProduct,
+  type MenuSettings,
   type OrderStatus,
   type SubmittedOrderReceipt,
 } from '../types/menu';
@@ -29,6 +34,7 @@ import {
   OFFICIAL_ALLERGEN_LIST,
   PRODUCT_ALLERGENS_META,
   SAUCE_INGREDIENTS_META,
+  resolveModifierImage,
 } from '../catalog/defaultMenu';
 import {
   bindAutoAudioUnlock,
@@ -39,8 +45,16 @@ import { BrandLogo } from './BrandLogo';
 import { ProductImage } from './ProductImage';
 import { ProductDetailModal } from './ProductDetailModal';
 import { OrderCartDrawer } from './OrderCartDrawer';
+import { PWAInstallButton } from './PWAInstallButton';
 import { SaudiRiyalSymbol } from './SaudiRiyalSymbol';
+import { fetchOrderTrackingStatus } from '../lib/orderService';
 import { useBodyScrollLock } from '../lib/useBodyScrollLock';
+import { useEscapeKey } from '../lib/useEscapeKey';
+import {
+  buildWhatsAppUrl,
+  formatFoodSizeLabel,
+  formatMenuDescription,
+} from '../lib/formatters';
 
 interface CustomerMenuViewProps {
   mode: 'home' | 'qr' | 'preview';
@@ -49,6 +63,7 @@ interface CustomerMenuViewProps {
   products: MenuProduct[];
   modifiers: MenuModifier[];
   defaultToppingPrice: number;
+  storeSettings?: MenuSettings;
   loading: boolean;
   onToggleLanguage: () => void;
   onNavigate?: (view: AppView) => void;
@@ -68,11 +83,42 @@ function stripSizeParens(label: string): string {
 }
 
 const ACTIVE_RECEIPT_KEY = 'geesha_active_receipt_v1';
+const CART_STORAGE_KEY = 'geesha_cart_v1';
+const RECEIPT_MAX_AGE_MS = 6 * 60 * 60 * 1000; // 6 hours
+
+function readStoredCart(): CartItem[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(CART_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is CartItem =>
+        Boolean(item) &&
+        typeof item === 'object' &&
+        typeof item.cartKey === 'string' &&
+        typeof item.itemId === 'string' &&
+        typeof item.nameAr === 'string' &&
+        typeof item.nameEn === 'string' &&
+        typeof item.unitPrice === 'number' &&
+        Number.isFinite(item.unitPrice) &&
+        typeof item.quantity === 'number' &&
+        Number.isInteger(item.quantity) &&
+        item.quantity >= 1 &&
+        item.quantity <= 20
+    );
+  } catch {
+    return [];
+  }
+}
 
 function readStoredReceipt(): SubmittedOrderReceipt | null {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = window.sessionStorage.getItem(ACTIVE_RECEIPT_KEY);
+    const raw =
+      window.localStorage.getItem(ACTIVE_RECEIPT_KEY) ||
+      window.sessionStorage.getItem(ACTIVE_RECEIPT_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as SubmittedOrderReceipt;
     if (
@@ -83,6 +129,12 @@ function readStoredReceipt(): SubmittedOrderReceipt | null {
       parsed.order.status !== 'completed' &&
       parsed.order.status !== 'cancelled'
     ) {
+      const createdMs = Date.parse(parsed.order.createdAt || '');
+      if (!Number.isNaN(createdMs) && Date.now() - createdMs > RECEIPT_MAX_AGE_MS) {
+        window.localStorage.removeItem(ACTIVE_RECEIPT_KEY);
+        window.sessionStorage.removeItem(ACTIVE_RECEIPT_KEY);
+        return null;
+      }
       return parsed;
     }
     return null;
@@ -98,6 +150,7 @@ export function CustomerMenuView({
   products,
   modifiers,
   defaultToppingPrice,
+  storeSettings,
   loading,
   onToggleLanguage,
   onExitPreview,
@@ -105,18 +158,32 @@ export function CustomerMenuView({
   const [activeCategoryId, setActiveCategoryId] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedProduct, setSelectedProduct] = useState<MenuProduct | null>(null);
-  const [cart, setCart] = useState<CartItem[]>([]);
+  const [cart, setCart] = useState<CartItem[]>(() => (mode === 'preview' ? [] : readStoredCart()));
   const [cartOpen, setCartOpen] = useState(false);
+  const [cartDrawerMode, setCartDrawerMode] = useState<'cart' | 'receipt'>('cart');
   const [activeReceipt, setActiveReceipt] = useState<SubmittedOrderReceipt | null>(() =>
     mode === 'preview' ? null : readStoredReceipt()
   );
   const [readyAlertOpen, setReadyAlertOpen] = useState(false);
   const [addedToast, setAddedToast] = useState<string | null>(null);
+  const [sigPreviewCupId, setSigPreviewCupId] = useState<string>('');
+  const [sigPreviewBowlId, setSigPreviewBowlId] = useState<string>('');
+  const [sigPreviewFocus, setSigPreviewFocus] = useState<'official' | 'cup' | 'bowl'>('official');
   const alertedReadyOrderIdRef = useRef<string | null>(null);
+
+  const headerRef = useRef<HTMLElement | null>(null);
+  const categoryBarRef = useRef<HTMLElement | null>(null);
+  const menuMainRef = useRef<HTMLElement | null>(null);
 
   const orderingEnabled = mode !== 'preview';
 
+  const handleDismissReadyAlert = useCallback(() => {
+    stopCustomerReadyAlarm();
+    setReadyAlertOpen(false);
+  }, []);
+
   useBodyScrollLock(orderingEnabled && readyAlertOpen && Boolean(activeReceipt));
+  useEscapeKey(orderingEnabled && readyAlertOpen && Boolean(activeReceipt), handleDismissReadyAlert);
 
   // Unlock browser audio on first customer interaction so Smart Buzzer can chime later
   useEffect(() => {
@@ -124,7 +191,49 @@ export function CustomerMenuView({
     return bindAutoAudioUnlock();
   }, [orderingEnabled]);
 
-  // Persist active non-terminal receipt in sessionStorage across accidental page reloads
+  // Persist shopping cart in localStorage so refreshing or opening a new tab never loses items
+  useEffect(() => {
+    if (!orderingEnabled) return;
+    try {
+      if (cart.length > 0) {
+        window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
+      } else {
+        window.localStorage.removeItem(CART_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage quota / private mode restrictions
+    }
+  }, [cart, orderingEnabled]);
+
+  // Sync cart and active receipt across open browser tabs
+  useEffect(() => {
+    if (!orderingEnabled) return;
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === CART_STORAGE_KEY) {
+        setCart(readStoredCart());
+      } else if (event.key === ACTIVE_RECEIPT_KEY) {
+        setActiveReceipt(readStoredReceipt());
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, [orderingEnabled]);
+
+  // Auto-open receipt drawer if customer launched from a Web Push notification (/?track=1)
+  useEffect(() => {
+    if (!orderingEnabled || !activeReceipt) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('track') === '1') {
+      setCartDrawerMode('receipt');
+      setCartOpen(true);
+      params.delete('track');
+      const nextSearch = params.toString();
+      const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+      window.history.replaceState({}, '', cleanUrl);
+    }
+  }, [orderingEnabled, activeReceipt]);
+
+  // Persist active non-terminal receipt in localStorage so it survives closing & reopening the browser
   useEffect(() => {
     if (!orderingEnabled) return;
     try {
@@ -133,14 +242,58 @@ export function CustomerMenuView({
         activeReceipt.order.status !== 'completed' &&
         activeReceipt.order.status !== 'cancelled'
       ) {
-        window.sessionStorage.setItem(ACTIVE_RECEIPT_KEY, JSON.stringify(activeReceipt));
+        const serialized = JSON.stringify(activeReceipt);
+        window.localStorage.setItem(ACTIVE_RECEIPT_KEY, serialized);
+        window.sessionStorage.setItem(ACTIVE_RECEIPT_KEY, serialized);
       } else {
+        window.localStorage.removeItem(ACTIVE_RECEIPT_KEY);
         window.sessionStorage.removeItem(ACTIVE_RECEIPT_KEY);
       }
     } catch {
       // Ignore storage restrictions
     }
   }, [activeReceipt, orderingEnabled]);
+
+  // Immediately verify restored order status on mount & when customer taps a push notification
+  useEffect(() => {
+    if (!orderingEnabled || !activeReceipt) return;
+    const status = activeReceipt.order.status;
+    if (status === 'completed' || status === 'cancelled') return;
+
+    let cancelled = false;
+    const syncNow = () => {
+      void fetchOrderTrackingStatus(activeReceipt.order.id, activeReceipt.trackingToken)
+        .then((res) => {
+          if (!cancelled && res.status !== activeReceipt.order.status) {
+            setActiveReceipt((prev) =>
+              prev ? { ...prev, order: { ...prev.order, status: res.status } } : prev
+            );
+          }
+        })
+        .catch(() => {});
+    };
+
+    syncNow();
+
+    const handleSwMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string } | null;
+      if (data && data.type === 'GEESHA_OPEN_ORDER') {
+        setCartDrawerMode('receipt');
+        setCartOpen(true);
+        syncNow();
+      }
+    };
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    }
+    return () => {
+      cancelled = true;
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+      }
+    };
+  }, [activeReceipt?.order.id, activeReceipt?.order.status, activeReceipt?.trackingToken, orderingEnabled]);
 
   // Keep phone screen awake while waiting for order preparation if browser supports Wake Lock
   useEffect(() => {
@@ -172,6 +325,29 @@ export function CustomerMenuView({
     return () => {
       stopCustomerReadyAlarm();
     };
+  }, []);
+
+  const handleSelectCategory = useCallback((catId: string) => {
+    setActiveCategoryId(catId);
+    window.requestAnimationFrame(() => {
+      if (!menuMainRef.current) return;
+      const headerHeight = headerRef.current?.getBoundingClientRect().height ?? 64;
+      const barStyle = categoryBarRef.current
+        ? window.getComputedStyle(categoryBarRef.current).position
+        : '';
+      const barHeight =
+        barStyle === 'sticky'
+          ? categoryBarRef.current?.getBoundingClientRect().height ?? 0
+          : 0;
+      const offset = headerHeight + barHeight + 12;
+      const targetTop = Math.max(
+        0,
+        menuMainRef.current.getBoundingClientRect().top + window.scrollY - offset
+      );
+      if (window.scrollY > targetTop + 8) {
+        window.scrollTo({ top: targetTop, behavior: 'smooth' });
+      }
+    });
   }, []);
 
   const triggerAddedToast = useCallback((label: string) => {
@@ -223,11 +399,11 @@ export function CustomerMenuView({
         size === 'large' ? product.largePrice ?? product.price : product.price;
       const sizeLabel =
         size === 'large'
-          ? product.largeSizeLabel || '26 oz'
+          ? formatFoodSizeLabel(product.id, 'large', product.largeSizeLabel, lang)
           : size === 'small'
-          ? product.smallSizeLabel || '20 oz'
+          ? formatFoodSizeLabel(product.id, 'small', product.smallSizeLabel, lang)
           : product.volumeMl !== null
-          ? `${product.volumeApprox ? '~' : ''}${product.volumeMl} ml`
+          ? `${product.volumeApprox ? '~' : ''}${product.volumeMl} ${t(lang, 'ml')}`
           : undefined;
       const cartKey = `product|${product.id}|${size}|||`;
       handleAddToCart({
@@ -242,7 +418,7 @@ export function CustomerMenuView({
         quantity: 1,
       });
     },
-    [handleAddToCart, orderingEnabled]
+    [handleAddToCart, lang, orderingEnabled]
   );
 
   const handleQuickAddSauce = useCallback(
@@ -259,12 +435,12 @@ export function CustomerMenuView({
         nameAr: cleanAr,
         nameEn: cleanEn,
         size: 'standard',
-        sizeLabel: '60 ml',
+        sizeLabel: `60 ${t(lang, 'ml')}`,
         unitPrice: price,
         quantity: 1,
       });
     },
-    [defaultToppingPrice, handleAddToCart, orderingEnabled]
+    [defaultToppingPrice, handleAddToCart, lang, orderingEnabled]
   );
 
   // Trigger Smart Buzzer alarm + overlay whenever active order enters 'ready' status
@@ -285,11 +461,6 @@ export function CustomerMenuView({
     setActiveReceipt((prev) =>
       prev ? { ...prev, order: { ...prev.order, status } } : prev
     );
-  }, []);
-
-  const handleDismissReadyAlert = useCallback(() => {
-    stopCustomerReadyAlarm();
-    setReadyAlertOpen(false);
   }, []);
 
   const cartItemCount = useMemo(
@@ -371,6 +542,34 @@ export function CustomerMenuView({
     return { src: product.imageUrl, isPlaceholder: product.isPlaceholderImage };
   };
 
+  // Contact, location, hours & social settings
+  const contactPhone = storeSettings?.contactPhone?.trim() || '';
+  const whatsappRaw = storeSettings?.whatsappNumber?.trim() || contactPhone;
+  const whatsappHref = whatsappRaw
+    ? buildWhatsAppUrl(
+        whatsappRaw,
+        lang === 'ar'
+          ? 'مرحباً قيشا بايتز، لدي استفسار بخصوص المنيو / الطلب.'
+          : "Hello Geesha's Bite, I have a question about the menu / order."
+      )
+    : '';
+  const locationText =
+    lang === 'ar'
+      ? storeSettings?.locationAr?.trim() || 'عربة قيشا بايتز — المملكة العربية السعودية'
+      : storeSettings?.locationEn?.trim() || "Geesha's Bite Food Truck — Saudi Arabia";
+  const mapsUrl = storeSettings?.mapsUrl?.trim() || '';
+  const workingHoursText =
+    lang === 'ar'
+      ? storeSettings?.workingHoursAr?.trim() || 'يومياً: 4:00 مساءً — 12:00 منتصف الليل'
+      : storeSettings?.workingHoursEn?.trim() || 'Daily: 4:00 PM — 12:00 AM';
+  const instagramHandle = storeSettings?.instagramHandle?.trim() || '';
+  const tiktokHandle = storeSettings?.tiktokHandle?.trim() || '';
+  const snapchatHandle = storeSettings?.snapchatHandle?.trim() || '';
+  const hasSocialLinks = Boolean(instagramHandle || tiktokHandle || snapchatHandle);
+
+  const hasBothBottomBars = orderingEnabled && cartItemCount > 0 && Boolean(activeReceipt);
+  const hasAnyBottomBar = orderingEnabled && (cartItemCount > 0 || Boolean(activeReceipt));
+
   return (
     <div className="min-h-screen bg-[#FAFAFA] text-[#111113] flex flex-col">
       {/* Draft Preview Banner (Admin preview only) */}
@@ -393,7 +592,7 @@ export function CustomerMenuView({
       )}
 
       {/* Brand Digital QR Menu Header */}
-      <header className="bg-white border-b border-[#E6E6E8] sticky top-0 z-30">
+      <header ref={headerRef} className="bg-white border-b border-[#E6E6E8] sticky top-0 z-30">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <BrandLogo lang={lang} heightClass="h-9 sm:h-10" className="shrink-0" />
@@ -407,18 +606,21 @@ export function CustomerMenuView({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onToggleLanguage}
-            className="px-3.5 py-1.5 text-xs font-semibold text-white bg-[#111113] hover:bg-[#27272A] rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
-          >
-            {t(lang, 'switchLang')}
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {orderingEnabled && <PWAInstallButton lang={lang} />}
+            <button
+              type="button"
+              onClick={onToggleLanguage}
+              className="px-3.5 py-1.5 text-xs font-semibold text-white bg-[#111113] hover:bg-[#27272A] rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              {t(lang, 'switchLang')}
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* Menu Title + Order-at-Cashier Guidance + Quick Search + Category Bar */}
-      <section className="bg-white border-b border-[#E6E6E8] md:sticky md:top-16 z-20">
+      {/* Menu Title + Quick Search + Category Bar */}
+      <section ref={categoryBarRef} className="bg-white border-b border-[#E6E6E8] md:sticky md:top-16 z-20">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3.5 space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
@@ -464,7 +666,7 @@ export function CustomerMenuView({
               type="button"
               role="tab"
               aria-selected={activeCategoryId === 'all'}
-              onClick={() => setActiveCategoryId('all')}
+              onClick={() => handleSelectCategory('all')}
               className={`px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeCategoryId === 'all'
                   ? 'bg-[#111113] text-white'
@@ -482,7 +684,7 @@ export function CustomerMenuView({
                   type="button"
                   role="tab"
                   aria-selected={isSelected}
-                  onClick={() => setActiveCategoryId(cat.id)}
+                  onClick={() => handleSelectCategory(cat.id)}
                   className={`px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     isSelected
                       ? 'bg-[#111113] text-white'
@@ -497,23 +699,52 @@ export function CustomerMenuView({
         </div>
       </section>
 
-      {/* Main Digital QR Menu Content (Pure Read-Only Display) */}
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-10">
+      {/* Main Digital QR Menu Content */}
+      <main
+        ref={menuMainRef}
+        className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-10"
+      >
         {loading ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-            {Array.from({ length: 6 }).map((_, idx) => (
-              <div
-                key={idx}
-                className="bg-white border border-[#E6E6E8] rounded-2xl overflow-hidden animate-pulse"
-              >
-                <div className="aspect-[4/3] bg-[#EEEEF0]" />
-                <div className="p-4 space-y-2.5">
-                  <div className="h-4 w-32 bg-[#EEEEF0] rounded" />
-                  <div className="h-3 w-44 bg-[#EEEEF0] rounded" />
-                  <div className="h-5 w-20 bg-[#EEEEF0] rounded" />
+          <div className="space-y-8" aria-busy="true">
+            {/* Signature Cup Hero Skeleton (Fixed height to prevent CLS) */}
+            <div className="bg-white border border-[#E6E6E8] rounded-2xl overflow-hidden grid grid-cols-1 md:grid-cols-12 min-h-[300px] animate-pulse">
+              <div className="md:col-span-5 bg-[#EEEEF0] min-h-[260px] md:min-h-[300px]" />
+              <div className="md:col-span-7 p-6 flex flex-col justify-between gap-4">
+                <div className="space-y-3">
+                  <div className="h-6 w-40 bg-[#EEEEF0] rounded" />
+                  <div className="h-4 w-56 bg-[#EEEEF0] rounded" />
+                  <div className="flex gap-2 pt-2">
+                    <div className="h-8 w-20 bg-[#EEEEF0] rounded-lg" />
+                    <div className="h-8 w-24 bg-[#EEEEF0] rounded-lg" />
+                    <div className="h-8 w-24 bg-[#EEEEF0] rounded-lg" />
+                  </div>
                 </div>
+                <div className="h-10 w-36 bg-[#EEEEF0] rounded-lg self-end" />
               </div>
-            ))}
+            </div>
+
+            {/* Standard Cards Grid Skeleton (Fixed min-height to reduce layout shift) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+              {Array.from({ length: 6 }).map((_, idx) => (
+                <div
+                  key={idx}
+                  className="bg-white border border-[#E6E6E8] rounded-2xl overflow-hidden animate-pulse min-h-[385px] flex flex-col"
+                >
+                  <div className="aspect-[4/3] w-full bg-[#EEEEF0] shrink-0" />
+                  <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-4">
+                    <div className="space-y-2.5">
+                      <div className="h-5 w-32 bg-[#EEEEF0] rounded" />
+                      <div className="h-3.5 w-full bg-[#EEEEF0] rounded" />
+                      <div className="h-3.5 w-3/4 bg-[#EEEEF0] rounded" />
+                    </div>
+                    <div className="pt-3 border-t border-[#F2F2F4] flex items-center justify-between">
+                      <div className="h-6 w-16 bg-[#EEEEF0] rounded" />
+                      <div className="h-9 w-24 bg-[#EEEEF0] rounded-lg" />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         ) : (
           <>
@@ -524,7 +755,10 @@ export function CustomerMenuView({
                 const catSecondary = formatTabLabel(
                   lang === 'ar' ? category.nameEn : category.nameAr
                 );
-                const catSub = lang === 'ar' ? category.subtitleAr : category.subtitleEn;
+                const catSub = formatMenuDescription(
+                  lang === 'ar' ? category.subtitleAr : category.subtitleEn,
+                  lang
+                );
 
                 if (searchQuery.trim() && filteredSauces.length === 0) {
                   return null;
@@ -545,11 +779,16 @@ export function CustomerMenuView({
                         </div>
                         {catSub && <p className="text-xs text-[#71717A] mt-0.5">{catSub}</p>}
                       </div>
-                      <span className="font-mono-num text-sm font-bold text-[#111113] shrink-0 inline-flex items-center gap-1">
-                        <span>
-                          60 {t(lang, 'ml')} · {defaultToppingPrice}
+                      <span className="font-mono-num text-sm font-bold text-[#111113] shrink-0 inline-flex items-center gap-1.5 whitespace-nowrap">
+                        <span className="inline-flex items-center gap-1">
+                          <bdi dir="ltr">60</bdi>
+                          <span>{t(lang, 'ml')}</span>
                         </span>
-                        <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
+                        <span aria-hidden="true">·</span>
+                        <span className="inline-flex items-center gap-1">
+                          <bdi dir="ltr">{defaultToppingPrice}</bdi>
+                          <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
+                        </span>
                       </span>
                     </div>
 
@@ -570,21 +809,25 @@ export function CustomerMenuView({
                               <div>
                                 <div className="flex items-start justify-between gap-2">
                                   <div className="min-w-0">
-                                    <h3 className="text-base font-bold text-[#111113] leading-snug">
-                                      <span className="font-mono-num text-xs text-[#71717A] me-1.5">
-                                        {idx + 1}.
-                                      </span>
-                                      {primary}
+                                    <h3 className="text-base font-bold text-[#111113] leading-snug flex items-center gap-2">
+                                      <bdi
+                                        dir="ltr"
+                                        className="inline-flex items-center justify-center min-w-[22px] h-5 px-1 rounded-md bg-[#F4F4F5] font-mono-num text-[11px] font-bold text-[#5C5C62] shrink-0"
+                                      >
+                                        {idx + 1}
+                                      </bdi>
+                                      <span className="truncate">{primary}</span>
                                     </h3>
                                     {secondary &&
                                       secondary.toLowerCase() !== primary.toLowerCase() && (
-                                        <p className="text-xs font-display text-[#71717A] mt-0.5">
+                                        <p className="text-xs font-display text-[#71717A] mt-0.5 ps-7">
                                           {secondary}
                                         </p>
                                       )}
                                   </div>
-                                  <span className="font-mono-num text-[11px] text-[#71717A] whitespace-nowrap shrink-0">
-                                    60 {t(lang, 'ml')}
+                                  <span className="font-mono-num text-[11px] text-[#71717A] whitespace-nowrap shrink-0 inline-flex items-center gap-1">
+                                    <bdi dir="ltr">60</bdi>
+                                    <span>{t(lang, 'ml')}</span>
                                   </span>
                                 </div>
 
@@ -597,7 +840,7 @@ export function CustomerMenuView({
 
                               <div className="pt-2.5 border-t border-[#F2F2F4] flex items-center justify-between gap-2">
                                 <span className="font-mono-num text-base font-bold text-[#111113] inline-flex items-center gap-1">
-                                  <span>{sauce.price ?? defaultToppingPrice}</span>
+                                  <bdi dir="ltr">{sauce.price ?? defaultToppingPrice}</bdi>
                                   <SaudiRiyalSymbol className="h-[0.82em] w-auto text-[#5C5C62]" />
                                 </span>
                                 {orderingEnabled ? (
@@ -666,9 +909,12 @@ export function CustomerMenuView({
               const catSecondary = formatTabLabel(
                 lang === 'ar' ? category.nameEn : category.nameAr
               );
-              const catSub = lang === 'ar' ? category.subtitleAr : category.subtitleEn;
+              const catSub = formatMenuDescription(
+                lang === 'ar' ? category.subtitleAr : category.subtitleEn,
+                lang
+              );
 
-              // 2. SIGNATURE CUP SECTION — Featured Official Photo & Read-Only Spec (24 SAR)
+              // 2. SIGNATURE CUP SECTION — Featured Official Photo + Live Interactive Choice Preview (24 SAR)
               if (category.id === 'cat_signature' && catProducts.length === 1) {
                 const sig = catProducts[0];
                 const sigPhoto = resolveProductPhoto(sig);
@@ -694,18 +940,22 @@ export function CustomerMenuView({
                   )
                   .sort((a, b) => a.sortOrder - b.sortOrder);
 
-                const cupNames =
-                  sigCups.length > 0
-                    ? sigCups.map((c) => (lang === 'ar' ? c.nameAr : c.nameEn)).join(' · ')
-                    : lang === 'ar'
-                    ? 'كركدية · موهيتو انريجي · آيس تي'
-                    : 'Hibiscus · Energy Mojito · Iced Tea';
-                const bowlNames =
-                  sigBowls.length > 0
-                    ? sigBowls.map((b) => (lang === 'ar' ? b.nameAr : b.nameEn)).join(' · ')
-                    : lang === 'ar'
-                    ? 'بان كيك · لحوح · بطاطس'
-                    : 'Pancake · Lahoh · Fries';
+                const activePreviewCup =
+                  sigCups.find((c) => c.id === sigPreviewCupId) ?? null;
+                const activePreviewBowl =
+                  sigBowls.find((b) => b.id === sigPreviewBowlId) ?? null;
+                const activeCardPreviewMod =
+                  sigPreviewFocus === 'cup'
+                    ? activePreviewCup
+                    : sigPreviewFocus === 'bowl'
+                    ? activePreviewBowl
+                    : null;
+                const activeCardPhotoSrc =
+                  (activeCardPreviewMod ? resolveModifierImage(activeCardPreviewMod, products) : '') ||
+                  sigPhoto.src;
+                const isShowingChoicePhoto = Boolean(
+                  activeCardPreviewMod && activeCardPhotoSrc !== sigPhoto.src
+                );
 
                 return (
                   <section key={category.id} className="space-y-4">
@@ -724,7 +974,7 @@ export function CustomerMenuView({
                       </div>
                       {sig.price !== null && (
                         <span className="font-mono-num text-base font-bold text-[#111113] shrink-0 inline-flex items-center gap-1">
-                          <span>{sig.price}</span>
+                          <bdi dir="ltr">{sig.price}</bdi>
                           <SaudiRiyalSymbol className="h-[0.85em] w-auto" />
                         </span>
                       )}
@@ -736,13 +986,54 @@ export function CustomerMenuView({
                         !sig.available ? 'opacity-65' : ''
                       }`}
                     >
-                      <div className="md:col-span-5 bg-[#F4F4F5] flex items-center justify-center p-4 min-h-[260px] md:min-h-[300px] relative">
+                      <div className="md:col-span-5 bg-[#F4F4F5] flex items-center justify-center p-4 min-h-[260px] md:min-h-[300px] relative overflow-hidden">
                         <img
-                          src={sigPhoto.src}
-                          alt={sigTitle}
+                          key={activeCardPhotoSrc}
+                          src={activeCardPhotoSrc}
+                          alt={
+                            activeCardPreviewMod
+                              ? lang === 'ar'
+                                ? activeCardPreviewMod.nameAr
+                                : activeCardPreviewMod.nameEn
+                              : sigTitle
+                          }
                           referrerPolicy="no-referrer"
-                          className="max-h-[280px] w-auto object-contain rounded-lg"
+                          className={
+                            isShowingChoicePhoto
+                              ? 'w-full h-[260px] md:h-[285px] object-cover rounded-xl transition-all duration-200'
+                              : 'max-h-[280px] w-auto object-contain rounded-lg transition-all duration-200'
+                          }
                         />
+                        {isShowingChoicePhoto && activeCardPreviewMod && (
+                          <div className="absolute inset-x-4 bottom-4 flex items-center justify-between gap-2 bg-[#111113]/85 backdrop-blur-sm text-white px-3 py-2 rounded-xl text-xs">
+                            <span className="font-semibold truncate inline-flex items-center gap-1">
+                              <span>
+                                {sigPreviewFocus === 'cup'
+                                  ? lang === 'ar'
+                                    ? 'الكوب:'
+                                    : 'Cup:'
+                                  : lang === 'ar'
+                                  ? 'الصحن:'
+                                  : 'Bowl:'}
+                              </span>
+                              <span>
+                                {lang === 'ar'
+                                  ? activeCardPreviewMod.nameAr
+                                  : activeCardPreviewMod.nameEn}
+                              </span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSigPreviewFocus('official');
+                              }}
+                              className="px-2 py-0.5 bg-white text-[#111113] font-bold rounded-md text-[11px] hover:bg-[#F3F3F5] cursor-pointer whitespace-nowrap shrink-0"
+                            >
+                              {lang === 'ar' ? 'كوب قيشا' : 'Signature'}
+                            </button>
+                          </div>
+                        )}
                         {!sig.available && (
                           <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
                             <span className="px-3 py-1 bg-white text-[#111113] text-xs font-bold rounded-md">
@@ -768,42 +1059,118 @@ export function CustomerMenuView({
                             </div>
                             {sig.price !== null && (
                               <div className="px-3.5 py-2 bg-[#111113] text-white rounded-xl font-mono-num text-xl font-bold shrink-0 leading-none inline-flex items-center gap-1.5">
-                                <span>{sig.price}</span>
+                                <bdi dir="ltr">{sig.price}</bdi>
                                 <SaudiRiyalSymbol className="h-[0.75em] w-auto text-white/90" />
                               </div>
                             )}
                           </div>
 
-                          <div className="text-xs sm:text-sm font-medium text-[#111113] tabular-nums">
-                            {lang === 'ar'
-                              ? 'الكاسة 700 مل  ·  الصحن 500 مل'
-                              : 'Cup 700 ml  ·  Bowl 500 ml'}
+                          <div className="text-xs sm:text-sm font-medium text-[#111113] tabular-nums flex items-center flex-wrap gap-2">
+                            <span className="inline-flex items-center gap-1">
+                              <span>{lang === 'ar' ? 'الكاسة' : 'Cup'}</span>
+                              <bdi dir="ltr" className="font-mono-num">
+                                700
+                              </bdi>
+                              <span>{t(lang, 'ml')}</span>
+                            </span>
+                            <span aria-hidden="true" className="text-[#A1A1AA]">
+                              ·
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                              <span>{lang === 'ar' ? 'الصحن' : 'Bowl'}</span>
+                              <bdi dir="ltr" className="font-mono-num">
+                                500
+                              </bdi>
+                              <span>{t(lang, 'ml')}</span>
+                            </span>
                           </div>
 
-                          {/* Clean Read-Only Composition Lines */}
-                          <div className="pt-2 border-t border-[#F0F0F2] space-y-1.5 text-xs sm:text-sm text-[#5C5C62]">
-                            <p>
-                              <span className="font-semibold text-[#111113]">
-                                {lang === 'ar' ? 'الكوب: ' : 'Cup: '}
-                              </span>
-                              {cupNames}
-                            </p>
-                            <p>
-                              <span className="font-semibold text-[#111113]">
-                                {lang === 'ar' ? 'الصحن: ' : 'Bowl: '}
-                              </span>
-                              {bowlNames}
-                            </p>
+                          {/* Interactive Cup & Bowl Choice Preview Selectors */}
+                          <div className="pt-2.5 border-t border-[#F0F0F2] space-y-2.5 text-xs">
+                            <div className="space-y-1.5">
+                              <div className="font-semibold text-[#111113]">
+                                {lang === 'ar'
+                                  ? 'اختر الكوب (اضغط لمعاينة الصورة):'
+                                  : 'Cup (tap to preview photo):'}
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {sigCups.map((cup) => {
+                                  const selected =
+                                    sigPreviewFocus === 'cup' && sigPreviewCupId === cup.id;
+                                  const picked = sigPreviewCupId === cup.id;
+                                  return (
+                                    <button
+                                      key={cup.id}
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setSigPreviewCupId(cup.id);
+                                        setSigPreviewFocus('cup');
+                                      }}
+                                      className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                                        selected
+                                          ? 'bg-[#111113] text-white border-[#111113]'
+                                          : picked
+                                          ? 'bg-[#F4F4F5] text-[#111113] border-[#111113]'
+                                          : 'bg-[#FAFAFA] text-[#3F3F46] border-[#E6E6E8] hover:border-[#111113] hover:text-[#111113]'
+                                      }`}
+                                    >
+                                      {lang === 'ar' ? cup.nameAr : cup.nameEn}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            <div className="space-y-1.5">
+                              <div className="font-semibold text-[#111113]">
+                                {lang === 'ar'
+                                  ? 'اختر الصحن (اضغط لمعاينة الصورة):'
+                                  : 'Bowl (tap to preview photo):'}
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {sigBowls.map((bowl) => {
+                                  const selected =
+                                    sigPreviewFocus === 'bowl' && sigPreviewBowlId === bowl.id;
+                                  const picked = sigPreviewBowlId === bowl.id;
+                                  return (
+                                    <button
+                                      key={bowl.id}
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setSigPreviewBowlId(bowl.id);
+                                        setSigPreviewFocus('bowl');
+                                      }}
+                                      className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                                        selected
+                                          ? 'bg-[#111113] text-white border-[#111113]'
+                                          : picked
+                                          ? 'bg-[#F4F4F5] text-[#111113] border-[#111113]'
+                                          : 'bg-[#FAFAFA] text-[#3F3F46] border-[#E6E6E8] hover:border-[#111113] hover:text-[#111113]'
+                                      }`}
+                                    >
+                                      {lang === 'ar' ? bowl.nameAr : bowl.nameEn}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
                           </div>
                         </div>
 
                         <div className="pt-3 border-t border-[#F0F0F2] flex flex-wrap items-center justify-between gap-2">
                           <span className="text-xs text-[#5C5C62] inline-flex items-center gap-1">
                             <span>
-                              {lang === 'ar'
-                                ? `إضافة علبة صلصة (60 مل): ${defaultToppingPrice}`
-                                : `Extra 60 ml sauce cup: ${defaultToppingPrice}`}
+                              {lang === 'ar' ? 'إضافة علبة صلصة (' : 'Extra sauce cup ('}
                             </span>
+                            <bdi dir="ltr" className="font-mono-num">
+                              60
+                            </bdi>
+                            <span>{t(lang, 'ml')}):</span>
+                            <bdi dir="ltr" className="font-mono-num font-semibold text-[#111113]">
+                              {defaultToppingPrice}
+                            </bdi>
                             <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
                           </span>
                           <span className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#111113] text-white text-xs font-semibold rounded-lg whitespace-nowrap shrink-0">
@@ -843,9 +1210,19 @@ export function CustomerMenuView({
                       </div>
                       {catSub && <p className="text-xs text-[#71717A] mt-0.5">{catSub}</p>}
                     </div>
-                    <span className="text-xs text-[#71717A] tabular-nums shrink-0">
-                      {catProducts.length}{' '}
-                      {lang === 'ar' ? 'صنف' : catProducts.length === 1 ? 'item' : 'items'}
+                    <span className="inline-flex items-center gap-1 text-xs text-[#71717A] tabular-nums shrink-0 whitespace-nowrap">
+                      <bdi dir="ltr" className="font-mono-num font-semibold">
+                        {catProducts.length}
+                      </bdi>
+                      <span>
+                        {lang === 'ar'
+                          ? catProducts.length >= 3 && catProducts.length <= 10
+                            ? 'أصناف'
+                            : 'صنف'
+                          : catProducts.length === 1
+                          ? 'item'
+                          : 'items'}
+                      </span>
                     </span>
                   </div>
 
@@ -854,13 +1231,22 @@ export function CustomerMenuView({
                       const photo = resolveProductPhoto(product);
                       const title = lang === 'ar' ? product.nameAr : product.nameEn;
                       const secondary = lang === 'ar' ? product.nameEn : product.nameAr;
-                      const description =
-                        lang === 'ar' ? product.descriptionAr : product.descriptionEn;
+                      const description = formatMenuDescription(
+                        lang === 'ar' ? product.descriptionAr : product.descriptionEn,
+                        lang,
+                        product.id
+                      );
                       const allergen = PRODUCT_ALLERGENS_META[product.id];
                       const hasDualSize =
                         product.price !== null &&
                         product.largePrice !== null &&
                         product.largePrice !== undefined;
+                      const smallPortionLabel = hasDualSize
+                        ? formatFoodSizeLabel(product.id, 'small', product.smallSizeLabel, lang)
+                        : '';
+                      const largePortionLabel = hasDualSize
+                        ? formatFoodSizeLabel(product.id, 'large', product.largeSizeLabel, lang)
+                        : '';
                       const productFlavors = modifiers
                         .filter(
                           (m) =>
@@ -881,7 +1267,7 @@ export function CustomerMenuView({
                           }`}
                         >
                           {/* Large Realistic Product Photo */}
-                          <div className="relative aspect-[4/3] w-full bg-[#F4F4F5] overflow-hidden">
+                          <div className="relative aspect-[4/3] w-full bg-[#F4F4F5] overflow-hidden shrink-0">
                             <ProductImage
                               src={photo.src}
                               alt={title}
@@ -914,9 +1300,12 @@ export function CustomerMenuView({
                                     )}
                                 </div>
                                 {product.volumeMl !== null && (
-                                  <span className="font-mono-num text-xs text-[#5C5C62] whitespace-nowrap shrink-0 mt-0.5">
-                                    {product.volumeApprox ? '~' : ''}
-                                    {product.volumeMl} {t(lang, 'ml')}
+                                  <span className="font-mono-num text-xs text-[#5C5C62] whitespace-nowrap shrink-0 mt-0.5 inline-flex items-center gap-1">
+                                    <bdi dir="ltr">
+                                      {product.volumeApprox ? '~' : ''}
+                                      {product.volumeMl}
+                                    </bdi>
+                                    <span>{t(lang, 'ml')}</span>
                                   </span>
                                 )}
                               </div>
@@ -930,11 +1319,13 @@ export function CustomerMenuView({
                               {hasFlavorChoice && (
                                 <p className="text-xs text-[#111113] font-medium mt-2">
                                   <span className="text-[#71717A] font-normal">
-                                    {lang === 'ar' ? 'النكهات: ' : 'Flavors: '}
+                                    {lang === 'ar' ? 'النكهات:' : 'Flavors:'}
+                                  </span>{' '}
+                                  <span>
+                                    {productFlavors
+                                      .map((f) => (lang === 'ar' ? f.nameAr : f.nameEn))
+                                      .join(' · ')}
                                   </span>
-                                  {productFlavors
-                                    .map((f) => (lang === 'ar' ? f.nameAr : f.nameEn))
-                                    .join(' · ')}
                                 </p>
                               )}
 
@@ -943,9 +1334,9 @@ export function CustomerMenuView({
                                   <AlertCircle className="w-3.5 h-3.5 text-[#111113] shrink-0 mt-0.5" />
                                   <span>
                                     <strong className="text-[#111113] font-semibold">
-                                      {lang === 'ar' ? 'الحساسية: ' : 'Allergens: '}
-                                    </strong>
-                                    {lang === 'ar' ? allergen.ar : allergen.en}
+                                      {lang === 'ar' ? 'الحساسية:' : 'Allergens:'}
+                                    </strong>{' '}
+                                    <span>{lang === 'ar' ? allergen.ar : allergen.en}</span>
                                   </span>
                                 </div>
                               )}
@@ -964,16 +1355,18 @@ export function CustomerMenuView({
                                   className="text-start bg-[#FAFAFA] hover:bg-[#111113] hover:text-white disabled:opacity-60 border border-[#E6E6E8] hover:border-[#111113] rounded-lg px-3 py-2 transition-colors cursor-pointer group/size"
                                 >
                                   <div className="flex items-center justify-between gap-1 text-[11px] text-[#71717A] group-hover/size:text-white/75">
-                                    <span>
-                                      {lang === 'ar' ? 'صغير' : 'Small'} (
-                                      {product.smallSizeLabel || '20 oz'})
+                                    <span className="inline-flex items-center gap-1 flex-wrap">
+                                      <span className="font-semibold text-[#111113] group-hover/size:text-white">
+                                        {lang === 'ar' ? 'صغير' : 'Small'}
+                                      </span>
+                                      <span>({smallPortionLabel})</span>
                                     </span>
                                     {orderingEnabled && product.available && (
                                       <Plus className="w-3.5 h-3.5 shrink-0" />
                                     )}
                                   </div>
                                   <div className="font-mono-num text-base font-bold mt-0.5 inline-flex items-center gap-1">
-                                    <span>{product.price}</span>
+                                    <bdi dir="ltr">{product.price}</bdi>
                                     <SaudiRiyalSymbol className="h-[0.8em] w-auto opacity-80" />
                                   </div>
                                 </button>
@@ -987,16 +1380,18 @@ export function CustomerMenuView({
                                   className="text-start bg-[#FAFAFA] hover:bg-[#111113] hover:text-white disabled:opacity-60 border border-[#E6E6E8] hover:border-[#111113] rounded-lg px-3 py-2 transition-colors cursor-pointer group/size"
                                 >
                                   <div className="flex items-center justify-between gap-1 text-[11px] text-[#71717A] group-hover/size:text-white/75">
-                                    <span>
-                                      {lang === 'ar' ? 'كبير' : 'Large'} (
-                                      {product.largeSizeLabel || '26 oz'})
+                                    <span className="inline-flex items-center gap-1 flex-wrap">
+                                      <span className="font-semibold text-[#111113] group-hover/size:text-white">
+                                        {lang === 'ar' ? 'كبير' : 'Large'}
+                                      </span>
+                                      <span>({largePortionLabel})</span>
                                     </span>
                                     {orderingEnabled && product.available && (
                                       <Plus className="w-3.5 h-3.5 shrink-0" />
                                     )}
                                   </div>
                                   <div className="font-mono-num text-base font-bold mt-0.5 inline-flex items-center gap-1">
-                                    <span>{product.largePrice}</span>
+                                    <bdi dir="ltr">{product.largePrice}</bdi>
                                     <SaudiRiyalSymbol className="h-[0.8em] w-auto opacity-80" />
                                   </div>
                                 </button>
@@ -1005,7 +1400,7 @@ export function CustomerMenuView({
                               <div className="pt-3 border-t border-[#F2F2F4] flex items-center justify-between gap-2">
                                 {product.price !== null ? (
                                   <div className="font-mono-num text-xl font-bold text-[#111113] inline-flex items-center gap-1.5">
-                                    <span>{product.price}</span>
+                                    <bdi dir="ltr">{product.price}</bdi>
                                     <SaudiRiyalSymbol className="h-[0.75em] w-auto text-[#5C5C62]" />
                                   </div>
                                 ) : (
@@ -1141,7 +1536,10 @@ export function CustomerMenuView({
               <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2 text-xs sm:text-sm text-[#111113]">
                 {OFFICIAL_ALLERGEN_LIST.map((item) => (
                   <li key={item.en} className="flex items-center gap-2">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#111113] shrink-0" aria-hidden="true" />
+                    <span
+                      className="w-1.5 h-1.5 rounded-full bg-[#111113] shrink-0"
+                      aria-hidden="true"
+                    />
                     <span className="font-medium">
                       {lang === 'ar' ? `${item.ar} (${item.en})` : `${item.en} (${item.ar})`}
                     </span>
@@ -1152,114 +1550,294 @@ export function CustomerMenuView({
               <div className="pt-3 border-t border-[#F0F0F2] space-y-1 text-xs sm:text-sm text-[#5C5C62] leading-relaxed">
                 <p>
                   {lang === 'ar'
-                    ? 'قد تحتوي بعض المنتجات على آثار من مسببات الحساسية نتيجة التحضير في بيئة مشتركة. يرجى إبلاغنا مسبقاً في حال وجود أي حساسية غذائية قبل الطلب.'
-                    : 'Some items may contain traces of allergens due to preparation in a shared kitchen environment. Please inform our cashier in advance of any food allergies before ordering.'}
+                    ? 'قد تحتوي بعض المنتجات على آثار من مسببات الحساسية نتيجة التحضير في بيئة مشتركة. يرجى إبلاغنا مسبقاً في حال وجود أي حساسية غذائية قبل الطلب عبر الملاحظات أو التواصل المباشر أدناه.'
+                    : 'Some items may contain traces of allergens due to preparation in a shared kitchen environment. Please inform us in advance of any food allergies via order notes or our contact details below.'}
                 </p>
                 <p className="font-semibold text-[#111113] pt-0.5" dir="ltr">
                   Your safety matters to us!
                 </p>
               </div>
             </section>
+
+            {/* Contact, Location, Working Hours & Social Section */}
+            <section
+              id="contact-info"
+              className="bg-white border border-[#E6E6E8] rounded-2xl p-5 sm:p-6 space-y-4"
+            >
+              <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#F0F0F2]">
+                <div>
+                  <h2 className="text-base sm:text-lg font-bold text-[#111113]">
+                    {lang === 'ar'
+                      ? 'التواصل والموقع وساعات العمل'
+                      : 'Contact, Location & Hours'}
+                  </h2>
+                  <p className="text-xs text-[#5C5C62] mt-0.5">
+                    {lang === 'ar'
+                      ? 'نسعد بخدمتكم واستقبال ملاحظاتكم أو استفسارات الحساسية الغذائية.'
+                      : 'Happy to serve you and assist with orders or food allergy questions.'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs sm:text-sm">
+                {/* Location & Maps */}
+                <div className="rounded-xl bg-[#FAFAFA] border border-[#E6E6E8] p-4 space-y-2">
+                  <div className="flex items-center gap-2 font-bold text-[#111113]">
+                    <MapPin className="w-4 h-4 shrink-0" />
+                    <span>{lang === 'ar' ? 'موقع الفود ترك' : 'Food Truck Location'}</span>
+                  </div>
+                  <p className="text-[#3F3F46] leading-relaxed">{locationText}</p>
+                  {mapsUrl && (
+                    <a
+                      href={mapsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-[#111113] underline underline-offset-4 hover:opacity-75 pt-0.5"
+                    >
+                      <span>{lang === 'ar' ? 'افتح في خرائط قوقل' : 'Open in Google Maps'}</span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                    </a>
+                  )}
+                </div>
+
+                {/* Working Hours */}
+                <div className="rounded-xl bg-[#FAFAFA] border border-[#E6E6E8] p-4 space-y-2">
+                  <div className="flex items-center gap-2 font-bold text-[#111113]">
+                    <Clock className="w-4 h-4 shrink-0" />
+                    <span>{lang === 'ar' ? 'ساعات العمل' : 'Working Hours'}</span>
+                  </div>
+                  <p className="text-[#3F3F46] leading-relaxed">{workingHoursText}</p>
+                </div>
+
+                {/* Phone & WhatsApp */}
+                <div className="rounded-xl bg-[#FAFAFA] border border-[#E6E6E8] p-4 space-y-2">
+                  <div className="flex items-center gap-2 font-bold text-[#111113]">
+                    <Phone className="w-4 h-4 shrink-0" />
+                    <span>{lang === 'ar' ? 'تواصل معنا' : 'Contact Us'}</span>
+                  </div>
+                  {contactPhone || whatsappHref ? (
+                    <div className="space-y-2">
+                      {contactPhone && (
+                        <div>
+                          <a
+                            href={`tel:${contactPhone.replace(/\s+/g, '')}`}
+                            className="inline-flex items-center gap-1.5 font-mono-num font-semibold text-[#111113] hover:underline"
+                          >
+                            <bdi dir="ltr">{contactPhone}</bdi>
+                          </a>
+                        </div>
+                      )}
+                      {whatsappHref && (
+                        <a
+                          href={whatsappHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg transition-colors"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                          <span>{lang === 'ar' ? 'تواصل عبر واتساب' : 'Chat on WhatsApp'}</span>
+                        </a>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-[#5C5C62] leading-relaxed">
+                      {lang === 'ar'
+                        ? 'يمكنك إبلاغنا مباشرة عند شباك الفود ترك أو كتابة ملاحظتك في السلة قبل إرسال الطلب.'
+                        : 'Speak with our team directly at the food truck window or add a note in your order bag.'}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {hasSocialLinks && (
+                <div className="pt-3 border-t border-[#F0F0F2] flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-semibold text-[#5C5C62] me-1">
+                    {lang === 'ar' ? 'تابعنا:' : 'Follow us:'}
+                  </span>
+                  {instagramHandle && (
+                    <a
+                      href={`https://instagram.com/${encodeURIComponent(instagramHandle)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E6E6E8] bg-[#FAFAFA] hover:border-[#111113] font-semibold text-[#111113] transition-colors"
+                    >
+                      <span>Instagram</span>
+                      <bdi dir="ltr" className="text-[#5C5C62]">
+                        @{instagramHandle}
+                      </bdi>
+                    </a>
+                  )}
+                  {tiktokHandle && (
+                    <a
+                      href={`https://tiktok.com/@${encodeURIComponent(tiktokHandle)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E6E6E8] bg-[#FAFAFA] hover:border-[#111113] font-semibold text-[#111113] transition-colors"
+                    >
+                      <span>TikTok</span>
+                      <bdi dir="ltr" className="text-[#5C5C62]">
+                        @{tiktokHandle}
+                      </bdi>
+                    </a>
+                  )}
+                  {snapchatHandle && (
+                    <a
+                      href={`https://www.snapchat.com/add/${encodeURIComponent(snapchatHandle)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E6E6E8] bg-[#FAFAFA] hover:border-[#111113] font-semibold text-[#111113] transition-colors"
+                    >
+                      <span>Snapchat</span>
+                      <bdi dir="ltr" className="text-[#5C5C62]">
+                        @{snapchatHandle}
+                      </bdi>
+                    </a>
+                  )}
+                </div>
+              )}
+            </section>
           </>
         )}
       </main>
 
-      {/* Clean Minimal Menu Footnote */}
-      <div
-        className={`py-5 text-center text-xs text-[#71717A] border-t border-[#ECECEE] bg-white ${
-          orderingEnabled && (cartItemCount > 0 || activeReceipt) ? 'pb-24' : ''
+      {/* Clean Menu Footer */}
+      <footer
+        className={`py-6 px-4 text-center text-xs text-[#71717A] border-t border-[#ECECEE] bg-white space-y-1.5 ${
+          hasBothBottomBars ? 'pb-36' : hasAnyBottomBar ? 'pb-24' : ''
         }`}
       >
-        {t(lang, 'brandFull')} ·{' '}
-        {lang === 'ar'
-          ? 'اطلب إلكترونياً واستلم من الشباك · جميع الأسعار بالريال السعودي'
-          : 'Order online for truck pickup · All prices in SAR'}
-      </div>
+        <div className="font-semibold text-[#111113]">{t(lang, 'brandFull')}</div>
+        <div>
+          {lang === 'ar'
+            ? 'اطلب إلكترونياً واستلم من الشباك · جميع الأسعار بالريال السعودي'
+            : 'Order online for truck pickup · All prices in SAR'}
+        </div>
+        {(contactPhone || mapsUrl) && (
+          <div className="flex items-center justify-center flex-wrap gap-3 pt-1">
+            {contactPhone && (
+              <a
+                href={`tel:${contactPhone.replace(/\s+/g, '')}`}
+                className="font-mono-num text-[#111113] hover:underline"
+              >
+                <bdi dir="ltr">{contactPhone}</bdi>
+              </a>
+            )}
+            {whatsappHref && (
+              <a
+                href={whatsappHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-emerald-700 font-semibold hover:underline"
+              >
+                {lang === 'ar' ? 'واتساب' : 'WhatsApp'}
+              </a>
+            )}
+            {mapsUrl && (
+              <a
+                href={mapsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[#111113] hover:underline"
+              >
+                {lang === 'ar' ? 'الموقع على الخريطة' : 'Google Maps'}
+              </a>
+            )}
+          </div>
+        )}
+      </footer>
 
       {/* Subtle Added Toast */}
       {addedToast && (
         <div className="fixed top-20 left-1/2 -translate-x-1/2 z-40 px-4 py-2 bg-[#111113] text-white text-xs font-semibold rounded-lg shadow-lg flex items-center gap-2 pointer-events-none">
           <Check className="w-3.5 h-3.5 shrink-0" />
-          <span>
-            {lang === 'ar' ? `تمت إضافة ${addedToast}` : `Added ${addedToast}`}
-          </span>
+          <span>{lang === 'ar' ? `تمت إضافة ${addedToast}` : `Added ${addedToast}`}</span>
         </div>
       )}
 
-      {/* Compact Sticky Bottom Order Bar (<= 15% mobile viewport cap) */}
-      {orderingEnabled && cartItemCount > 0 && (
+      {/* Persistent Sticky Bottom Bar: Active Order Tracking NEVER disappears when adding a new cart */}
+      {hasAnyBottomBar && (
         <div className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-[#E6E6E8] px-4 py-2.5">
-          <div className="max-w-5xl mx-auto">
-            <button
-              type="button"
-              onClick={() => setCartOpen(true)}
-              className="w-full h-12 px-4 sm:px-5 bg-[#111113] hover:bg-[#27272A] text-white rounded-xl flex items-center justify-between gap-3 transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <ShoppingBag className="w-4 h-4 shrink-0" />
-                <span className="text-sm font-bold whitespace-nowrap">
-                  {lang === 'ar' ? 'مراجعة وإرسال الطلب' : 'Review & Submit Order'}
+          <div className="max-w-5xl mx-auto space-y-2">
+            {/* Live Order Tracker Strip (Always visible while customer has an active order) */}
+            {activeReceipt && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCartDrawerMode('receipt');
+                  setCartOpen(true);
+                }}
+                className={`w-full ${
+                  cartItemCount > 0 ? 'h-10 px-3.5' : 'h-12 px-4 sm:px-5'
+                } text-white rounded-xl flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                  activeReceipt.order.status === 'ready'
+                    ? 'bg-emerald-600 hover:bg-emerald-700'
+                    : cartItemCount > 0
+                    ? 'bg-[#27272A] hover:bg-[#111113]'
+                    : 'bg-[#111113] hover:bg-[#27272A]'
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  {activeReceipt.order.status === 'ready' ? (
+                    <BellRing className="w-4 h-4 shrink-0 animate-bounce" />
+                  ) : (
+                    <Clock className="w-4 h-4 shrink-0" />
+                  )}
+                  <span className="text-xs sm:text-sm font-bold whitespace-nowrap inline-flex items-center gap-1.5">
+                    <span>{lang === 'ar' ? 'طلبك' : 'Order'}</span>
+                    <bdi dir="ltr" className="font-mono-num">
+                      #{activeReceipt.order.orderNumber}
+                    </bdi>
+                  </span>
+                </div>
+                <span className="text-xs sm:text-sm font-semibold text-white/95 whitespace-nowrap shrink-0">
+                  {activeReceipt.order.status === 'ready'
+                    ? lang === 'ar'
+                      ? 'جاهز للاستلام الآن!'
+                      : 'Ready for Pickup Now!'
+                    : activeReceipt.order.status === 'preparing'
+                    ? lang === 'ar'
+                      ? 'جاري التحضير...'
+                      : 'Preparing...'
+                    : activeReceipt.order.status === 'completed'
+                    ? lang === 'ar'
+                      ? 'تم التسليم'
+                      : 'Picked Up'
+                    : activeReceipt.order.status === 'cancelled'
+                    ? lang === 'ar'
+                      ? 'ملغي'
+                      : 'Cancelled'
+                    : lang === 'ar'
+                    ? 'متابعة الطلب · عرض الإيصال'
+                    : 'Track Order · View Receipt'}
                 </span>
-                <span className="text-xs text-white/75 tabular-nums whitespace-nowrap">
-                  ({cartItemCount})
-                </span>
-              </div>
-              <span className="font-mono-num text-sm sm:text-base font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1">
-                <span>{cartTotal}</span>
-                <SaudiRiyalSymbol className="h-[0.88em] w-auto" />
-              </span>
-            </button>
-          </div>
-        </div>
-      )}
+              </button>
+            )}
 
-      {/* Active Order Tracking Bar (when cart is empty and customer has a live submitted order) */}
-      {orderingEnabled && cartItemCount === 0 && activeReceipt && (
-        <div className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-[#E6E6E8] px-4 py-2.5">
-          <div className="max-w-5xl mx-auto">
-            <button
-              type="button"
-              onClick={() => setCartOpen(true)}
-              className={`w-full h-12 px-4 sm:px-5 text-white rounded-xl flex items-center justify-between gap-3 transition-colors cursor-pointer ${
-                activeReceipt.order.status === 'ready'
-                  ? 'bg-emerald-600 hover:bg-emerald-700'
-                  : 'bg-[#111113] hover:bg-[#27272A]'
-              }`}
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                {activeReceipt.order.status === 'ready' ? (
-                  <BellRing className="w-4 h-4 shrink-0 animate-bounce" />
-                ) : (
-                  <Clock className="w-4 h-4 shrink-0" />
-                )}
-                <span className="text-sm font-bold whitespace-nowrap">
-                  {lang === 'ar'
-                    ? `طلبك #${activeReceipt.order.orderNumber}`
-                    : `Order #${activeReceipt.order.orderNumber}`}
+            {/* Shopping Cart Submit Bar */}
+            {cartItemCount > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCartDrawerMode('cart');
+                  setCartOpen(true);
+                }}
+                className="w-full h-12 px-4 sm:px-5 bg-[#111113] hover:bg-[#27272A] text-white rounded-xl flex items-center justify-between gap-3 transition-colors cursor-pointer"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <ShoppingBag className="w-4 h-4 shrink-0" />
+                  <span className="text-sm font-bold whitespace-nowrap">
+                    {lang === 'ar' ? 'مراجعة وإرسال الطلب' : 'Review & Submit Order'}
+                  </span>
+                  <bdi dir="ltr" className="text-xs text-white/75 font-mono-num whitespace-nowrap">
+                    ({cartItemCount})
+                  </bdi>
+                </div>
+                <span className="font-mono-num text-sm sm:text-base font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1">
+                  <bdi dir="ltr">{cartTotal}</bdi>
+                  <SaudiRiyalSymbol className="h-[0.88em] w-auto" />
                 </span>
-              </div>
-              <span className="text-xs sm:text-sm font-semibold text-white/95 whitespace-nowrap shrink-0">
-                {activeReceipt.order.status === 'ready'
-                  ? lang === 'ar'
-                    ? 'جاهز للاستلام الآن!'
-                    : 'Ready for Pickup Now!'
-                  : activeReceipt.order.status === 'preparing'
-                  ? lang === 'ar'
-                    ? 'جاري التحضير...'
-                    : 'Preparing...'
-                  : activeReceipt.order.status === 'completed'
-                  ? lang === 'ar'
-                    ? 'تم التسليم'
-                    : 'Picked Up'
-                  : activeReceipt.order.status === 'cancelled'
-                  ? lang === 'ar'
-                    ? 'ملغي'
-                    : 'Cancelled'
-                  : lang === 'ar'
-                  ? 'البيجر الذكي مفعّل · عرض الإيصال'
-                  : 'Buzzer Active · View Receipt'}
-              </span>
-            </button>
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -1268,11 +1846,15 @@ export function CustomerMenuView({
       {orderingEnabled && readyAlertOpen && activeReceipt && (
         <div
           className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          onClick={handleDismissReadyAlert}
           role="alertdialog"
           aria-modal="true"
           aria-label={lang === 'ar' ? 'طلبك جاهز للاستلام' : 'Your order is ready'}
         >
-          <div className="w-full max-w-md bg-emerald-600 text-white rounded-3xl p-6 sm:p-8 text-center shadow-2xl border-2 border-emerald-300/60 space-y-5">
+          <div
+            className="w-full max-w-md bg-emerald-600 text-white rounded-3xl p-6 sm:p-8 text-center shadow-2xl border-2 border-emerald-300/60 space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex justify-center">
               <div className="w-20 h-20 rounded-full bg-white/15 flex items-center justify-center ring-8 ring-white/20 animate-pulse">
                 <BellRing className="w-10 h-10 text-white animate-bounce" />
@@ -1297,8 +1879,13 @@ export function CustomerMenuView({
               <div className="text-[11px] font-semibold text-[#5C5C62]">
                 {lang === 'ar' ? 'رقم طلبك' : 'Order Number'}
               </div>
-              <div className="font-mono-num text-5xl font-extrabold tracking-tight text-emerald-700 mt-1">
-                #{activeReceipt.order.orderNumber}
+              <div className="mt-1">
+                <bdi
+                  dir="ltr"
+                  className="font-mono-num text-5xl font-extrabold tracking-tight text-emerald-700 inline-block"
+                >
+                  #{activeReceipt.order.orderNumber}
+                </bdi>
               </div>
             </div>
 
@@ -1319,10 +1906,17 @@ export function CustomerMenuView({
       <ProductDetailModal
         product={selectedProduct}
         category={categories.find((c) => c.id === selectedProduct?.categoryId)}
+        products={products}
         modifiers={modifiers}
         defaultToppingPrice={defaultToppingPrice}
         lang={lang}
         orderingEnabled={orderingEnabled}
+        initialCupId={
+          selectedProduct?.id === 'prod_signature' ? sigPreviewCupId || undefined : undefined
+        }
+        initialBowlId={
+          selectedProduct?.id === 'prod_signature' ? sigPreviewBowlId || undefined : undefined
+        }
         onAddToCart={handleAddToCart}
         onClose={() => setSelectedProduct(null)}
       />
@@ -1334,6 +1928,7 @@ export function CustomerMenuView({
           lang={lang}
           cart={cart}
           activeReceipt={activeReceipt}
+          initialViewMode={cartDrawerMode}
           onClose={() => setCartOpen(false)}
           onUpdateQty={handleUpdateCartQty}
           onRemoveItem={handleRemoveCartItem}
@@ -1344,6 +1939,11 @@ export function CustomerMenuView({
           }}
           onReceiptStatusUpdated={handleReceiptStatusUpdated}
           onStartNewOrder={() => {
+            // Keep active order tracking bar alive while customer browses & builds a new order
+            setCartDrawerMode('cart');
+            setCartOpen(false);
+          }}
+          onDismissReceipt={() => {
             stopCustomerReadyAlarm();
             setReadyAlertOpen(false);
             alertedReadyOrderIdRef.current = null;

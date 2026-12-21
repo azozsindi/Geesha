@@ -35,6 +35,12 @@ function readInitialView(): AppView {
   if (cleanPath === '/admin' || cleanPath.startsWith('/admin/')) return 'admin';
   if (cleanPath === '/cashier' || cleanPath.startsWith('/cashier/')) return 'cashier';
   if (cleanPath === '/qr' || cleanPath.startsWith('/qr/')) return 'qr';
+  if (cleanPath === '/menu') return 'menu';
+
+  // Unknown paths must show a real 404 page instead of pretending to be the menu
+  if (cleanPath !== '' && cleanPath !== '/') {
+    return 'not-found';
+  }
 
   const cleanHash = window.location.hash.replace(/^#\/?/, '').replace(/\/+$/, '').toLowerCase();
   if (cleanHash === 'admin') return 'admin';
@@ -80,12 +86,34 @@ function AppContent() {
   const [draftSettings, setDraftSettings] = useState<MenuSettings | null>(null);
   const [draftReady, setDraftReady] = useState(false);
 
-  // Keep HTML dir and lang attributes synchronized
+  // Keep HTML dir, lang, and browser tab title synchronized with active language & route
   useEffect(() => {
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
     window.localStorage.setItem('qisha_lang', lang);
-  }, [lang]);
+
+    if (view === 'not-found') {
+      document.title =
+        lang === 'ar'
+          ? 'الصفحة غير موجودة (404) | قيشا بايتز'
+          : "Page Not Found (404) | Geesha's Bite";
+    } else if (view === 'admin') {
+      document.title =
+        lang === 'ar'
+          ? 'لوحة الإدارة | قيشا بايتز'
+          : "Admin Dashboard | Geesha's Bite";
+    } else if (view === 'cashier') {
+      document.title =
+        lang === 'ar'
+          ? 'شاشة الكاشير | قيشا بايتز'
+          : "Cashier Display | Geesha's Bite";
+    } else {
+      document.title =
+        lang === 'ar'
+          ? 'قيشا بايتز | منيو الفود ترك'
+          : "Geesha's Bite | Food Truck Menu";
+    }
+  }, [lang, view]);
 
   // Keep browser history & clean URL path synced
   useEffect(() => {
@@ -182,8 +210,65 @@ function AppContent() {
   const effectivePubCategories = isSeeded ? pubCategories : fallbackCats;
   const effectivePubProducts = isSeeded ? pubProducts : fallbackProds;
   const effectivePubModifiers = isSeeded ? pubModifiers : fallbackMods;
-  const effectiveToppingPrice =
-    pubSettings?.defaultToppingPrice ?? fallbackSettings.defaultToppingPrice;
+  const effectivePubSettings: MenuSettings = {
+    ...fallbackSettings,
+    ...(pubSettings ?? {}),
+  };
+  const effectiveToppingPrice = effectivePubSettings.defaultToppingPrice;
+
+  // Real 404 Not Found Page for unknown routes
+  if (view === 'not-found') {
+    return (
+      <div className="min-h-screen bg-[#FAFAFA] text-[#111113] flex flex-col">
+        <header className="bg-white border-b border-[#E6E6E8]">
+          <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+            <button
+              type="button"
+              onClick={() => navigate('menu')}
+              className="flex items-center gap-3 cursor-pointer"
+            >
+              <BrandLogo lang={lang} heightClass="h-9 sm:h-10" />
+              <span className="text-sm sm:text-base font-bold text-[#111113]">
+                {t(lang, 'brandFull')}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={toggleLanguage}
+              className="px-3.5 py-1.5 text-xs font-semibold text-white bg-[#111113] hover:bg-[#27272A] rounded-lg transition-colors cursor-pointer"
+            >
+              {t(lang, 'switchLang')}
+            </button>
+          </div>
+        </header>
+
+        <main className="flex-1 flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-white border border-[#E6E6E8] rounded-2xl p-8 text-center space-y-4">
+            <div className="font-mono-num text-5xl font-extrabold text-[#111113] tracking-tight">
+              <bdi dir="ltr">404</bdi>
+            </div>
+            <h1 className="text-xl font-bold text-[#111113]">
+              {lang === 'ar' ? 'الصفحة غير موجودة' : 'Page Not Found'}
+            </h1>
+            <p className="text-sm text-[#5C5C62] leading-relaxed">
+              {lang === 'ar'
+                ? 'عذراً، الرابط الذي حاولت فتحه غير متوفر. يمكنك العودة إلى منيو قيشا بايتز وتصفح جميع الأصناف.'
+                : "Sorry, the page you are looking for doesn't exist. Head back to the Geesha's Bite menu to browse our items."}
+            </p>
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={() => navigate('menu')}
+                className="w-full py-3 px-5 bg-[#111113] hover:bg-[#27272A] text-white text-sm font-bold rounded-xl transition-colors cursor-pointer"
+              >
+                {lang === 'ar' ? 'العودة للمنيو' : 'Back to Menu'}
+              </button>
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   // Standalone Digital Customer Menu on / and /qr
   if (view === 'menu' || view === 'qr') {
@@ -195,6 +280,7 @@ function AppContent() {
         products={effectivePubProducts}
         modifiers={effectivePubModifiers}
         defaultToppingPrice={effectiveToppingPrice}
+        storeSettings={effectivePubSettings}
         loading={!pubReady}
         onToggleLanguage={toggleLanguage}
       />

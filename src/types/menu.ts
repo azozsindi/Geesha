@@ -1,6 +1,6 @@
 export type Language = 'ar' | 'en';
 
-export type AppView = 'menu' | 'qr' | 'cashier' | 'admin';
+export type AppView = 'menu' | 'qr' | 'cashier' | 'admin' | 'not-found';
 
 export type ModifierType = 'flavor' | 'topping' | 'option';
 
@@ -81,6 +81,7 @@ export interface MenuModifier {
   nameEn: string;
   price: number | null;
   productIds: string[];
+  imageUrl?: string;
   active: boolean;
   isApproved: boolean;
   sortOrder: number;
@@ -99,6 +100,16 @@ export interface MenuSettings {
   lastPublishedAt?: MenuTimestamp;
   updatedBy: string;
   updatedAt?: MenuTimestamp;
+  contactPhone?: string;
+  whatsappNumber?: string;
+  locationAr?: string;
+  locationEn?: string;
+  mapsUrl?: string;
+  workingHoursAr?: string;
+  workingHoursEn?: string;
+  instagramHandle?: string;
+  tiktokHandle?: string;
+  snapchatHandle?: string;
 }
 
 export type OrderStatus = 'new' | 'preparing' | 'ready' | 'completed' | 'cancelled';
@@ -146,6 +157,7 @@ export interface CustomerOrder {
   status: OrderStatus;
   createdAt: string;
   updatedAt: string;
+  hasPushSubscription?: boolean;
 }
 
 export interface CartItem {
@@ -175,7 +187,7 @@ export interface CreateOrderItemInput {
 
 export interface CreateOrderPayload {
   customerName: string;
-  customerPhone?: string;
+  customerPhone: string;
   notes?: string;
   items: CreateOrderItemInput[];
 }

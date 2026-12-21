@@ -15,18 +15,24 @@ import {
   PRODUCT_ALLERGENS_META,
   SAUCE_INGREDIENTS_META,
   SIGNATURE_CHOICE_INGREDIENTS_META,
+  resolveModifierImage,
 } from '../catalog/defaultMenu';
 import { ProductImage } from './ProductImage';
 import { SaudiRiyalSymbol } from './SaudiRiyalSymbol';
 import { useBodyScrollLock } from '../lib/useBodyScrollLock';
+import { useEscapeKey } from '../lib/useEscapeKey';
+import { formatFoodSizeLabel, formatMenuDescription } from '../lib/formatters';
 
 interface ProductDetailModalProps {
   product: MenuProduct | null;
   category: MenuCategory | undefined;
+  products?: MenuProduct[];
   modifiers: MenuModifier[];
   defaultToppingPrice: number;
   lang: Language;
   orderingEnabled?: boolean;
+  initialCupId?: string;
+  initialBowlId?: string;
   onAddToCart?: (item: CartItem) => void;
   onClose: () => void;
 }
@@ -34,10 +40,13 @@ interface ProductDetailModalProps {
 export function ProductDetailModal({
   product,
   category,
+  products = [],
   modifiers,
   defaultToppingPrice,
   lang,
   orderingEnabled = true,
+  initialCupId,
+  initialBowlId,
   onAddToCart,
   onClose,
 }: ProductDetailModalProps) {
@@ -65,29 +74,46 @@ export function ProductDetailModal({
   const [selectedCupId, setSelectedCupId] = useState<string>('');
   const [selectedBowlId, setSelectedBowlId] = useState<string>('');
   const [selectedSauceIds, setSelectedSauceIds] = useState<string[]>([]);
+  const [lastSelectedSauceId, setLastSelectedSauceId] = useState<string | null>(null);
+  const [sigPreviewMode, setSigPreviewMode] = useState<'combo' | 'official'>('combo');
+  const [lastChangedSlot, setLastChangedSlot] = useState<'cup' | 'bowl' | null>(null);
   const [quantity, setQuantity] = useState(1);
 
   useEffect(() => {
     if (!product) return;
     setSelectedSize('small');
-    setSelectedCupId(flavors[0]?.id ?? '');
-    setSelectedBowlId(options[0]?.id ?? '');
+    const matchedCup =
+      initialCupId && flavors.some((f) => f.id === initialCupId) ? initialCupId : flavors[0]?.id ?? '';
+    const matchedBowl =
+      initialBowlId && options.some((o) => o.id === initialBowlId)
+        ? initialBowlId
+        : options[0]?.id ?? '';
+    setSelectedCupId(matchedCup);
+    setSelectedBowlId(matchedBowl);
     setSelectedSauceIds([]);
+    setLastSelectedSauceId(null);
+    setSigPreviewMode('combo');
+    setLastChangedSlot(null);
     setQuantity(1);
-  }, [product, flavors, options]);
+  }, [product, flavors, options, initialCupId, initialBowlId]);
 
   useBodyScrollLock(Boolean(product));
+  useEscapeKey(Boolean(product), onClose);
 
   if (!product) return null;
 
   const isSignature = product.id === 'prod_signature' || product.categoryId === 'cat_signature';
   const productName = lang === 'ar' ? product.nameAr : product.nameEn;
   const secondaryName = lang === 'ar' ? product.nameEn : product.nameAr;
-  const desc = lang === 'ar' ? product.descriptionAr : product.descriptionEn;
+  const rawDesc = lang === 'ar' ? product.descriptionAr : product.descriptionEn;
+  const desc = formatMenuDescription(rawDesc, lang, product.id);
   const catName = category ? (lang === 'ar' ? category.nameAr : category.nameEn) : '';
   const allergen = PRODUCT_ALLERGENS_META[product.id];
   const hasDualSize =
     product.price !== null && product.largePrice !== null && product.largePrice !== undefined;
+
+  const smallPortionLabel = formatFoodSizeLabel(product.id, 'small', product.smallSizeLabel, lang);
+  const largePortionLabel = formatFoodSizeLabel(product.id, 'large', product.largeSizeLabel, lang);
 
   const photoSrc =
     product.imageUrl && !product.isPlaceholderImage
@@ -96,10 +122,49 @@ export function ProductDetailModal({
   const isPlaceholder =
     !photoSrc || (product.isPlaceholderImage && !DEFAULT_PRODUCT_IMAGES[product.id]);
 
+  const activeCupMod = flavors.find((m) => m.id === selectedCupId) ?? null;
+  const activeBowlMod = options.find((m) => m.id === selectedBowlId) ?? null;
+  const lastSauceMod = lastSelectedSauceId
+    ? toppings.find((m) => m.id === lastSelectedSauceId && selectedSauceIds.includes(m.id)) ?? null
+    : null;
+
+  const activeCupPhoto = resolveModifierImage(activeCupMod, products) || photoSrc;
+  const activeBowlPhoto =
+    resolveModifierImage(activeBowlMod, products) || OFFICIAL_SIGNATURE_EMPTY_PHOTO;
+
+  // For non-signature items, switch hero photo whenever a chosen flavor/option/sauce has its own image
+  const customChoiceMod = [activeCupMod, activeBowlMod, lastSauceMod].find(
+    (m) => m && m.imageUrl && m.imageUrl.trim()
+  );
+  const resolvedVariantPhoto =
+    (customChoiceMod && customChoiceMod.imageUrl?.trim()) ||
+    (!isSignature && activeCupMod ? resolveModifierImage(activeCupMod, products) : '') ||
+    (!isSignature && activeBowlMod ? resolveModifierImage(activeBowlMod, products) : '') ||
+    photoSrc;
+  const activeHeroBadge =
+    customChoiceMod
+      ? lang === 'ar'
+        ? customChoiceMod.nameAr
+        : customChoiceMod.nameEn
+      : activeCupMod && !isSignature
+      ? lang === 'ar'
+        ? activeCupMod.nameAr
+        : activeCupMod.nameEn
+      : hasDualSize
+      ? selectedSize === 'large'
+        ? `${lang === 'ar' ? 'كبير' : 'Large'} · ${largePortionLabel}`
+        : `${lang === 'ar' ? 'صغير' : 'Small'} · ${smallPortionLabel}`
+      : '';
+
   const toggleSauce = (id: string) => {
-    setSelectedSauceIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
+    setSelectedSauceIds((prev) => {
+      if (prev.includes(id)) {
+        if (lastSelectedSauceId === id) setLastSelectedSauceId(null);
+        return prev.filter((item) => item !== id);
+      }
+      setLastSelectedSauceId(id);
+      return [...prev, id];
+    });
   };
 
   const basePrice = hasDualSize
@@ -126,10 +191,10 @@ export function ProductDetailModal({
     const resolvedSize: OrderItemSize = hasDualSize ? selectedSize : 'standard';
     const sizeLabel = hasDualSize
       ? selectedSize === 'large'
-        ? product.largeSizeLabel || '26 oz'
-        : product.smallSizeLabel || '20 oz'
+        ? largePortionLabel
+        : smallPortionLabel
       : product.volumeMl !== null
-      ? `${product.volumeApprox ? '~' : ''}${product.volumeMl} ml`
+      ? `${product.volumeApprox ? '~' : ''}${product.volumeMl} ${t(lang, 'ml')}`
       : undefined;
 
     const sortedSauceIds = [...selectedSauceIds].sort();
@@ -183,28 +248,151 @@ export function ProductDetailModal({
       >
         <div className="relative shrink-0 bg-[#F4F4F5]">
           {isSignature ? (
-            <div className="grid grid-cols-2 gap-2 p-4 bg-[#F4F4F5] items-center justify-items-center">
-              <img
-                src={photoSrc}
-                alt={productName}
-                referrerPolicy="no-referrer"
-                className="max-h-52 w-auto object-contain rounded-lg"
-              />
-              <img
-                src={OFFICIAL_SIGNATURE_EMPTY_PHOTO}
-                alt={lang === 'ar' ? 'شكل كوب السيقنتشر' : 'Signature cup & bowl container'}
-                referrerPolicy="no-referrer"
-                className="max-h-52 w-auto object-contain rounded-lg"
-              />
+            <div className="p-3.5 sm:p-4 bg-[#F4F4F5] space-y-2.5">
+              {sigPreviewMode === 'combo' ? (
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div
+                    className={`relative aspect-[4/3] rounded-xl overflow-hidden bg-white border transition-all duration-200 ${
+                      lastChangedSlot === 'cup'
+                        ? 'border-[#111113] ring-2 ring-[#111113]/20'
+                        : 'border-[#E6E6E8]'
+                    }`}
+                  >
+                    <img
+                      key={activeCupPhoto}
+                      src={activeCupPhoto}
+                      alt={
+                        activeCupMod
+                          ? lang === 'ar'
+                            ? activeCupMod.nameAr
+                            : activeCupMod.nameEn
+                          : productName
+                      }
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover transition-opacity duration-200"
+                    />
+                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/45 to-transparent px-2.5 pt-5 pb-2 text-white">
+                      <div className="text-[10px] text-white/75 leading-none inline-flex items-center gap-1">
+                        <span>{lang === 'ar' ? 'الكوب' : 'Cup'}</span>
+                        <span aria-hidden="true">·</span>
+                        <bdi dir="ltr" className="font-mono-num">
+                          700
+                        </bdi>
+                        <span>{t(lang, 'ml')}</span>
+                      </div>
+                      <div className="text-xs font-bold truncate mt-0.5">
+                        {activeCupMod
+                          ? lang === 'ar'
+                            ? activeCupMod.nameAr
+                            : activeCupMod.nameEn
+                          : lang === 'ar'
+                          ? 'اختر الكوب'
+                          : 'Pick Cup'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div
+                    className={`relative aspect-[4/3] rounded-xl overflow-hidden bg-white border transition-all duration-200 ${
+                      lastChangedSlot === 'bowl'
+                        ? 'border-[#111113] ring-2 ring-[#111113]/20'
+                        : 'border-[#E6E6E8]'
+                    }`}
+                  >
+                    <img
+                      key={activeBowlPhoto}
+                      src={activeBowlPhoto}
+                      alt={
+                        activeBowlMod
+                          ? lang === 'ar'
+                            ? activeBowlMod.nameAr
+                            : activeBowlMod.nameEn
+                          : productName
+                      }
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover transition-opacity duration-200"
+                    />
+                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/45 to-transparent px-2.5 pt-5 pb-2 text-white">
+                      <div className="text-[10px] text-white/75 leading-none inline-flex items-center gap-1">
+                        <span>{lang === 'ar' ? 'الصحن' : 'Bowl'}</span>
+                        <span aria-hidden="true">·</span>
+                        <bdi dir="ltr" className="font-mono-num">
+                          500
+                        </bdi>
+                        <span>{t(lang, 'ml')}</span>
+                      </div>
+                      <div className="text-xs font-bold truncate mt-0.5">
+                        {activeBowlMod
+                          ? lang === 'ar'
+                            ? activeBowlMod.nameAr
+                            : activeBowlMod.nameEn
+                          : lang === 'ar'
+                          ? 'اختر الصحن'
+                          : 'Pick Bowl'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2 items-center justify-items-center py-1">
+                  <img
+                    src={photoSrc}
+                    alt={productName}
+                    referrerPolicy="no-referrer"
+                    className="max-h-48 w-auto object-contain rounded-lg"
+                  />
+                  <img
+                    src={OFFICIAL_SIGNATURE_EMPTY_PHOTO}
+                    alt={lang === 'ar' ? 'شكل كوب السيقنتشر' : 'Signature cup & bowl container'}
+                    referrerPolicy="no-referrer"
+                    className="max-h-48 w-auto object-contain rounded-lg"
+                  />
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-medium text-[#5C5C62]">
+                  {sigPreviewMode === 'combo'
+                    ? lang === 'ar'
+                      ? 'تتغيّر الصور تلقائياً حسب اختيارك للكوب والصحن'
+                      : 'Photos update live as you pick your cup & bowl'
+                    : lang === 'ar'
+                    ? 'الشكل الرسمي لكوب قيشا (2 في 1)'
+                    : 'Official 2-in-1 Signature Cup container'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSigPreviewMode((prev) => (prev === 'combo' ? 'official' : 'combo'))
+                  }
+                  className="px-2.5 py-1 text-[11px] font-semibold bg-white text-[#111113] border border-[#E6E6E8] hover:border-[#111113] rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  {sigPreviewMode === 'combo'
+                    ? lang === 'ar'
+                      ? 'شكل الكوب الرسمي'
+                      : 'Official Cup'
+                    : lang === 'ar'
+                    ? 'عرض اختياراتك'
+                    : 'View Your Picks'}
+                </button>
+              </div>
             </div>
           ) : (
-            <ProductImage
-              src={photoSrc}
-              alt={productName}
-              isPlaceholder={isPlaceholder}
-              lang={lang}
-              className="aspect-[16/10] w-full"
-            />
+            <div className="relative">
+              <ProductImage
+                key={resolvedVariantPhoto}
+                src={resolvedVariantPhoto}
+                alt={productName}
+                isPlaceholder={isPlaceholder && !resolvedVariantPhoto}
+                lang={lang}
+                className="aspect-[16/10] w-full"
+              />
+              {activeHeroBadge && (
+                <div className="absolute bottom-3 start-3 px-3 py-1 rounded-lg bg-[#111113]/85 backdrop-blur-sm text-white text-xs font-semibold">
+                  {activeHeroBadge}
+                </div>
+              )}
+            </div>
           )}
           <button
             type="button"
@@ -225,17 +413,30 @@ export function ProductDetailModal({
                 {product.volumeMl !== null && (
                   <>
                     <span aria-hidden="true">·</span>
-                    <span className="tabular-nums">
-                      {product.volumeApprox ? '~' : ''}
-                      {product.volumeMl} {t(lang, 'ml')}
+                    <span className="inline-flex items-center gap-1 tabular-nums">
+                      <bdi dir="ltr" className="font-mono-num">
+                        {product.volumeApprox ? '~' : ''}
+                        {product.volumeMl}
+                      </bdi>
+                      <span>{t(lang, 'ml')}</span>
                     </span>
                   </>
                 )}
                 {isSignature && (
                   <>
                     <span aria-hidden="true">·</span>
-                    <span className="tabular-nums">
-                      {lang === 'ar' ? 'الكاسة 700 مل / الصحن 500 مل' : '700 ml Cup / 500 ml Bowl'}
+                    <span className="inline-flex items-center gap-1 tabular-nums">
+                      <span>{lang === 'ar' ? 'الكاسة' : 'Cup'}</span>
+                      <bdi dir="ltr" className="font-mono-num">
+                        700
+                      </bdi>
+                      <span>{t(lang, 'ml')}</span>
+                      <span>/</span>
+                      <span>{lang === 'ar' ? 'الصحن' : 'Bowl'}</span>
+                      <bdi dir="ltr" className="font-mono-num">
+                        500
+                      </bdi>
+                      <span>{t(lang, 'ml')}</span>
                     </span>
                   </>
                 )}
@@ -260,7 +461,7 @@ export function ProductDetailModal({
               <div className="shrink-0 text-end">
                 {product.price !== null ? (
                   <div className="font-mono-num text-2xl font-bold text-[#111113] inline-flex items-center gap-1.5">
-                    <span>{product.price}</span>
+                    <bdi dir="ltr">{product.price}</bdi>
                     <SaudiRiyalSymbol className="h-[0.75em] w-auto text-[#5C5C62]" />
                   </div>
                 ) : (
@@ -289,14 +490,15 @@ export function ProductDetailModal({
                   }`}
                 >
                   <div
-                    className={`text-xs ${
-                      selectedSize === 'small' ? 'text-white/75' : 'text-[#71717A]'
+                    className={`text-xs flex items-center flex-wrap gap-1 ${
+                      selectedSize === 'small' ? 'text-white/80' : 'text-[#5C5C62]'
                     }`}
                   >
-                    {lang === 'ar' ? 'صغير' : 'Small'} ({product.smallSizeLabel || '20 oz'})
+                    <span className="font-semibold">{lang === 'ar' ? 'صغير' : 'Small'}</span>
+                    <span className="opacity-85">({smallPortionLabel})</span>
                   </div>
                   <div className="font-mono-num text-xl font-bold mt-1 inline-flex items-center gap-1.5">
-                    <span>{product.price}</span>
+                    <bdi dir="ltr">{product.price}</bdi>
                     <SaudiRiyalSymbol
                       className={`h-[0.75em] w-auto ${
                         selectedSize === 'small' ? 'text-white/85' : 'text-[#5C5C62]'
@@ -315,14 +517,15 @@ export function ProductDetailModal({
                   }`}
                 >
                   <div
-                    className={`text-xs ${
-                      selectedSize === 'large' ? 'text-white/75' : 'text-[#71717A]'
+                    className={`text-xs flex items-center flex-wrap gap-1 ${
+                      selectedSize === 'large' ? 'text-white/80' : 'text-[#5C5C62]'
                     }`}
                   >
-                    {lang === 'ar' ? 'كبير' : 'Large'} ({product.largeSizeLabel || '26 oz'})
+                    <span className="font-semibold">{lang === 'ar' ? 'كبير' : 'Large'}</span>
+                    <span className="opacity-85">({largePortionLabel})</span>
                   </div>
                   <div className="font-mono-num text-xl font-bold mt-1 inline-flex items-center gap-1.5">
-                    <span>{product.largePrice}</span>
+                    <bdi dir="ltr">{product.largePrice}</bdi>
                     <SaudiRiyalSymbol
                       className={`h-[0.75em] w-auto ${
                         selectedSize === 'large' ? 'text-white/85' : 'text-[#5C5C62]'
@@ -346,8 +549,8 @@ export function ProductDetailModal({
               <AlertCircle className="w-4 h-4 text-[#111113] shrink-0 mt-0.5" />
               <div>
                 <span className="font-bold text-[#111113]">
-                  {lang === 'ar' ? 'مسببات الحساسية: ' : 'Allergens: '}
-                </span>
+                  {lang === 'ar' ? 'مسببات الحساسية:' : 'Allergens:'}
+                </span>{' '}
                 <span>{lang === 'ar' ? allergen.ar : allergen.en}</span>
               </div>
             </div>
@@ -357,14 +560,17 @@ export function ProductDetailModal({
           {flavors.length > 0 && (
             <div className="border-t border-[#F0F0F2] pt-4">
               <div className="flex items-center justify-between gap-2 mb-3">
-                <h3 className="text-sm font-bold text-[#111113]">
-                  {isSignature
-                    ? lang === 'ar'
-                      ? 'اختر الكوب (700 مل)'
-                      : 'Choose Cup (700 ml)'
-                    : lang === 'ar'
-                    ? 'اختر النكهة'
-                    : 'Choose Flavor'}
+                <h3 className="text-sm font-bold text-[#111113] inline-flex items-center gap-1">
+                  {isSignature ? (
+                    <>
+                      <span>{lang === 'ar' ? 'اختر الكوب' : 'Choose Cup'}</span>
+                      <span className="text-xs font-medium text-[#5C5C62]">
+                        (<bdi dir="ltr">700</bdi> {t(lang, 'ml')})
+                      </span>
+                    </>
+                  ) : (
+                    <span>{lang === 'ar' ? 'اختر النكهة' : 'Choose Flavor'}</span>
+                  )}
                 </h3>
                 <span className="text-[11px] font-medium text-[#71717A]">
                   {lang === 'ar' ? 'اختيار واحد' : 'Pick 1'}
@@ -374,33 +580,50 @@ export function ProductDetailModal({
                 {flavors.map((mod) => {
                   const meta = SIGNATURE_CHOICE_INGREDIENTS_META[mod.id];
                   const active = selectedCupId === mod.id;
+                  const modImg = resolveModifierImage(mod, products);
                   return (
                     <button
                       key={mod.id}
                       type="button"
-                      onClick={() => setSelectedCupId(mod.id)}
-                      className={`w-full p-3.5 rounded-xl border flex items-start justify-between gap-3 text-start transition-colors cursor-pointer ${
+                      onClick={() => {
+                        setSelectedCupId(mod.id);
+                        setSigPreviewMode('combo');
+                        setLastChangedSlot('cup');
+                      }}
+                      className={`w-full p-3 rounded-xl border flex items-center justify-between gap-3 text-start transition-colors cursor-pointer ${
                         active
                           ? 'bg-[#111113] text-white border-[#111113]'
                           : 'bg-[#FAFAFA] text-[#111113] border-[#E6E6E8] hover:border-[#111113]'
                       }`}
                     >
-                      <div className="min-w-0">
-                        <div className="text-sm font-semibold">
-                          {lang === 'ar' ? mod.nameAr : mod.nameEn}
-                        </div>
-                        {meta && (
-                          <div
-                            className={`text-xs mt-0.5 leading-relaxed ${
-                              active ? 'text-white/75' : 'text-[#71717A]'
+                      <div className="flex items-center gap-3 min-w-0">
+                        {modImg && (
+                          <img
+                            src={modImg}
+                            alt={lang === 'ar' ? mod.nameAr : mod.nameEn}
+                            referrerPolicy="no-referrer"
+                            className={`w-11 h-11 rounded-lg object-cover shrink-0 border ${
+                              active ? 'border-white/30' : 'border-[#E6E6E8]'
                             }`}
-                          >
-                            {lang === 'ar' ? meta.ar : meta.en}
-                          </div>
+                          />
                         )}
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold">
+                            {lang === 'ar' ? mod.nameAr : mod.nameEn}
+                          </div>
+                          {meta && (
+                            <div
+                              className={`text-xs mt-0.5 leading-relaxed ${
+                                active ? 'text-white/75' : 'text-[#71717A]'
+                              }`}
+                            >
+                              {lang === 'ar' ? meta.ar : meta.en}
+                            </div>
+                          )}
+                        </div>
                       </div>
                       <span
-                        className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${
+                        className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 ${
                           active ? 'bg-white text-[#111113] border-white' : 'border-[#D4D4D8]'
                         }`}
                       >
@@ -417,12 +640,17 @@ export function ProductDetailModal({
           {options.length > 0 && (
             <div className="border-t border-[#F0F0F2] pt-4">
               <div className="flex items-center justify-between gap-2 mb-3">
-                <h3 className="text-sm font-bold text-[#111113]">
-                  {isSignature
-                    ? lang === 'ar'
-                      ? 'اختر الصحن (500 مل)'
-                      : 'Choose Bowl (500 ml)'
-                    : t(lang, 'optionsTitle')}
+                <h3 className="text-sm font-bold text-[#111113] inline-flex items-center gap-1">
+                  {isSignature ? (
+                    <>
+                      <span>{lang === 'ar' ? 'اختر الصحن' : 'Choose Bowl'}</span>
+                      <span className="text-xs font-medium text-[#5C5C62]">
+                        (<bdi dir="ltr">500</bdi> {t(lang, 'ml')})
+                      </span>
+                    </>
+                  ) : (
+                    <span>{t(lang, 'optionsTitle')}</span>
+                  )}
                 </h3>
                 <span className="text-[11px] font-medium text-[#71717A]">
                   {lang === 'ar' ? 'اختيار واحد' : 'Pick 1'}
@@ -432,33 +660,50 @@ export function ProductDetailModal({
                 {options.map((mod) => {
                   const meta = SIGNATURE_CHOICE_INGREDIENTS_META[mod.id];
                   const active = selectedBowlId === mod.id;
+                  const modImg = resolveModifierImage(mod, products);
                   return (
                     <button
                       key={mod.id}
                       type="button"
-                      onClick={() => setSelectedBowlId(mod.id)}
-                      className={`w-full p-3.5 rounded-xl border flex items-start justify-between gap-3 text-start transition-colors cursor-pointer ${
+                      onClick={() => {
+                        setSelectedBowlId(mod.id);
+                        setSigPreviewMode('combo');
+                        setLastChangedSlot('bowl');
+                      }}
+                      className={`w-full p-3 rounded-xl border flex items-center justify-between gap-3 text-start transition-colors cursor-pointer ${
                         active
                           ? 'bg-[#111113] text-white border-[#111113]'
                           : 'bg-[#FAFAFA] text-[#111113] border-[#E6E6E8] hover:border-[#111113]'
                       }`}
                     >
-                      <div className="min-w-0">
-                        <div className="text-sm font-semibold">
-                          {lang === 'ar' ? mod.nameAr : mod.nameEn}
-                        </div>
-                        {meta && (
-                          <div
-                            className={`text-xs mt-0.5 leading-relaxed ${
-                              active ? 'text-white/75' : 'text-[#71717A]'
+                      <div className="flex items-center gap-3 min-w-0">
+                        {modImg && (
+                          <img
+                            src={modImg}
+                            alt={lang === 'ar' ? mod.nameAr : mod.nameEn}
+                            referrerPolicy="no-referrer"
+                            className={`w-11 h-11 rounded-lg object-cover shrink-0 border ${
+                              active ? 'border-white/30' : 'border-[#E6E6E8]'
                             }`}
-                          >
-                            {lang === 'ar' ? meta.ar : meta.en}
-                          </div>
+                          />
                         )}
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold">
+                            {lang === 'ar' ? mod.nameAr : mod.nameEn}
+                          </div>
+                          {meta && (
+                            <div
+                              className={`text-xs mt-0.5 leading-relaxed ${
+                                active ? 'text-white/75' : 'text-[#71717A]'
+                              }`}
+                            >
+                              {lang === 'ar' ? meta.ar : meta.en}
+                            </div>
+                          )}
+                        </div>
                       </div>
                       <span
-                        className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${
+                        className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 ${
                           active ? 'bg-white text-[#111113] border-white' : 'border-[#D4D4D8]'
                         }`}
                       >
@@ -479,7 +724,9 @@ export function ProductDetailModal({
                   {lang === 'ar' ? 'إضافة علب صلصات (اختياري)' : 'Add Extra Sauce Cups (Optional)'}
                 </h3>
                 <span className="text-[11px] font-medium text-[#71717A] inline-flex items-center gap-1">
-                  <span>+{defaultToppingPrice}</span>
+                  <bdi dir="ltr" className="font-mono-num">
+                    +{defaultToppingPrice}
+                  </bdi>
                   <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
                 </span>
               </div>
@@ -515,7 +762,7 @@ export function ProductDetailModal({
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         <span className="font-mono-num text-xs font-semibold inline-flex items-center gap-1">
-                          <span>+{topPrice}</span>
+                          <bdi dir="ltr">+{topPrice}</bdi>
                           <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
                         </span>
                         <span
@@ -566,12 +813,12 @@ export function ProductDetailModal({
                 className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#111113] text-white text-sm font-bold rounded-lg hover:bg-[#27272A] transition-colors cursor-pointer whitespace-nowrap"
               >
                 <ShoppingBag className="w-4 h-4 shrink-0" />
-                <span className="inline-flex items-center gap-1">
-                  <span>
-                    {lang === 'ar'
-                      ? `إضافة للطلب · ${totalPrice}`
-                      : `Add to Order · ${totalPrice}`}
-                  </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span>{lang === 'ar' ? 'إضافة للطلب' : 'Add to Order'}</span>
+                  <span aria-hidden="true">·</span>
+                  <bdi dir="ltr" className="font-mono-num">
+                    {totalPrice}
+                  </bdi>
                   <SaudiRiyalSymbol className="h-[0.92em] w-auto" />
                 </span>
               </button>

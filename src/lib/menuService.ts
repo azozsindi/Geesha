@@ -284,6 +284,29 @@ export async function updateDefaultToppingPrice(
   triggerDraftRefresh();
 }
 
+export async function updateStoreContactSettings(
+  updates: {
+    contactPhone?: string;
+    whatsappNumber?: string;
+    locationAr?: string;
+    locationEn?: string;
+    mapsUrl?: string;
+    workingHoursAr?: string;
+    workingHoursEn?: string;
+    instagramHandle?: string;
+    tiktokHandle?: string;
+    snapchatHandle?: string;
+  },
+  _adminUid?: string
+): Promise<void> {
+  await adminFetch('/api/admin/settings/store-info', {
+    method: 'PATCH',
+    body: JSON.stringify(updates),
+  });
+  triggerDraftRefresh();
+  triggerPublishedRefresh();
+}
+
 export async function publishDraftToLive(
   _draftCategories: MenuCategory[],
   _draftProducts: MenuProduct[],

@@ -5,6 +5,7 @@ import {
   Clock,
   Minus,
   Plus,
+  Share,
   ShoppingBag,
   Trash2,
   X,
@@ -18,14 +19,23 @@ import type {
 } from '../types/menu';
 import { fetchOrderTrackingStatus, submitCustomerOrder } from '../lib/orderService';
 import { triggerCustomerReadyPulse, unlockAudioAlerts } from '../lib/alertSound';
+import {
+  getPushCapabilities,
+  requestNotificationPermissionIfNeeded,
+  subscribeOrderToPush,
+  type PushSubscribeOutcome,
+} from '../lib/pushClient';
 import { SaudiRiyalSymbol } from './SaudiRiyalSymbol';
 import { useBodyScrollLock } from '../lib/useBodyScrollLock';
+import { useEscapeKey } from '../lib/useEscapeKey';
+import { formatFoodSizeLabel, normalizeSaudiPhone } from '../lib/formatters';
 
 interface OrderCartDrawerProps {
   open: boolean;
   lang: Language;
   cart: CartItem[];
   activeReceipt: SubmittedOrderReceipt | null;
+  initialViewMode?: 'cart' | 'receipt';
   onClose: () => void;
   onUpdateQty: (cartKey: string, delta: number) => void;
   onRemoveItem: (cartKey: string) => void;
@@ -33,6 +43,7 @@ interface OrderCartDrawerProps {
   onOrderSubmitted: (receipt: SubmittedOrderReceipt) => void;
   onReceiptStatusUpdated: (status: OrderStatus) => void;
   onStartNewOrder: () => void;
+  onDismissReceipt: () => void;
 }
 
 function getStatusInfo(status: OrderStatus, lang: Language): { label: string; hint: string } {
@@ -85,6 +96,7 @@ export function OrderCartDrawer({
   lang,
   cart,
   activeReceipt,
+  initialViewMode = 'cart',
   onClose,
   onUpdateQty,
   onRemoveItem,
@@ -92,14 +104,32 @@ export function OrderCartDrawer({
   onOrderSubmitted,
   onReceiptStatusUpdated,
   onStartNewOrder,
+  onDismissReceipt,
 }: OrderCartDrawerProps) {
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [pushState, setPushState] = useState<PushSubscribeOutcome | 'idle' | 'subscribing'>('idle');
+  const [viewMode, setViewMode] = useState<'cart' | 'receipt'>(initialViewMode);
 
   useBodyScrollLock(open);
+  useEscapeKey(open, onClose);
+
+  // Sync viewMode when drawer opens
+  useEffect(() => {
+    if (!open) return;
+    if (initialViewMode === 'receipt' && activeReceipt) {
+      setViewMode('receipt');
+    } else if (cart.length > 0) {
+      setViewMode('cart');
+    } else if (activeReceipt) {
+      setViewMode('receipt');
+    } else {
+      setViewMode('cart');
+    }
+  }, [open, initialViewMode, activeReceipt, cart.length]);
 
   const totalCount = cart.reduce((sum, item) => sum + item.quantity, 0);
   const totalAmount = Number(
@@ -131,18 +161,75 @@ export function OrderCartDrawer({
       void poll();
     }, 3500);
 
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void poll();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [activeReceipt, onReceiptStatusUpdated]);
 
+  // Auto-attach Web Push subscription if permission is already granted, or detect iOS install requirement
+  useEffect(() => {
+    if (!activeReceipt) {
+      setPushState('idle');
+      return;
+    }
+    const status = activeReceipt.order.status;
+    if (status === 'completed' || status === 'cancelled') return;
+
+    const caps = getPushCapabilities();
+    if (caps.needsHomeScreenForIOS) {
+      setPushState('ios-install-required');
+      return;
+    }
+    if (!caps.supported) {
+      setPushState('unsupported');
+      return;
+    }
+    if (caps.permission === 'denied') {
+      setPushState('denied');
+      return;
+    }
+    if (caps.permission === 'granted' && pushState !== 'subscribed') {
+      let active = true;
+      void subscribeOrderToPush(activeReceipt.order.id, activeReceipt.trackingToken, {
+        promptPermission: false,
+      }).then((outcome) => {
+        if (active) setPushState(outcome);
+      });
+      return () => {
+        active = false;
+      };
+    }
+  }, [activeReceipt?.order.id, activeReceipt?.order.status, activeReceipt?.trackingToken, pushState]);
+
   if (!open) return null;
+
+  const caps = getPushCapabilities();
 
   const formatSubmitError = (err: unknown): string => {
     const raw = err instanceof Error ? err.message : '';
     if (raw.includes('CUSTOMER_NAME_REQUIRED')) {
-      return lang === 'ar' ? 'يرجى كتابة اسمك لتسليم الطلب.' : 'Please enter your name for pickup.';
+      return lang === 'ar'
+        ? 'يرجى كتابة اسمك لنناديك عند الاستلام.'
+        : 'Please enter your name for pickup.';
+    }
+    if (raw.includes('CUSTOMER_PHONE_REQUIRED')) {
+      return lang === 'ar'
+        ? 'يرجى إدخال رقم الجوال السعودي (يبدأ بـ 05) للتواصل عند جاهزية الطلب.'
+        : 'Please enter your Saudi mobile number (05XXXXXXXX).';
+    }
+    if (raw.includes('INVALID_SAUDI_PHONE')) {
+      return lang === 'ar'
+        ? 'رقم الجوال غير صحيح. يرجى إدخال رقم سعودي صحيح من 10 أرقام يبدأ بـ 05 (مثال: 05XXXXXXXX).'
+        : 'Invalid phone format. Please enter a valid 10-digit Saudi mobile number starting with 05 (e.g. 05XXXXXXXX).';
     }
     if (raw.includes('TOO_MANY_ORDERS')) {
       return lang === 'ar'
@@ -170,10 +257,32 @@ export function OrderCartDrawer({
 
     if (!customerName.trim()) {
       setErrorMsg(
-        lang === 'ar' ? 'يرجى كتابة اسمك لنناديك عند الاستلام.' : 'Please enter your name for pickup.'
+        lang === 'ar'
+          ? 'يرجى كتابة اسمك لنناديك عند الاستلام.'
+          : 'Please enter your name for pickup.'
       );
       return;
     }
+
+    if (!customerPhone.trim()) {
+      setErrorMsg(
+        lang === 'ar'
+          ? 'يرجى إدخال رقم الجوال السعودي (05XXXXXXXX) لنتواصل معك عند الحاجة.'
+          : 'Please enter your Saudi mobile number (05XXXXXXXX).'
+      );
+      return;
+    }
+
+    const normalizedPhone = normalizeSaudiPhone(customerPhone);
+    if (!normalizedPhone) {
+      setErrorMsg(
+        lang === 'ar'
+          ? 'رقم الجوال غير صحيح. يرجى إدخال رقم سعودي من 10 أرقام يبدأ بـ 05 (مثال: 0551234567).'
+          : 'Please enter a valid 10-digit Saudi mobile number starting with 05 (e.g. 0551234567).'
+      );
+      return;
+    }
+
     if (cart.length === 0) return;
 
     const itemsPayload: CreateOrderItemInput[] = cart.map((item) => ({
@@ -186,20 +295,35 @@ export function OrderCartDrawer({
       quantity: item.quantity,
     }));
 
-    // Unlock Web Audio right inside the submit click gesture so the Smart Buzzer rings reliably
+    // Unlock Web Audio + ask for background Push Notification permission inside the click gesture
     unlockAudioAlerts();
+    const currentCaps = getPushCapabilities();
+    const permissionPromise =
+      currentCaps.supported && currentCaps.permission === 'default'
+        ? requestNotificationPermissionIfNeeded().catch(() => 'default' as const)
+        : Promise.resolve(currentCaps.permission);
 
     setSubmitting(true);
     try {
-      const receipt = await submitCustomerOrder({
-        customerName: customerName.trim(),
-        customerPhone: customerPhone.trim() || undefined,
-        notes: notes.trim() || undefined,
-        items: itemsPayload,
-      });
+      const [receipt] = await Promise.all([
+        submitCustomerOrder({
+          customerName: customerName.trim(),
+          customerPhone: normalizedPhone,
+          notes: notes.trim() || undefined,
+          items: itemsPayload,
+        }),
+        permissionPromise,
+      ]);
       onClearCart();
       setNotes('');
+      setViewMode('receipt');
       onOrderSubmitted(receipt);
+
+      // Subscribe the newly created order to background Web Push notifications immediately
+      const outcome = await subscribeOrderToPush(receipt.order.id, receipt.trackingToken, {
+        promptPermission: false,
+      });
+      setPushState(outcome);
     } catch (err) {
       setErrorMsg(formatSubmitError(err));
     } finally {
@@ -207,7 +331,18 @@ export function OrderCartDrawer({
     }
   };
 
-  const showingReceipt = Boolean(activeReceipt && cart.length === 0);
+  const handleEnableBackgroundPush = async () => {
+    if (!activeReceipt) return;
+    unlockAudioAlerts();
+    setPushState('subscribing');
+    const outcome = await subscribeOrderToPush(activeReceipt.order.id, activeReceipt.trackingToken, {
+      promptPermission: true,
+    });
+    setPushState(outcome);
+  };
+
+  const showingReceipt = Boolean(activeReceipt && (viewMode === 'receipt' || cart.length === 0));
+  const hasBothCartAndReceipt = Boolean(activeReceipt && cart.length > 0);
 
   return (
     <div
@@ -225,25 +360,77 @@ export function OrderCartDrawer({
         <div className="px-5 py-4 border-b border-[#E6E6E8] flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <ShoppingBag className="w-5 h-5 text-[#111113] shrink-0" />
-            <h2 className="text-base sm:text-lg font-bold text-[#111113] truncate">
-              {showingReceipt
-                ? lang === 'ar'
-                  ? `متابعة الطلب #${activeReceipt!.order.orderNumber}`
-                  : `Order #${activeReceipt!.order.orderNumber}`
-                : lang === 'ar'
-                ? 'طلبك'
-                : 'Your Order'}
+            <h2 className="text-base sm:text-lg font-bold text-[#111113] truncate inline-flex items-center gap-1.5">
+              {showingReceipt && activeReceipt ? (
+                <>
+                  <span>{lang === 'ar' ? 'متابعة الطلب' : 'Order'}</span>
+                  <bdi dir="ltr" className="font-mono-num">
+                    #{activeReceipt.order.orderNumber}
+                  </bdi>
+                </>
+              ) : (
+                <span>{lang === 'ar' ? 'طلبك' : 'Your Order'}</span>
+              )}
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={lang === 'ar' ? 'إغلاق' : 'Close'}
-            className="w-9 h-9 rounded-full bg-[#FAFAFA] text-[#111113] border border-[#E6E6E8] flex items-center justify-center hover:bg-[#111113] hover:text-white transition-colors cursor-pointer shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {!showingReceipt && cart.length > 0 && (
+              <button
+                type="button"
+                onClick={onClearCart}
+                className="px-2.5 py-1 text-[11px] font-semibold text-[#5C5C62] hover:text-[#DC2626] hover:bg-[#FEF2F2] rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {lang === 'ar' ? 'تفريغ السلة' : 'Clear'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={lang === 'ar' ? 'إغلاق' : 'Close'}
+              className="w-9 h-9 rounded-full bg-[#FAFAFA] text-[#111113] border border-[#E6E6E8] flex items-center justify-center hover:bg-[#111113] hover:text-white transition-colors cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
+
+        {/* Seamless Switcher when Customer Starts a New Order while Tracking an Existing Order */}
+        {hasBothCartAndReceipt && activeReceipt && (
+          <div className="px-5 pt-3 pb-0 bg-white shrink-0">
+            <div className="grid grid-cols-2 gap-1.5 p-1 bg-[#F4F4F5] rounded-xl border border-[#E6E6E8]">
+              <button
+                type="button"
+                onClick={() => setViewMode('cart')}
+                className={`py-2 px-3 rounded-lg text-xs font-bold transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 ${
+                  !showingReceipt
+                    ? 'bg-[#111113] text-white'
+                    : 'text-[#5C5C62] hover:text-[#111113]'
+                }`}
+              >
+                <span>{lang === 'ar' ? 'السلة الجديدة' : 'New Cart'}</span>
+                <bdi dir="ltr" className="font-mono-num">
+                  ({totalCount})
+                </bdi>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('receipt')}
+                className={`py-2 px-3 rounded-lg text-xs font-bold transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 ${
+                  showingReceipt
+                    ? activeReceipt.order.status === 'ready'
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-[#111113] text-white'
+                    : 'text-[#5C5C62] hover:text-[#111113]'
+                }`}
+              >
+                <span>{lang === 'ar' ? 'متابعة الطلب' : 'Track Order'}</span>
+                <bdi dir="ltr" className="font-mono-num">
+                  #{activeReceipt.order.orderNumber}
+                </bdi>
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Body */}
         {showingReceipt && activeReceipt ? (
@@ -279,8 +466,13 @@ export function OrderCartDrawer({
                     >
                       {lang === 'ar' ? 'رقم طلبك للاستلام' : 'Pickup Order Number'}
                     </div>
-                    <div className="font-mono-num text-4xl font-bold mt-1 tracking-tight">
-                      #{activeReceipt.order.orderNumber}
+                    <div className="mt-1">
+                      <bdi
+                        dir="ltr"
+                        className="font-mono-num text-4xl font-bold tracking-tight inline-block"
+                      >
+                        #{activeReceipt.order.orderNumber}
+                      </bdi>
                     </div>
                     <div className="text-base font-bold mt-2">{info.label}</div>
                     <p
@@ -293,30 +485,89 @@ export function OrderCartDrawer({
                   </div>
 
                   {isWaiting && (
-                    <div className="rounded-xl border border-[#E6E6E8] bg-white px-3.5 py-3 flex items-center justify-between gap-3">
-                      <div className="flex items-start gap-2.5 min-w-0">
-                        <BellRing className="w-4 h-4 text-[#111113] shrink-0 mt-0.5" />
-                        <div className="text-xs leading-relaxed">
-                          <div className="font-bold text-[#111113]">
-                            {lang === 'ar' ? 'البيجر الذكي مفعّل' : 'Smart Buzzer Active'}
-                          </div>
-                          <div className="text-[#5C5C62]">
-                            {lang === 'ar'
-                              ? 'سيرن جوالك ويهتز تلقائياً فور جاهزية طلبك. أبقِ الصفحة مفتوحة.'
-                              : 'Your phone will chime & vibrate as soon as your order is ready. Keep this page open.'}
+                    <div className="space-y-2.5">
+                      <div
+                        className={`rounded-xl border px-3.5 py-3 flex items-center justify-between gap-3 ${
+                          pushState === 'subscribed'
+                            ? 'border-emerald-200 bg-emerald-50/70'
+                            : 'border-[#E6E6E8] bg-white'
+                        }`}
+                      >
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <BellRing
+                            className={`w-4 h-4 shrink-0 mt-0.5 ${
+                              pushState === 'subscribed' ? 'text-emerald-700' : 'text-[#111113]'
+                            }`}
+                          />
+                          <div className="text-xs leading-relaxed">
+                            <div
+                              className={`font-bold ${
+                                pushState === 'subscribed' ? 'text-emerald-900' : 'text-[#111113]'
+                              }`}
+                            >
+                              {pushState === 'subscribed'
+                                ? lang === 'ar'
+                                  ? 'إشعارات الخلفية مفعّلة'
+                                  : 'Background Alerts Active'
+                                : lang === 'ar'
+                                ? 'فعّل التنبيه عشان نعلمك إذا جهز طلبك'
+                                : 'Enable alerts for pickup notification'}
+                            </div>
+                            <div
+                              className={
+                                pushState === 'subscribed' ? 'text-emerald-800' : 'text-[#5C5C62]'
+                              }
+                            >
+                              {pushState === 'subscribed'
+                                ? lang === 'ar'
+                                  ? 'سيصلك إشعار على جوالك فور جاهزية طلبك حتى لو خرجت من المتصفح أو أقفلت الشاشة.'
+                                  : "You'll receive a push notification when your order is ready — even if you leave the browser."
+                                : pushState === 'ios-install-required'
+                                ? lang === 'ar'
+                                  ? 'على الآيفون: لتصلك الإشعارات بعد الخروج من سفاري اضغط (مشاركة ← إضافة إلى الشاشة الرئيسية). وبإبقاء الصفحة مفتوحة سيرن البيجر الذكي تلقائياً.'
+                                  : 'On iPhone: tap Share → Add to Home Screen to receive alerts after leaving Safari. Keeping this page open also rings automatically.'
+                                : pushState === 'denied'
+                                ? lang === 'ar'
+                                  ? 'تم حظر إشعارات المتصفح من إعدادات جهازك. فعّل الإشعارات للموقع أو أبقِ الصفحة مفتوحة ليصلك التنبيه.'
+                                  : 'Browser notifications are blocked in your settings. Enable them or keep this page open.'
+                                : lang === 'ar'
+                                ? 'اسمح بالإشعارات ليصلك تنبيه فوري فور جاهزية طلبك حتى لو خرجت من المتصفح أو أقفلت الشاشة.'
+                                : 'Allow notifications to get alerted instantly when your order is ready, even outside the browser.'}
+                            </div>
                           </div>
                         </div>
+
+                        {pushState !== 'subscribed' &&
+                        pushState !== 'ios-install-required' &&
+                        pushState !== 'unsupported' &&
+                        pushState !== 'denied' ? (
+                          <button
+                            type="button"
+                            disabled={pushState === 'subscribing'}
+                            onClick={() => void handleEnableBackgroundPush()}
+                            className="px-3 py-1.5 bg-[#111113] hover:bg-[#27272A] disabled:opacity-60 text-white text-[11px] font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                          >
+                            {pushState === 'subscribing'
+                              ? lang === 'ar'
+                                ? 'جارٍ التفعيل...'
+                                : 'Enabling...'
+                              : lang === 'ar'
+                              ? 'تفعيل التنبيه'
+                              : 'Enable Alerts'}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              unlockAudioAlerts();
+                              triggerCustomerReadyPulse();
+                            }}
+                            className="px-2.5 py-1.5 bg-white hover:bg-[#111113] hover:text-white text-[#111113] border border-[#E6E6E8] hover:border-[#111113] text-[11px] font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                          >
+                            {lang === 'ar' ? 'تجربة' : 'Test'}
+                          </button>
+                        )}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          unlockAudioAlerts();
-                          triggerCustomerReadyPulse();
-                        }}
-                        className="px-2.5 py-1.5 bg-[#FAFAFA] hover:bg-[#111113] hover:text-white text-[#111113] border border-[#E6E6E8] hover:border-[#111113] text-[11px] font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                      >
-                        {lang === 'ar' ? 'تجربة' : 'Test'}
-                      </button>
                     </div>
                   )}
                 </div>
@@ -324,91 +575,105 @@ export function OrderCartDrawer({
             })()}
 
             <div className="space-y-2 text-xs sm:text-sm border-b border-[#F0F0F2] pb-4">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-[#5C5C62]">{lang === 'ar' ? 'الاسم' : 'Name'}</span>
                 <span className="font-semibold text-[#111113]">
                   {activeReceipt.order.customerName}
                 </span>
               </div>
               {activeReceipt.order.customerPhone && (
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-[#5C5C62]">{lang === 'ar' ? 'الجوال' : 'Phone'}</span>
-                  <span className="font-mono-num font-medium text-[#111113]" dir="ltr">
+                  <bdi className="font-mono-num font-medium text-[#111113]" dir="ltr">
                     {activeReceipt.order.customerPhone}
-                  </span>
+                  </bdi>
                 </div>
               )}
               {activeReceipt.order.notes && (
                 <div className="pt-1 text-xs text-[#5C5C62]">
                   <span className="font-semibold text-[#111113]">
-                    {lang === 'ar' ? 'ملاحظات: ' : 'Notes: '}
-                  </span>
-                  {activeReceipt.order.notes}
+                    {lang === 'ar' ? 'ملاحظات:' : 'Notes:'}
+                  </span>{' '}
+                  <span>{activeReceipt.order.notes}</span>
                 </div>
               )}
             </div>
 
             <div className="divide-y divide-[#F0F0F2]">
-              {activeReceipt.order.items.map((line) => (
-                <div key={line.lineId} className="py-2.5 flex items-start justify-between gap-3">
-                  <div className="min-w-0 text-sm">
-                    <div className="font-semibold text-[#111113]">
-                      <span className="font-mono-num text-xs text-[#5C5C62] me-1.5">
-                        {line.quantity}×
-                      </span>
-                      {lang === 'ar' ? line.nameAr : line.nameEn}
-                      {line.size !== 'standard' && (
-                        <span className="text-xs font-normal text-[#5C5C62] ms-1.5">
-                          (
-                          {line.size === 'large'
-                            ? lang === 'ar'
-                              ? 'كبير'
-                              : 'Large'
-                            : lang === 'ar'
-                            ? 'صغير'
-                            : 'Small'}
-                          {line.sizeLabel ? ` · ${line.sizeLabel}` : ''})
-                        </span>
+              {activeReceipt.order.items.map((line) => {
+                const readableSize =
+                  line.size !== 'standard'
+                    ? formatFoodSizeLabel(line.itemId, line.size, line.sizeLabel, lang)
+                    : '';
+                return (
+                  <div key={line.lineId} className="py-2.5 flex items-start justify-between gap-3">
+                    <div className="min-w-0 text-sm">
+                      <div className="font-semibold text-[#111113] flex items-baseline flex-wrap gap-1.5">
+                        <bdi dir="ltr" className="font-mono-num text-xs text-[#5C5C62]">
+                          {line.quantity}×
+                        </bdi>
+                        <span>{lang === 'ar' ? line.nameAr : line.nameEn}</span>
+                        {line.size !== 'standard' && (
+                          <span className="text-xs font-normal text-[#5C5C62]">
+                            (
+                            {line.size === 'large'
+                              ? lang === 'ar'
+                                ? 'كبير'
+                                : 'Large'
+                              : lang === 'ar'
+                              ? 'صغير'
+                              : 'Small'}
+                            {readableSize ? ` · ${readableSize}` : ''})
+                          </span>
+                        )}
+                      </div>
+                      {(line.cupChoice || line.bowlChoice) && (
+                        <div className="text-xs text-[#5C5C62] mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          {line.cupChoice && (
+                            <span className="inline-flex items-center gap-1">
+                              <span>
+                                {line.bowlChoice || line.itemId === 'prod_signature'
+                                  ? lang === 'ar'
+                                    ? 'الكوب:'
+                                    : 'Cup:'
+                                  : lang === 'ar'
+                                  ? 'النكهة:'
+                                  : 'Flavor:'}
+                              </span>
+                              <span className="font-medium text-[#3F3F46]">
+                                {lang === 'ar' ? line.cupChoice.nameAr : line.cupChoice.nameEn}
+                              </span>
+                            </span>
+                          )}
+                          {line.cupChoice && line.bowlChoice && <span aria-hidden="true">·</span>}
+                          {line.bowlChoice && (
+                            <span className="inline-flex items-center gap-1">
+                              <span>{lang === 'ar' ? 'الصحن:' : 'Bowl:'}</span>
+                              <span className="font-medium text-[#3F3F46]">
+                                {lang === 'ar' ? line.bowlChoice.nameAr : line.bowlChoice.nameEn}
+                              </span>
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      {line.extraSauces && line.extraSauces.length > 0 && (
+                        <div className="text-xs text-[#5C5C62] mt-0.5">
+                          <span>{lang === 'ar' ? 'صلصات:' : 'Sauces:'}</span>{' '}
+                          <span>
+                            {line.extraSauces
+                              .map((s) => (lang === 'ar' ? s.nameAr : s.nameEn))
+                              .join(lang === 'ar' ? '، ' : ', ')}
+                          </span>
+                        </div>
                       )}
                     </div>
-                    {(line.cupChoice || line.bowlChoice) && (
-                      <div className="text-xs text-[#5C5C62] mt-0.5">
-                        {line.cupChoice && (
-                          <span>
-                            {line.bowlChoice || line.itemId === 'prod_signature'
-                              ? lang === 'ar'
-                                ? 'الكوب: '
-                                : 'Cup: '
-                              : lang === 'ar'
-                              ? 'النكهة: '
-                              : 'Flavor: '}
-                            {lang === 'ar' ? line.cupChoice.nameAr : line.cupChoice.nameEn}
-                          </span>
-                        )}
-                        {line.cupChoice && line.bowlChoice && ' · '}
-                        {line.bowlChoice && (
-                          <span>
-                            {lang === 'ar' ? 'الصحن: ' : 'Bowl: '}
-                            {lang === 'ar' ? line.bowlChoice.nameAr : line.bowlChoice.nameEn}
-                          </span>
-                        )}
-                      </div>
-                    )}
-                    {line.extraSauces && line.extraSauces.length > 0 && (
-                      <div className="text-xs text-[#5C5C62] mt-0.5">
-                        {lang === 'ar' ? 'صلصات: ' : 'Sauces: '}
-                        {line.extraSauces
-                          .map((s) => (lang === 'ar' ? s.nameAr : s.nameEn))
-                          .join('، ')}
-                      </div>
-                    )}
+                    <div className="font-mono-num text-sm font-bold text-[#111113] shrink-0 inline-flex items-center gap-1">
+                      <bdi dir="ltr">{line.lineTotal}</bdi>
+                      <SaudiRiyalSymbol className="h-[0.9em] w-auto" />
+                    </div>
                   </div>
-                  <div className="font-mono-num text-sm font-bold text-[#111113] shrink-0 inline-flex items-center gap-1">
-                    <span>{line.lineTotal}</span>
-                    <SaudiRiyalSymbol className="h-[0.9em] w-auto" />
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             <div className="pt-3 border-t border-[#E6E6E8] flex items-center justify-between">
@@ -421,25 +686,39 @@ export function OrderCartDrawer({
                 </div>
               </div>
               <div className="font-mono-num text-xl font-bold text-[#111113] inline-flex items-center gap-1.5">
-                <span>{activeReceipt.order.totalAmount}</span>
+                <bdi dir="ltr">{activeReceipt.order.totalAmount}</bdi>
                 <SaudiRiyalSymbol className="h-[0.78em] w-auto" />
               </div>
             </div>
 
-            <div className="flex items-center gap-2.5 pt-1">
+            <div className="space-y-2 pt-1">
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={onStartNewOrder}
+                  className="flex-1 px-4 py-2.5 text-sm font-semibold text-[#111113] bg-[#FAFAFA] border border-[#E6E6E8] hover:border-[#111113] rounded-lg transition-colors cursor-pointer"
+                >
+                  {lang === 'ar' ? 'طلب جديد' : 'New Order'}
+                </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="flex-1 px-4 py-2.5 text-sm font-semibold text-white bg-[#111113] hover:bg-[#27272A] rounded-lg transition-colors cursor-pointer"
+                >
+                  {lang === 'ar' ? 'العودة للمنيو' : 'Back to Menu'}
+                </button>
+              </div>
+              <p className="text-[11px] text-center text-[#71717A]">
+                {lang === 'ar'
+                  ? 'يبقى شريط متابعة هذا الطلب ظاهراً حتى تستلمه، حتى لو بدأت طلباً جديداً.'
+                  : 'Tracking for this order stays visible until pickup, even if you start a new order.'}
+              </p>
               <button
                 type="button"
-                onClick={onStartNewOrder}
-                className="flex-1 px-4 py-2.5 text-sm font-semibold text-[#111113] bg-[#FAFAFA] border border-[#E6E6E8] hover:border-[#111113] rounded-lg transition-colors cursor-pointer"
+                onClick={onDismissReceipt}
+                className="w-full py-1.5 text-[11px] font-medium text-[#71717A] hover:text-[#111113] transition-colors cursor-pointer"
               >
-                {lang === 'ar' ? 'طلب جديد' : 'New Order'}
-              </button>
-              <button
-                type="button"
-                onClick={onClose}
-                className="flex-1 px-4 py-2.5 text-sm font-semibold text-white bg-[#111113] hover:bg-[#27272A] rounded-lg transition-colors cursor-pointer"
-              >
-                {lang === 'ar' ? 'العودة للمنيو' : 'Back to Menu'}
+                {lang === 'ar' ? 'استلمت الطلب · إغلاق شريط المتابعة' : 'Order Picked Up · Hide Tracker'}
               </button>
             </div>
           </div>
@@ -458,100 +737,114 @@ export function OrderCartDrawer({
             </button>
           </div>
         ) : (
-          <form onSubmit={handleSubmitOrder} className="flex flex-col min-h-0 flex-1">
+          <form onSubmit={handleSubmitOrder} noValidate className="flex flex-col min-h-0 flex-1">
             <div className="p-5 overflow-y-auto overscroll-contain space-y-5 flex-1">
               {/* Cart Line Items */}
               <div className="divide-y divide-[#F0F0F2]">
-                {cart.map((item) => (
-                  <div key={item.cartKey} className="py-3 first:pt-0 flex items-start gap-3">
-                    <div className="flex-1 min-w-0">
-                      <div className="text-sm font-bold text-[#111113] leading-snug">
-                        {lang === 'ar' ? item.nameAr : item.nameEn}
-                        {item.size !== 'standard' && (
-                          <span className="text-xs font-medium text-[#5C5C62] ms-1.5">
-                            (
-                            {item.size === 'large'
-                              ? lang === 'ar'
-                                ? 'كبير'
-                                : 'Large'
-                              : lang === 'ar'
-                              ? 'صغير'
-                              : 'Small'}
-                            {item.sizeLabel ? ` · ${item.sizeLabel}` : ''})
-                          </span>
-                        )}
-                      </div>
-
-                      {(item.cupChoice || item.bowlChoice) && (
-                        <div className="text-xs text-[#5C5C62] mt-0.5">
-                          {item.cupChoice && (
-                            <span>
-                              {item.bowlChoice || item.itemId === 'prod_signature'
+                {cart.map((item) => {
+                  const readableSize =
+                    item.size !== 'standard'
+                      ? formatFoodSizeLabel(item.itemId, item.size, item.sizeLabel, lang)
+                      : '';
+                  return (
+                    <div key={item.cartKey} className="py-3 first:pt-0 flex items-start gap-3">
+                      <div className="flex-1 min-w-0">
+                        <div className="text-sm font-bold text-[#111113] leading-snug flex items-baseline flex-wrap gap-1.5">
+                          <span>{lang === 'ar' ? item.nameAr : item.nameEn}</span>
+                          {item.size !== 'standard' && (
+                            <span className="text-xs font-medium text-[#5C5C62]">
+                              (
+                              {item.size === 'large'
                                 ? lang === 'ar'
-                                  ? 'الكوب: '
-                                  : 'Cup: '
+                                  ? 'كبير'
+                                  : 'Large'
                                 : lang === 'ar'
-                                ? 'النكهة: '
-                                : 'Flavor: '}
-                              {lang === 'ar' ? item.cupChoice.nameAr : item.cupChoice.nameEn}
+                                ? 'صغير'
+                                : 'Small'}
+                              {readableSize ? ` · ${readableSize}` : ''})
                             </span>
                           )}
-                          {item.cupChoice && item.bowlChoice && ' · '}
-                          {item.bowlChoice && (
+                        </div>
+
+                        {(item.cupChoice || item.bowlChoice) && (
+                          <div className="text-xs text-[#5C5C62] mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            {item.cupChoice && (
+                              <span className="inline-flex items-center gap-1">
+                                <span>
+                                  {item.bowlChoice || item.itemId === 'prod_signature'
+                                    ? lang === 'ar'
+                                      ? 'الكوب:'
+                                      : 'Cup:'
+                                    : lang === 'ar'
+                                    ? 'النكهة:'
+                                    : 'Flavor:'}
+                                </span>
+                                <span className="font-medium text-[#3F3F46]">
+                                  {lang === 'ar' ? item.cupChoice.nameAr : item.cupChoice.nameEn}
+                                </span>
+                              </span>
+                            )}
+                            {item.cupChoice && item.bowlChoice && <span aria-hidden="true">·</span>}
+                            {item.bowlChoice && (
+                              <span className="inline-flex items-center gap-1">
+                                <span>{lang === 'ar' ? 'الصحن:' : 'Bowl:'}</span>
+                                <span className="font-medium text-[#3F3F46]">
+                                  {lang === 'ar' ? item.bowlChoice.nameAr : item.bowlChoice.nameEn}
+                                </span>
+                              </span>
+                            )}
+                          </div>
+                        )}
+
+                        {item.extraSauces && item.extraSauces.length > 0 && (
+                          <div className="text-xs text-[#5C5C62] mt-0.5">
+                            <span>{lang === 'ar' ? 'إضافات:' : 'Extras:'}</span>{' '}
                             <span>
-                              {lang === 'ar' ? 'الصحن: ' : 'Bowl: '}
-                              {lang === 'ar' ? item.bowlChoice.nameAr : item.bowlChoice.nameEn}
+                              {item.extraSauces
+                                .map((s) => (lang === 'ar' ? s.nameAr : s.nameEn))
+                                .join(lang === 'ar' ? '، ' : ', ')}
                             </span>
-                          )}
-                        </div>
-                      )}
+                          </div>
+                        )}
 
-                      {item.extraSauces && item.extraSauces.length > 0 && (
-                        <div className="text-xs text-[#5C5C62] mt-0.5">
-                          {lang === 'ar' ? 'إضافات: ' : 'Extras: '}
-                          {item.extraSauces
-                            .map((s) => (lang === 'ar' ? s.nameAr : s.nameEn))
-                            .join('، ')}
+                        <div className="font-mono-num text-xs font-bold text-[#111113] mt-1 inline-flex items-center gap-1">
+                          <bdi dir="ltr">{Number((item.unitPrice * item.quantity).toFixed(2))}</bdi>
+                          <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
                         </div>
-                      )}
+                      </div>
 
-                      <div className="font-mono-num text-xs font-bold text-[#111113] mt-1 inline-flex items-center gap-1">
-                        <span>{Number((item.unitPrice * item.quantity).toFixed(2))}</span>
-                        <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onUpdateQty(item.cartKey, -1)}
+                          aria-label={lang === 'ar' ? 'تقليل الكمية' : 'Decrease quantity'}
+                          className="w-8 h-8 rounded-lg border border-[#E6E6E8] bg-[#FAFAFA] hover:border-[#111113] flex items-center justify-center text-[#111113] cursor-pointer"
+                        >
+                          <Minus className="w-3.5 h-3.5" />
+                        </button>
+                        <span className="font-mono-num w-6 text-center text-sm font-bold text-[#111113]">
+                          {item.quantity}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onUpdateQty(item.cartKey, 1)}
+                          aria-label={lang === 'ar' ? 'زيادة الكمية' : 'Increase quantity'}
+                          className="w-8 h-8 rounded-lg border border-[#E6E6E8] bg-[#FAFAFA] hover:border-[#111113] flex items-center justify-center text-[#111113] cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onRemoveItem(item.cartKey)}
+                          aria-label={lang === 'ar' ? 'حذف' : 'Remove'}
+                          className="w-8 h-8 rounded-lg text-[#71717A] hover:text-[#111113] hover:bg-[#F4F4F5] flex items-center justify-center cursor-pointer ms-0.5"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     </div>
-
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => onUpdateQty(item.cartKey, -1)}
-                        aria-label={lang === 'ar' ? 'تقليل الكمية' : 'Decrease quantity'}
-                        className="w-8 h-8 rounded-lg border border-[#E6E6E8] bg-[#FAFAFA] hover:border-[#111113] flex items-center justify-center text-[#111113] cursor-pointer"
-                      >
-                        <Minus className="w-3.5 h-3.5" />
-                      </button>
-                      <span className="font-mono-num w-6 text-center text-sm font-bold text-[#111113]">
-                        {item.quantity}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => onUpdateQty(item.cartKey, 1)}
-                        aria-label={lang === 'ar' ? 'زيادة الكمية' : 'Increase quantity'}
-                        className="w-8 h-8 rounded-lg border border-[#E6E6E8] bg-[#FAFAFA] hover:border-[#111113] flex items-center justify-center text-[#111113] cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onRemoveItem(item.cartKey)}
-                        aria-label={lang === 'ar' ? 'حذف' : 'Remove'}
-                        className="w-8 h-8 rounded-lg text-[#71717A] hover:text-[#111113] hover:bg-[#F4F4F5] flex items-center justify-center cursor-pointer ms-0.5"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               {/* Customer Info for Food Truck Pickup */}
@@ -568,8 +861,12 @@ export function OrderCartDrawer({
                     type="text"
                     required
                     maxLength={60}
+                    autoComplete="name"
                     value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
+                    onChange={(e) => {
+                      setCustomerName(e.target.value);
+                      if (errorMsg) setErrorMsg(null);
+                    }}
                     placeholder={lang === 'ar' ? 'مثال: محمد' : 'e.g. Alex'}
                     className="w-full px-3.5 py-2.5 text-sm bg-[#FAFAFA] focus:bg-white border border-[#E6E6E8] focus:border-[#111113] rounded-lg focus:outline-none text-[#111113]"
                   />
@@ -577,17 +874,28 @@ export function OrderCartDrawer({
 
                 <div>
                   <label className="block text-xs font-semibold text-[#3F3F46] mb-1">
-                    {lang === 'ar' ? 'رقم الجوال (اختياري)' : 'Phone Number (optional)'}
+                    {lang === 'ar' ? 'رقم الجوال *' : 'Mobile Number *'}
                   </label>
                   <input
                     type="tel"
+                    inputMode="tel"
                     dir="ltr"
-                    maxLength={30}
+                    required
+                    autoComplete="tel"
+                    maxLength={20}
                     value={customerPhone}
-                    onChange={(e) => setCustomerPhone(e.target.value)}
+                    onChange={(e) => {
+                      setCustomerPhone(e.target.value);
+                      if (errorMsg) setErrorMsg(null);
+                    }}
                     placeholder="05XXXXXXXX"
-                    className="w-full px-3.5 py-2.5 text-sm bg-[#FAFAFA] focus:bg-white border border-[#E6E6E8] focus:border-[#111113] rounded-lg focus:outline-none text-[#111113]"
+                    className="w-full px-3.5 py-2.5 text-sm font-mono-num bg-[#FAFAFA] focus:bg-white border border-[#E6E6E8] focus:border-[#111113] rounded-lg focus:outline-none text-[#111113]"
                   />
+                  <p className="text-[11px] text-[#71717A] mt-1">
+                    {lang === 'ar'
+                      ? 'رقم جوال سعودي (10 أرقام يبدأ بـ 05) للتواصل عند التأخير أو جاهزية الطلب.'
+                      : 'Saudi mobile number (10 digits starting with 05) in case we need to reach you.'}
+                  </p>
                 </div>
 
                 <div>
@@ -601,15 +909,49 @@ export function OrderCartDrawer({
                     onChange={(e) => setNotes(e.target.value)}
                     placeholder={
                       lang === 'ar'
-                        ? 'مثال: بدون ثلج، الصوص على جنب...'
-                        : 'e.g. No ice, sauce on the side...'
+                        ? 'مثال: بدون ثلج، الصوص على جنب، أو إبلاغنا بأي حساسية غذائية...'
+                        : 'e.g. No ice, sauce on the side, or any food allergy note...'
                     }
                     className="w-full px-3.5 py-2 text-sm bg-[#FAFAFA] focus:bg-white border border-[#E6E6E8] focus:border-[#111113] rounded-lg focus:outline-none text-[#111113] resize-none"
                   />
                 </div>
 
+                {/* Clear Notification Permission Explanation */}
+                {caps.needsHomeScreenForIOS ? (
+                  <div className="rounded-xl border border-[#E6E6E8] bg-[#FAFAFA] px-3.5 py-2.5 flex items-start gap-2.5 text-[11px] text-[#3F3F46] leading-relaxed">
+                    <Share className="w-4 h-4 text-[#111113] shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-bold text-[#111113]">
+                        {lang === 'ar' ? 'تلميح لمستخدمي آيفون: ' : 'iPhone Tip: '}
+                      </span>
+                      {lang === 'ar'
+                        ? 'أضف الموقع للشاشة الرئيسية (مشاركة ← إضافة إلى الشاشة الرئيسية) لتصلك إشعارات جاهزية طلبك حتى بعد إغلاق سفاري.'
+                        : 'Add this menu to your Home Screen (Share → Add to Home Screen) to get pickup notifications even after closing Safari.'}
+                    </div>
+                  </div>
+                ) : caps.supported && caps.permission === 'default' ? (
+                  <div className="rounded-xl border border-[#E6E6E8] bg-[#FAFAFA] px-3.5 py-2.5 flex items-start gap-2.5 text-[11px] text-[#3F3F46] leading-relaxed">
+                    <BellRing className="w-4 h-4 text-[#111113] shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-bold text-[#111113]">
+                        {lang === 'ar'
+                          ? 'فعّل التنبيه عشان نعلمك إذا جهز طلبك'
+                          : "Allow alerts so we'll notify you when your order is ready"}
+                      </span>
+                      <span className="block text-[#5C5C62] mt-0.5">
+                        {lang === 'ar'
+                          ? 'بعد الضغط على «إرسال الطلب» اختر «سماح» للإشعارات ليصلك التنبيه حتى لو خرجت من المتصفح.'
+                          : 'After submitting, tap Allow on the notification prompt so alerts reach you even if you leave the browser.'}
+                      </span>
+                    </div>
+                  </div>
+                ) : null}
+
                 {errorMsg && (
-                  <div className="p-3 rounded-lg bg-[#111113] text-white text-xs leading-relaxed">
+                  <div
+                    role="alert"
+                    className="p-3 rounded-lg bg-[#111113] text-white text-xs leading-relaxed"
+                  >
                     {errorMsg}
                   </div>
                 )}
@@ -618,14 +960,28 @@ export function OrderCartDrawer({
 
             {/* Submit Footer */}
             <div className="px-5 py-4 bg-[#FAFAFA] border-t border-[#E6E6E8] space-y-3 shrink-0">
-              <div className="flex items-center justify-between">
-                <div className="text-xs text-[#5C5C62]">
-                  {lang === 'ar'
-                    ? `الإجمالي (${totalCount} ${totalCount === 1 ? 'صنف' : 'أصناف'}) · الدفع عند الاستلام`
-                    : `Total (${totalCount} ${totalCount === 1 ? 'item' : 'items'}) · Pay at pickup`}
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs text-[#5C5C62] flex items-center flex-wrap gap-1">
+                  <span>{lang === 'ar' ? 'الإجمالي' : 'Total'}</span>
+                  <span>(</span>
+                  <bdi dir="ltr" className="font-mono-num">
+                    {totalCount}
+                  </bdi>
+                  <span>
+                    {lang === 'ar'
+                      ? totalCount >= 3 && totalCount <= 10
+                        ? 'أصناف'
+                        : 'صنف'
+                      : totalCount === 1
+                      ? 'item'
+                      : 'items'}
+                  </span>
+                  <span>)</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{lang === 'ar' ? 'الدفع عند الاستلام' : 'Pay at pickup'}</span>
                 </div>
-                <div className="font-mono-num text-xl font-bold text-[#111113] inline-flex items-center gap-1.5">
-                  <span>{totalAmount}</span>
+                <div className="font-mono-num text-xl font-bold text-[#111113] inline-flex items-center gap-1.5 shrink-0">
+                  <bdi dir="ltr">{totalAmount}</bdi>
                   <SaudiRiyalSymbol className="h-[0.78em] w-auto" />
                 </div>
               </div>
@@ -643,11 +999,10 @@ export function OrderCartDrawer({
                   )
                 ) : (
                   <>
-                    <span>
-                      {lang === 'ar'
-                        ? `إرسال الطلب الآن — ${totalAmount}`
-                        : `Submit Order — ${totalAmount}`}
-                    </span>
+                    <span>{lang === 'ar' ? 'إرسال الطلب الآن —' : 'Submit Order —'}</span>
+                    <bdi dir="ltr" className="font-mono-num">
+                      {totalAmount}
+                    </bdi>
                     <SaudiRiyalSymbol className="h-[0.92em] w-auto" />
                   </>
                 )}

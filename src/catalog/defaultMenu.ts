@@ -44,6 +44,69 @@ export const DEFAULT_PRODUCT_IMAGES: Record<string, string> = {
   prod_special_cheesecake: IMG.cheesecake,
 };
 
+export const MODIFIER_LINKED_PRODUCT_IDS: Record<string, string> = {
+  mod_sig_cup_hibiscus: 'prod_drink_hibiscus',
+  mod_sig_cup_mojito: 'prod_drink_mojito',
+  mod_sig_cup_iced_tea: 'prod_drink_ice_tea',
+  mod_sig_cup_iced_tea_passion: 'prod_drink_ice_tea',
+  mod_sig_bowl_pancake: 'prod_snack_pancake',
+  mod_sig_bowl_lahoh: 'prod_snack_lahoh',
+  mod_sig_bowl_fries: 'prod_snack_fries',
+};
+
+/**
+ * Resolves the best existing photo for a modifier choice (cup, bowl, flavor, or sauce).
+ * Priority: modifier's own custom imageUrl -> linked live product image -> keyword match -> fallback.
+ */
+export function resolveModifierImage(
+  mod: MenuModifier | undefined | null,
+  products: MenuProduct[] = []
+): string {
+  if (!mod) return '';
+  if (mod.imageUrl && mod.imageUrl.trim()) {
+    return mod.imageUrl.trim();
+  }
+
+  const pickProductImage = (productId: string): string => {
+    const live = products.find((p) => p.id === productId);
+    if (live && live.imageUrl && !live.isPlaceholderImage) {
+      return live.imageUrl;
+    }
+    return DEFAULT_PRODUCT_IMAGES[productId] || '';
+  };
+
+  const directProductId = MODIFIER_LINKED_PRODUCT_IDS[mod.id];
+  if (directProductId) {
+    const found = pickProductImage(directProductId);
+    if (found) return found;
+  }
+
+  const combined = `${mod.nameAr} ${mod.nameEn}`.toLowerCase();
+  if (combined.includes('كركد') || combined.includes('hibiscus')) {
+    return pickProductImage('prod_drink_hibiscus');
+  }
+  if (combined.includes('موهيتو') || combined.includes('mojito')) {
+    return pickProductImage('prod_drink_mojito');
+  }
+  if (combined.includes('آيس تي') || combined.includes('ايس تي') || combined.includes('iced tea')) {
+    return pickProductImage('prod_drink_ice_tea');
+  }
+  if (combined.includes('بان كيك') || combined.includes('pancake')) {
+    return pickProductImage('prod_snack_pancake');
+  }
+  if (combined.includes('لحوح') || combined.includes('lahoh')) {
+    return pickProductImage('prod_snack_lahoh');
+  }
+  if (combined.includes('بطاطس') || combined.includes('fries')) {
+    return pickProductImage('prod_snack_fries');
+  }
+  if (combined.includes('تشيز كيك') || combined.includes('cheesecake')) {
+    return pickProductImage('prod_special_cheesecake');
+  }
+
+  return '';
+}
+
 export const OFFICIAL_ALLERGEN_LIST: { ar: string; en: string }[] = [
   { ar: 'القمح والجلوتين', en: 'Wheat & Gluten' },
   { ar: 'الحليب ومشتقاته', en: 'Milk & Dairy' },
@@ -183,8 +246,8 @@ export function buildDefaultCategories(ownerUid = 'system'): MenuCategory[] {
       id: 'cat_snacks',
       nameAr: 'لقمتنا',
       nameEn: 'BITES',
-      subtitleAr: 'لحوح · بطاطس · بان كيك (20 oz / 26 oz) · تشيز كيك (350 مل)',
-      subtitleEn: 'Lahoh · Fries · Pancake (20 oz / 26 oz) · Cheesecake (350 ml)',
+      subtitleAr: 'لحوح · بطاطس · بان كيك (صغير / كبير) · تشيز كيك (350 مل)',
+      subtitleEn: 'Lahoh · Fries · Pancake (Small / Large) · Cheesecake (350 ml)',
       imageUrl: IMG.lahoh,
       sortOrder: 3,
       visible: true,
@@ -237,8 +300,8 @@ export function buildDefaultProducts(ownerUid = 'system'): MenuProduct[] {
       categoryId: 'cat_drinks',
       nameAr: 'كركدية',
       nameEn: 'Hibiscus',
-      descriptionAr: 'مشروب كركدية بارد ومنعش (500 مل).',
-      descriptionEn: 'Chilled refreshing hibiscus drink (500 ml).',
+      descriptionAr: 'مشروب كركدية بارد ومنعش — حجم 500 مل',
+      descriptionEn: 'Chilled refreshing hibiscus drink — 500 ml',
       price: 24,
       largePrice: null,
       volumeMl: 500,
@@ -258,8 +321,8 @@ export function buildDefaultProducts(ownerUid = 'system'): MenuProduct[] {
       categoryId: 'cat_drinks',
       nameAr: 'آيس تي',
       nameEn: 'Iced Tea',
-      descriptionAr: 'شاي مثلج منعش بنكهة من اختيارك: خوخ أو باشن فروت (500 مل).',
-      descriptionEn: 'Refreshing iced tea in your choice of flavor: Peach or Passion Fruit (500 ml).',
+      descriptionAr: 'شاي مثلج منعش بنكهة من اختيارك: خوخ أو باشن فروت — حجم 500 مل',
+      descriptionEn: 'Refreshing iced tea in your choice of flavor: Peach or Passion Fruit — 500 ml',
       price: 24,
       largePrice: null,
       volumeMl: 500,
@@ -279,8 +342,8 @@ export function buildDefaultProducts(ownerUid = 'system'): MenuProduct[] {
       categoryId: 'cat_drinks',
       nameAr: 'موهيتو انريجي',
       nameEn: 'Energy Mojito',
-      descriptionAr: 'موهيتو بمشروب الطاقة والليمون والنعناع (500 مل — يحتوي على الكافيين).',
-      descriptionEn: 'Energy drink mojito with lime & mint (500 ml — contains caffeine).',
+      descriptionAr: 'موهيتو بمشروب الطاقة والليمون والنعناع — حجم 500 مل · يحتوي على الكافيين',
+      descriptionEn: 'Energy drink mojito with lime & mint — 500 ml · contains caffeine',
       price: 24,
       largePrice: null,
       volumeMl: 500,
@@ -296,18 +359,18 @@ export function buildDefaultProducts(ownerUid = 'system'): MenuProduct[] {
       ownerUid,
     },
 
-    // 3. مخبوزات وموالح (Baked Goods & Savories — Small 20 oz / Large 26 oz)
+    // 3. مخبوزات وموالح (Baked Goods & Savories — Clear Portions)
     {
       id: 'prod_snack_lahoh',
       categoryId: 'cat_snacks',
       nameAr: 'لحوح',
       nameEn: 'Lahoh',
-      descriptionAr: 'لحوح طازج متوفر بحجمين: صغير (20 oz) بسعر 8 ريال · كبير (26 oz) بسعر 12 ريال.',
-      descriptionEn: 'Fresh traditional lahoh in two sizes: Small (20 oz) 8 SAR · Large (26 oz) 12 SAR.',
+      descriptionAr: 'لحوح طازج متوفر بحجمين: صغير (~180 جم) بسعر 8 ريال · كبير (~250 جم) بسعر 12 ريال',
+      descriptionEn: 'Fresh traditional lahoh in two sizes: Small (~180 g) 8 SAR · Large (~250 g) 12 SAR',
       price: 8,
       largePrice: 12,
-      smallSizeLabel: '20 oz',
-      largeSizeLabel: '26 oz',
+      smallSizeLabel: '~180 جم',
+      largeSizeLabel: '~250 جم',
       volumeMl: null,
       volumeApprox: false,
       imageUrl: IMG.lahoh,
@@ -325,12 +388,12 @@ export function buildDefaultProducts(ownerUid = 'system'): MenuProduct[] {
       categoryId: 'cat_snacks',
       nameAr: 'بطاطس',
       nameEn: 'Fries',
-      descriptionAr: 'بطاطس مقرمشة متوفرة بحجمين: صغير (20 oz) بسعر 8 ريال · كبير (26 oz) بسعر 13 ريال.',
-      descriptionEn: 'Crispy seasoned fries in two sizes: Small (20 oz) 8 SAR · Large (26 oz) 13 SAR.',
+      descriptionAr: 'بطاطس مقرمشة متوفرة بحجمين: صغير (~150 جم) بسعر 8 ريال · كبير (~220 جم) بسعر 13 ريال',
+      descriptionEn: 'Crispy seasoned fries in two sizes: Small (~150 g) 8 SAR · Large (~220 g) 13 SAR',
       price: 8,
       largePrice: 13,
-      smallSizeLabel: '20 oz',
-      largeSizeLabel: '26 oz',
+      smallSizeLabel: '~150 جم',
+      largeSizeLabel: '~220 جم',
       volumeMl: null,
       volumeApprox: false,
       imageUrl: IMG.fries,
@@ -348,12 +411,12 @@ export function buildDefaultProducts(ownerUid = 'system'): MenuProduct[] {
       categoryId: 'cat_snacks',
       nameAr: 'بان كيك',
       nameEn: 'Pancake',
-      descriptionAr: 'ميني بان كيك طازج متوفر بحجمين: صغير (20 oz) بسعر 12 ريال · كبير (26 oz) بسعر 16 ريال.',
-      descriptionEn: 'Fresh mini pancakes in two sizes: Small (20 oz) 12 SAR · Large (26 oz) 16 SAR.',
+      descriptionAr: 'ميني بان كيك طازج متوفر بحجمين: صغير (8 قطع) بسعر 12 ريال · كبير (12 قطعة) بسعر 16 ريال',
+      descriptionEn: 'Fresh mini pancakes in two sizes: Small (8 pcs) 12 SAR · Large (12 pcs) 16 SAR',
       price: 12,
       largePrice: 16,
-      smallSizeLabel: '20 oz',
-      largeSizeLabel: '26 oz',
+      smallSizeLabel: '8 قطع',
+      largeSizeLabel: '12 قطعة',
       volumeMl: null,
       volumeApprox: false,
       imageUrl: IMG.pancake,
@@ -373,8 +436,8 @@ export function buildDefaultProducts(ownerUid = 'system'): MenuProduct[] {
       categoryId: 'cat_snacks',
       nameAr: 'التشيز كيك',
       nameEn: 'Cheesecake',
-      descriptionAr: 'تشيز كيك كريمي طازج بحجم 350 مل.',
-      descriptionEn: 'Fresh creamy cheesecake cup (350 ml).',
+      descriptionAr: 'تشيز كيك كريمي طازج — حجم 350 مل',
+      descriptionEn: 'Fresh creamy cheesecake cup — 350 ml',
       price: 23,
       largePrice: null,
       volumeMl: 350,
@@ -650,5 +713,15 @@ export function buildDefaultSettings(updatedBy = 'system'): MenuSettings {
     publishedVersion: 1,
     hasUnpublishedChanges: false,
     updatedBy,
+    contactPhone: '',
+    whatsappNumber: '',
+    locationAr: 'عربة قيشا بايتز — المملكة العربية السعودية',
+    locationEn: "Geesha's Bite Food Truck — Saudi Arabia",
+    mapsUrl: '',
+    workingHoursAr: 'يومياً: 4:00 مساءً — 12:00 منتصف الليل',
+    workingHoursEn: 'Daily: 4:00 PM — 12:00 AM',
+    instagramHandle: '',
+    tiktokHandle: '',
+    snapchatHandle: '',
   };
 }

@@ -28,6 +28,12 @@ import {
   remoteStoreGetJson,
   remoteStoreSetJson,
 } from './remoteStore.ts';
+import {
+  dispatchOrderReadyPush,
+  getOrCreateVapidKeys,
+  sanitizePushSubscription,
+  type StoredPushSubscription,
+} from './webPush.ts';
 
 interface StoredAdminAuth {
   username: string;
@@ -72,6 +78,7 @@ function resolveWritableDataDir(): string {
 
 interface StoredOrderRecord extends CustomerOrder {
   trackingToken: string;
+  pushSubscriptions?: StoredPushSubscription[];
 }
 
 interface OrdersStore {
@@ -667,8 +674,11 @@ async function persistOrdersStore(store: OrdersStore): Promise<void> {
 }
 
 function toPublicOrder(record: StoredOrderRecord): CustomerOrder {
-  const { trackingToken: _hidden, ...order } = record;
-  return order;
+  const { trackingToken: _hidden, pushSubscriptions, ...order } = record;
+  return {
+    ...order,
+    hasPushSubscription: Array.isArray(pushSubscriptions) && pushSubscriptions.length > 0,
+  };
 }
 
 // ============================================================================
@@ -1358,6 +1368,7 @@ export function createApiApp(): Express {
         nameEn: clampString(req.body?.nameEn, SCHEMA_LIMITS.MODIFIER_NAME_MAX) || 'Option',
         price: clampOptionalNumber(req.body?.price, 0, 10000),
         productIds,
+        imageUrl: sanitizeImageUrl(req.body?.imageUrl),
         active: req.body?.active !== undefined ? Boolean(req.body.active) : true,
         isApproved: req.body?.isApproved !== undefined ? Boolean(req.body.isApproved) : true,
         sortOrder: Math.max(0, Math.min(10000, Number(req.body?.sortOrder) || 0)),
@@ -1414,6 +1425,10 @@ export function createApiApp(): Express {
             ? clampOptionalNumber(req.body.price, 0, 10000)
             : existing.price,
         productIds: nextProductIds,
+        imageUrl:
+          req.body?.imageUrl !== undefined
+            ? sanitizeImageUrl(req.body.imageUrl)
+            : existing.imageUrl ?? '',
         active: req.body?.active !== undefined ? Boolean(req.body.active) : existing.active,
         isApproved:
           req.body?.isApproved !== undefined ? Boolean(req.body.isApproved) : existing.isApproved,
@@ -1474,6 +1489,43 @@ export function createApiApp(): Express {
         };
         await persistMenuStore(store);
         res.json({ ok: true });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  app.patch(
+    '/api/admin/settings/store-info',
+    requireAdmin,
+    async (req: AuthedRequest, res: Response, next: NextFunction) => {
+      try {
+        const store = await loadMenuStore();
+        const adminId = req.adminUser?.username || 'admin';
+        const now = new Date().toISOString();
+        const rawMapsUrl = clampString(req.body?.mapsUrl, 300);
+        const safeMapsUrl =
+          rawMapsUrl && /^https?:\/\//i.test(rawMapsUrl) ? rawMapsUrl : '';
+        const cleanHandle = (v: unknown) =>
+          clampString(v, 60).replace(/^@+/, '').replace(/\s+/g, '');
+
+        store.settings = {
+          ...store.settings,
+          contactPhone: clampString(req.body?.contactPhone, 30),
+          whatsappNumber: clampString(req.body?.whatsappNumber, 30),
+          locationAr: clampString(req.body?.locationAr, 160),
+          locationEn: clampString(req.body?.locationEn, 160),
+          mapsUrl: safeMapsUrl,
+          workingHoursAr: clampString(req.body?.workingHoursAr, 140),
+          workingHoursEn: clampString(req.body?.workingHoursEn, 140),
+          instagramHandle: cleanHandle(req.body?.instagramHandle),
+          tiktokHandle: cleanHandle(req.body?.tiktokHandle),
+          snapchatHandle: cleanHandle(req.body?.snapchatHandle),
+          updatedBy: adminId,
+          updatedAt: now,
+        };
+        await persistMenuStore(store);
+        res.json({ ok: true, settings: store.settings });
       } catch (err) {
         next(err);
       }
@@ -1558,7 +1610,7 @@ export function createApiApp(): Express {
     }
 
     const customerName = clampString(req.body?.customerName, 60);
-    const customerPhone = clampString(req.body?.customerPhone, 30);
+    const rawCustomerPhone = clampString(req.body?.customerPhone, 30);
     const notes = clampString(req.body?.notes, 250);
     const rawItems: unknown[] = Array.isArray(req.body?.items) ? req.body.items : [];
 
@@ -1566,6 +1618,27 @@ export function createApiApp(): Express {
       res.status(400).json({ error: 'CUSTOMER_NAME_REQUIRED' });
       return;
     }
+
+    // Normalize Arabic/Persian digits and validate Saudi mobile format (05XXXXXXXX)
+    const normalizedPhoneDigits = rawCustomerPhone
+      .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+      .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+      .replace(/[\s\-().+]/g, '');
+    if (!normalizedPhoneDigits) {
+      res.status(400).json({ error: 'CUSTOMER_PHONE_REQUIRED' });
+      return;
+    }
+    let customerPhone = normalizedPhoneDigits;
+    if (customerPhone.startsWith('00966') && customerPhone.length === 14) {
+      customerPhone = `0${customerPhone.slice(5)}`;
+    } else if (customerPhone.startsWith('966') && customerPhone.length === 12) {
+      customerPhone = `0${customerPhone.slice(3)}`;
+    }
+    if (!/^05\d{8}$/.test(customerPhone)) {
+      res.status(400).json({ error: 'INVALID_SAUDI_PHONE' });
+      return;
+    }
+
     if (rawItems.length === 0 || rawItems.length > 30) {
       res.status(400).json({ error: 'INVALID_ITEMS' });
       return;
@@ -1783,6 +1856,52 @@ export function createApiApp(): Express {
     }
   });
 
+  // Public VAPID key for registering browser Web Push notifications
+  app.get('/api/push/vapid-public-key', async (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      const keys = await getOrCreateVapidKeys(DATA_DIR);
+      res.json({ publicKey: keys.publicKey });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Token-gated Web Push subscription for an active order (fires even when customer leaves browser)
+  app.post(
+    '/api/orders/:id/push-subscribe',
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const trackingToken =
+          typeof req.body?.trackingToken === 'string' ? req.body.trackingToken.trim() : '';
+        if (!trackingToken) {
+          res.status(401).json({ error: 'MISSING_TOKEN' });
+          return;
+        }
+        const subscription = sanitizePushSubscription(req.body?.subscription);
+        if (!subscription) {
+          res.status(400).json({ error: 'INVALID_PUSH_SUBSCRIPTION' });
+          return;
+        }
+
+        const ordersStore = await loadOrdersStore();
+        const found = ordersStore.orders.find((o) => o.id === req.params.id);
+        if (!found || !safeEqualString(trackingToken, found.trackingToken)) {
+          res.status(404).json({ error: 'ORDER_NOT_FOUND' });
+          return;
+        }
+
+        const existing = Array.isArray(found.pushSubscriptions) ? found.pushSubscriptions : [];
+        const deduped = existing.filter((s) => s.endpoint !== subscription.endpoint);
+        found.pushSubscriptions = [...deduped.slice(-2), subscription];
+        await persistOrdersStore(ordersStore);
+
+        res.json({ ok: true, subscribed: true });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
   // ==========================================================================
   // Protected Admin Incoming Orders API Routes
   // ==========================================================================
@@ -1823,10 +1942,44 @@ export function createApiApp(): Express {
           res.status(404).json({ error: 'ORDER_NOT_FOUND' });
           return;
         }
+        const prevStatus = target.status;
         target.status = nextStatus;
         target.updatedAt = new Date().toISOString();
+
+        let pushSent = 0;
+        if (
+          nextStatus === 'ready' &&
+          prevStatus !== 'ready' &&
+          Array.isArray(target.pushSubscriptions) &&
+          target.pushSubscriptions.length > 0
+        ) {
+          try {
+            const result = await dispatchOrderReadyPush(
+              DATA_DIR,
+              {
+                id: target.id,
+                orderNumber: target.orderNumber,
+                customerName: target.customerName,
+              },
+              target.pushSubscriptions
+            );
+            pushSent = result.sent;
+            if (result.expiredEndpoints.length > 0) {
+              const expiredSet = new Set(result.expiredEndpoints);
+              target.pushSubscriptions = target.pushSubscriptions.filter(
+                (s) => !expiredSet.has(s.endpoint)
+              );
+            }
+          } catch (pushErr) {
+            console.error(
+              'Web push dispatch failed:',
+              pushErr instanceof Error ? pushErr.message : 'Unknown error'
+            );
+          }
+        }
+
         await persistOrdersStore(ordersStore);
-        res.json({ order: toPublicOrder(target) });
+        res.json({ order: toPublicOrder(target), pushSent });
       } catch (err) {
         next(err);
       }

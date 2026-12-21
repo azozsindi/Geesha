@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChefHat,
   Clock,
+  MessageCircle,
   Phone,
   RefreshCw,
   ShoppingBag,
@@ -16,6 +17,24 @@ import {
 } from 'lucide-react';
 import type { CustomerOrder, Language, OrderStatus } from '../types/menu';
 import { SaudiRiyalSymbol } from './SaudiRiyalSymbol';
+
+function buildWhatsAppReadyHref(order: CustomerOrder, lang: Language): string | null {
+  const digits = (order.customerPhone || '').replace(/\D/g, '');
+  if (digits.length < 9) return null;
+  let normalized = digits;
+  if (normalized.startsWith('00')) {
+    normalized = normalized.slice(2);
+  } else if (normalized.startsWith('05') && normalized.length === 10) {
+    normalized = `966${normalized.slice(1)}`;
+  } else if (normalized.startsWith('5') && normalized.length === 9) {
+    normalized = `966${normalized}`;
+  }
+  const msg =
+    lang === 'ar'
+      ? `مرحباً ${order.customerName}، طلبك رقم #${order.orderNumber} من قيشا بايتز جاهز للاستلام الآن! تفضّل إلى الشباك.`
+      : `Hi ${order.customerName}, your Geesha's Bite order #${order.orderNumber} is ready for pickup now!`;
+  return `https://wa.me/${normalized}?text=${encodeURIComponent(msg)}`;
+}
 
 type OrderFilter = 'active' | 'new' | 'preparing' | 'ready' | 'completed' | 'all';
 
@@ -372,9 +391,12 @@ export function AdminOrdersPanel({
                   <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#F0F0F2]">
                     <div>
                       <div className="flex items-center gap-2.5">
-                        <span className="font-mono-num text-2xl font-bold text-[#111113] leading-none">
+                        <bdi
+                          dir="ltr"
+                          className="font-mono-num text-2xl font-bold text-[#111113] leading-none"
+                        >
                           #{order.orderNumber}
-                        </span>
+                        </bdi>
                         <span
                           className={`text-xs font-bold px-2.5 py-1 rounded-md ${
                             order.status === 'new'
@@ -407,6 +429,15 @@ export function AdminOrdersPanel({
                           <Clock className="w-3 h-3" />
                           {formatOrderTime(order.createdAt, lang)}
                         </span>
+                        {order.hasPushSubscription && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
+                              <BellRing className="w-3 h-3" />
+                              {lang === 'ar' ? 'إشعار خلفي مفعّل' : 'Push Active'}
+                            </span>
+                          </>
+                        )}
                       </div>
                     </div>
 
@@ -537,15 +568,32 @@ export function AdminOrdersPanel({
                     )}
 
                     {order.status === 'ready' && (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => void onChangeStatus(order.id, 'completed')}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#111113] hover:bg-[#27272A] disabled:opacity-60 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>{lang === 'ar' ? 'تم التسليم' : 'Mark Delivered'}</span>
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void onChangeStatus(order.id, 'completed')}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#111113] hover:bg-[#27272A] disabled:opacity-60 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>{lang === 'ar' ? 'تم التسليم' : 'Mark Delivered'}</span>
+                        </button>
+                        {(() => {
+                          const waHref = buildWhatsAppReadyHref(order, lang);
+                          if (!waHref) return null;
+                          return (
+                            <a
+                              href={waHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
+                              <span>{lang === 'ar' ? 'تنبيه واتساب' : 'WhatsApp Alert'}</span>
+                            </a>
+                          );
+                        })()}
+                      </>
                     )}
                   </div>
 

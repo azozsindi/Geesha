@@ -71,7 +71,9 @@ import {
   updateDefaultToppingPrice,
   updateModifier,
   updateProduct,
+  updateStoreContactSettings,
 } from '../lib/menuService';
+import { useEscapeKey } from '../lib/useEscapeKey';
 import {
   clearCompletedAdminOrders,
   deleteAdminOrder,
@@ -289,6 +291,7 @@ export function AdminDashboard({
     nameAr: '',
     nameEn: '',
     price: '3',
+    imageUrl: '',
     productIds: [] as string[],
     active: true,
     isApproved: true,
@@ -301,6 +304,74 @@ export function AdminDashboard({
   } | null>(null);
 
   const [toppingPriceInput, setToppingPriceInput] = useState<string>('');
+  const [storeInfoForm, setStoreInfoForm] = useState({
+    contactPhone: '',
+    whatsappNumber: '',
+    locationAr: '',
+    locationEn: '',
+    mapsUrl: '',
+    workingHoursAr: '',
+    workingHoursEn: '',
+    instagramHandle: '',
+    tiktokHandle: '',
+    snapchatHandle: '',
+  });
+
+  useEffect(() => {
+    if (!settings) return;
+    setStoreInfoForm({
+      contactPhone: settings.contactPhone ?? '',
+      whatsappNumber: settings.whatsappNumber ?? '',
+      locationAr: settings.locationAr ?? '',
+      locationEn: settings.locationEn ?? '',
+      mapsUrl: settings.mapsUrl ?? '',
+      workingHoursAr: settings.workingHoursAr ?? '',
+      workingHoursEn: settings.workingHoursEn ?? '',
+      instagramHandle: settings.instagramHandle ?? '',
+      tiktokHandle: settings.tiktokHandle ?? '',
+      snapchatHandle: settings.snapchatHandle ?? '',
+    });
+  }, [settings]);
+
+  const anyAdminModalOpen = Boolean(
+    confirmDialog ||
+      productModalOpen ||
+      categoryModalOpen ||
+      modifierModalOpen ||
+      passwordModalOpen
+  );
+
+  useEscapeKey(anyAdminModalOpen, () => {
+    if (confirmDialog) {
+      setConfirmDialog(null);
+    } else if (productModalOpen) {
+      setProductModalOpen(false);
+    } else if (categoryModalOpen) {
+      setCategoryModalOpen(false);
+    } else if (modifierModalOpen) {
+      setModifierModalOpen(false);
+    } else if (passwordModalOpen) {
+      setPasswordModalOpen(false);
+    }
+  });
+
+  const handleSaveStoreInfo = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusyAction('save-store-info');
+    try {
+      await updateStoreContactSettings(storeInfoForm, user?.uid);
+      showNotice(
+        'success',
+        lang === 'ar'
+          ? 'تم حفظ وتحديث بيانات التواصل والموقع وساعات العمل في المنيو.'
+          : 'Store contact, location, and hours saved and live on the menu.'
+      );
+    } catch (err) {
+      showNotice('error', err instanceof Error ? err.message : 'Save failed');
+    } finally {
+      setBusyAction(null);
+    }
+  };
 
   const showNotice = (type: 'success' | 'error', text: string) => {
     setFeedback({ type, text });
@@ -1050,6 +1121,7 @@ export function AdminDashboard({
       nameAr: '',
       nameEn: '',
       price: String(defaultToppingPrice),
+      imageUrl: '',
       productIds: ['prod_signature'],
       active: true,
       isApproved: true,
@@ -1064,11 +1136,27 @@ export function AdminDashboard({
       nameAr: mod.nameAr,
       nameEn: mod.nameEn,
       price: mod.price !== null ? String(mod.price) : '',
+      imageUrl: mod.imageUrl ?? '',
       productIds: mod.productIds,
       active: mod.active,
       isApproved: mod.isApproved,
     });
     setModifierModalOpen(true);
+  };
+
+  const handleModifierImageUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBusyAction('upload-mod-img');
+    try {
+      const dataUrl = await compressImageFile(file);
+      setModifierForm((prev) => ({ ...prev, imageUrl: dataUrl }));
+    } catch (err) {
+      showNotice('error', err instanceof Error ? err.message : 'Image upload failed');
+    } finally {
+      setBusyAction(null);
+      e.target.value = '';
+    }
   };
 
   const handleSaveModifier = async (e: FormEvent) => {
@@ -1088,6 +1176,7 @@ export function AdminDashboard({
             nameAr: modifierForm.nameAr.trim(),
             nameEn: modifierForm.nameEn.trim(),
             price: parsedPrice,
+            imageUrl: modifierForm.imageUrl.trim(),
             productIds: modifierForm.productIds,
             active: modifierForm.active,
             isApproved: modifierForm.isApproved,
@@ -1103,6 +1192,7 @@ export function AdminDashboard({
             nameAr: modifierForm.nameAr.trim(),
             nameEn: modifierForm.nameEn.trim(),
             price: parsedPrice,
+            imageUrl: modifierForm.imageUrl.trim(),
             productIds: modifierForm.productIds,
             active: modifierForm.active,
             isApproved: modifierForm.isApproved,
@@ -2115,6 +2205,206 @@ export function AdminDashboard({
               </div>
             </div>
 
+            {/* Store Contact, Location, Working Hours & Social Info */}
+            <form
+              onSubmit={handleSaveStoreInfo}
+              className="bg-white border border-[#E6E6E8] rounded-xl p-6 space-y-4"
+            >
+              <div>
+                <h3 className="text-base font-bold text-[#111113]">
+                  {lang === 'ar'
+                    ? 'بيانات التواصل والموقع وساعات العمل'
+                    : 'Contact, Location, Working Hours & Social'}
+                </h3>
+                <p className="text-xs text-[#5C5C62] mt-1">
+                  {lang === 'ar'
+                    ? 'تظهر هذه البيانات للعملاء في أسفل المنيو للتواصل المباشر أو الاستفسار عن الحساسية الغذائية.'
+                    : 'Shown at the bottom of the customer menu for direct contact, directions, and allergy inquiries.'}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-xs font-semibold text-[#5C5C62] mb-1">
+                    {lang === 'ar' ? 'رقم الهاتف للاتصال' : 'Contact Phone'}
+                  </label>
+                  <input
+                    type="tel"
+                    dir="ltr"
+                    maxLength={30}
+                    placeholder="05XXXXXXXX"
+                    value={storeInfoForm.contactPhone}
+                    onChange={(e) =>
+                      setStoreInfoForm((prev) => ({ ...prev, contactPhone: e.target.value }))
+                    }
+                    className="w-full px-3.5 py-2 text-sm font-mono-num border border-[#E6E6E8] rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#5C5C62] mb-1">
+                    {lang === 'ar' ? 'رقم الواتساب' : 'WhatsApp Number'}
+                  </label>
+                  <input
+                    type="tel"
+                    dir="ltr"
+                    maxLength={30}
+                    placeholder="05XXXXXXXX"
+                    value={storeInfoForm.whatsappNumber}
+                    onChange={(e) =>
+                      setStoreInfoForm((prev) => ({ ...prev, whatsappNumber: e.target.value }))
+                    }
+                    className="w-full px-3.5 py-2 text-sm font-mono-num border border-[#E6E6E8] rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#5C5C62] mb-1">
+                    {lang === 'ar' ? 'موقع الفود ترك (بالعربية)' : 'Location (Arabic)'}
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={160}
+                    placeholder="مثال: الرياض — حي الملقا، طريق أنس بن مالك"
+                    value={storeInfoForm.locationAr}
+                    onChange={(e) =>
+                      setStoreInfoForm((prev) => ({ ...prev, locationAr: e.target.value }))
+                    }
+                    className="w-full px-3.5 py-2 text-sm border border-[#E6E6E8] rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#5C5C62] mb-1">
+                    {lang === 'ar' ? 'موقع الفود ترك (بالإنجليزية)' : 'Location (English)'}
+                  </label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    maxLength={160}
+                    placeholder="e.g. Riyadh — Al Malqa District"
+                    value={storeInfoForm.locationEn}
+                    onChange={(e) =>
+                      setStoreInfoForm((prev) => ({ ...prev, locationEn: e.target.value }))
+                    }
+                    className="w-full px-3.5 py-2 text-sm border border-[#E6E6E8] rounded-lg"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-[#5C5C62] mb-1">
+                    {lang === 'ar' ? 'رابط خرائط قوقل (Google Maps)' : 'Google Maps Link'}
+                  </label>
+                  <input
+                    type="url"
+                    dir="ltr"
+                    maxLength={300}
+                    placeholder="https://maps.app.goo.gl/..."
+                    value={storeInfoForm.mapsUrl}
+                    onChange={(e) =>
+                      setStoreInfoForm((prev) => ({ ...prev, mapsUrl: e.target.value }))
+                    }
+                    className="w-full px-3.5 py-2 text-sm border border-[#E6E6E8] rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#5C5C62] mb-1">
+                    {lang === 'ar' ? 'ساعات العمل (بالعربية)' : 'Working Hours (Arabic)'}
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={140}
+                    placeholder="يومياً: 4:00 مساءً — 12:00 منتصف الليل"
+                    value={storeInfoForm.workingHoursAr}
+                    onChange={(e) =>
+                      setStoreInfoForm((prev) => ({ ...prev, workingHoursAr: e.target.value }))
+                    }
+                    className="w-full px-3.5 py-2 text-sm border border-[#E6E6E8] rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#5C5C62] mb-1">
+                    {lang === 'ar' ? 'ساعات العمل (بالإنجليزية)' : 'Working Hours (English)'}
+                  </label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    maxLength={140}
+                    placeholder="Daily: 4:00 PM — 12:00 AM"
+                    value={storeInfoForm.workingHoursEn}
+                    onChange={(e) =>
+                      setStoreInfoForm((prev) => ({ ...prev, workingHoursEn: e.target.value }))
+                    }
+                    className="w-full px-3.5 py-2 text-sm border border-[#E6E6E8] rounded-lg"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[#5C5C62] mb-1">
+                    Instagram
+                  </label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    maxLength={60}
+                    placeholder="geeshasbite"
+                    value={storeInfoForm.instagramHandle}
+                    onChange={(e) =>
+                      setStoreInfoForm((prev) => ({ ...prev, instagramHandle: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 text-sm border border-[#E6E6E8] rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#5C5C62] mb-1">
+                    TikTok
+                  </label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    maxLength={60}
+                    placeholder="geeshasbite"
+                    value={storeInfoForm.tiktokHandle}
+                    onChange={(e) =>
+                      setStoreInfoForm((prev) => ({ ...prev, tiktokHandle: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 text-sm border border-[#E6E6E8] rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#5C5C62] mb-1">
+                    Snapchat
+                  </label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    maxLength={60}
+                    placeholder="geeshasbite"
+                    value={storeInfoForm.snapchatHandle}
+                    onChange={(e) =>
+                      setStoreInfoForm((prev) => ({ ...prev, snapchatHandle: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 text-sm border border-[#E6E6E8] rounded-lg"
+                  />
+                </div>
+              </div>
+
+              <div className="pt-1 flex justify-end">
+                <button
+                  type="submit"
+                  disabled={busyAction === 'save-store-info'}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#111113] hover:bg-[#27272A] disabled:opacity-60 text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>
+                    {busyAction === 'save-store-info'
+                      ? t(lang, 'saving')
+                      : lang === 'ar'
+                      ? 'حفظ بيانات التواصل'
+                      : 'Save Store Info'}
+                  </span>
+                </button>
+              </div>
+            </form>
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               {/* Restore Last Published Version */}
               <div className="bg-white border border-[#E6E6E8] rounded-xl p-6 flex flex-col justify-between gap-4">
@@ -2673,6 +2963,72 @@ export function AdminDashboard({
                   onChange={(e) => setModifierForm({ ...modifierForm, price: e.target.value })}
                   className="w-full px-3.5 py-2 text-sm font-mono-num border border-[#E6E6E8] rounded-lg"
                 />
+              </div>
+
+              {/* Optional Custom Preview Image for Choice / Flavor */}
+              <div className="space-y-2 rounded-xl border border-[#E6E6E8] bg-[#FAFAFA] p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#111113]">
+                      {lang === 'ar' ? 'صورة هذا الخيار / النكهة (اختياري)' : 'Choice / Flavor Preview Photo (Optional)'}
+                    </label>
+                    <p className="text-[11px] text-[#5C5C62] mt-0.5">
+                      {lang === 'ar'
+                        ? 'عند اختيار العميل لهذا الخيار تتغير صورة المنتج تلقائياً لهذه الصورة.'
+                        : 'When a customer picks this option, the preview photo switches to this image.'}
+                    </p>
+                  </div>
+                  {modifierForm.imageUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setModifierForm((prev) => ({ ...prev, imageUrl: '' }))}
+                      className="text-[11px] font-semibold text-[#DC2626] hover:underline cursor-pointer shrink-0"
+                    >
+                      {lang === 'ar' ? 'إزالة' : 'Remove'}
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-3">
+                  {modifierForm.imageUrl && (
+                    <img
+                      src={modifierForm.imageUrl}
+                      alt={modifierForm.nameAr || modifierForm.nameEn || 'Preview'}
+                      className="w-14 h-14 rounded-lg object-cover border border-[#E6E6E8] shrink-0 bg-white"
+                    />
+                  )}
+                  <div className="flex-1 space-y-2 min-w-0">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#D4D4D8] bg-white text-xs font-semibold text-[#111113] hover:bg-[#F4F4F6] cursor-pointer">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>
+                        {busyAction === 'upload-mod-img'
+                          ? lang === 'ar'
+                            ? 'جاري الرفع...'
+                            : 'Uploading...'
+                          : lang === 'ar'
+                          ? 'رفع صورة من الجهاز'
+                          : 'Upload Image'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleModifierImageUpload}
+                        className="hidden"
+                        disabled={busyAction === 'upload-mod-img'}
+                      />
+                    </label>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      placeholder="/images/products/..."
+                      value={modifierForm.imageUrl}
+                      onChange={(e) =>
+                        setModifierForm((prev) => ({ ...prev, imageUrl: e.target.value }))
+                      }
+                      className="w-full px-3 py-1.5 text-xs border border-[#E6E6E8] rounded-lg bg-white"
+                    />
+                  </div>
+                </div>
               </div>
 
               {/* Linked Products Picker */}
