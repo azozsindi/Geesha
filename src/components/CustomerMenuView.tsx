@@ -30,11 +30,12 @@ import {
 } from '../types/menu';
 import { t } from '../i18n/translations';
 import {
+  ALL_SIGNATURE_COMBO_URLS,
   DEFAULT_PRODUCT_IMAGES,
   OFFICIAL_ALLERGEN_LIST,
   PRODUCT_ALLERGENS_META,
   SAUCE_INGREDIENTS_META,
-  resolveModifierImage,
+  resolveSignatureComboImage,
 } from '../catalog/defaultMenu';
 import {
   bindAutoAudioUnlock,
@@ -168,8 +169,16 @@ export function CustomerMenuView({
   const [addedToast, setAddedToast] = useState<string | null>(null);
   const [sigPreviewCupId, setSigPreviewCupId] = useState<string>('');
   const [sigPreviewBowlId, setSigPreviewBowlId] = useState<string>('');
-  const [sigPreviewFocus, setSigPreviewFocus] = useState<'official' | 'cup' | 'bowl'>('official');
   const alertedReadyOrderIdRef = useRef<string | null>(null);
+
+  // Preload the 9 Signature Cup combo photos so switching drink or bowl is instantaneous
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    ALL_SIGNATURE_COMBO_URLS.forEach((url) => {
+      const img = new window.Image();
+      img.src = url;
+    });
+  }, []);
 
   const headerRef = useRef<HTMLElement | null>(null);
   const categoryBarRef = useRef<HTMLElement | null>(null);
@@ -941,21 +950,28 @@ export function CustomerMenuView({
                   .sort((a, b) => a.sortOrder - b.sortOrder);
 
                 const activePreviewCup =
-                  sigCups.find((c) => c.id === sigPreviewCupId) ?? null;
+                  sigCups.find((c) => c.id === sigPreviewCupId) ?? sigCups[0] ?? null;
                 const activePreviewBowl =
-                  sigBowls.find((b) => b.id === sigPreviewBowlId) ?? null;
-                const activeCardPreviewMod =
-                  sigPreviewFocus === 'cup'
-                    ? activePreviewCup
-                    : sigPreviewFocus === 'bowl'
-                    ? activePreviewBowl
-                    : null;
-                const activeCardPhotoSrc =
-                  (activeCardPreviewMod ? resolveModifierImage(activeCardPreviewMod, products) : '') ||
-                  sigPhoto.src;
-                const isShowingChoicePhoto = Boolean(
-                  activeCardPreviewMod && activeCardPhotoSrc !== sigPhoto.src
+                  sigBowls.find((b) => b.id === sigPreviewBowlId) ?? sigBowls[0] ?? null;
+                const activeCardPhotoSrc = resolveSignatureComboImage(
+                  activePreviewCup,
+                  activePreviewBowl,
+                  sigPhoto.src
                 );
+                const comboCaption = [
+                  activePreviewCup
+                    ? lang === 'ar'
+                      ? activePreviewCup.nameAr
+                      : activePreviewCup.nameEn
+                    : '',
+                  activePreviewBowl
+                    ? lang === 'ar'
+                      ? activePreviewBowl.nameAr
+                      : activePreviewBowl.nameEn
+                    : '',
+                ]
+                  .filter(Boolean)
+                  .join(' + ');
 
                 return (
                   <section key={category.id} className="space-y-4">
@@ -986,52 +1002,18 @@ export function CustomerMenuView({
                         !sig.available ? 'opacity-65' : ''
                       }`}
                     >
-                      <div className="md:col-span-5 bg-[#F4F4F5] flex items-center justify-center p-4 min-h-[260px] md:min-h-[300px] relative overflow-hidden">
+                      <div className="md:col-span-5 bg-[#F4F4F5] flex items-center justify-center px-4 pt-4 pb-12 min-h-[290px] md:min-h-[340px] relative overflow-hidden">
                         <img
-                          key={activeCardPhotoSrc}
                           src={activeCardPhotoSrc}
-                          alt={
-                            activeCardPreviewMod
-                              ? lang === 'ar'
-                                ? activeCardPreviewMod.nameAr
-                                : activeCardPreviewMod.nameEn
-                              : sigTitle
-                          }
+                          alt={comboCaption ? `${sigTitle} — ${comboCaption}` : sigTitle}
                           referrerPolicy="no-referrer"
-                          className={
-                            isShowingChoicePhoto
-                              ? 'w-full h-[260px] md:h-[285px] object-cover rounded-xl transition-all duration-200'
-                              : 'max-h-[280px] w-auto object-contain rounded-lg transition-all duration-200'
-                          }
+                          className="h-[265px] md:h-[310px] w-auto max-w-full object-contain rounded-xl transition-opacity duration-150"
                         />
-                        {isShowingChoicePhoto && activeCardPreviewMod && (
-                          <div className="absolute inset-x-4 bottom-4 flex items-center justify-between gap-2 bg-[#111113]/85 backdrop-blur-sm text-white px-3 py-2 rounded-xl text-xs">
-                            <span className="font-semibold truncate inline-flex items-center gap-1">
-                              <span>
-                                {sigPreviewFocus === 'cup'
-                                  ? lang === 'ar'
-                                    ? 'الكوب:'
-                                    : 'Cup:'
-                                  : lang === 'ar'
-                                  ? 'الصحن:'
-                                  : 'Bowl:'}
-                              </span>
-                              <span>
-                                {lang === 'ar'
-                                  ? activeCardPreviewMod.nameAr
-                                  : activeCardPreviewMod.nameEn}
-                              </span>
+                        {comboCaption && (
+                          <div className="absolute inset-x-3 bottom-3 flex items-center justify-center pointer-events-none">
+                            <span className="px-3 py-1.5 rounded-lg bg-[#111113]/85 backdrop-blur-sm text-white text-[11px] font-semibold truncate max-w-full">
+                              {comboCaption}
                             </span>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setSigPreviewFocus('official');
-                              }}
-                              className="px-2 py-0.5 bg-white text-[#111113] font-bold rounded-md text-[11px] hover:bg-[#F3F3F5] cursor-pointer whitespace-nowrap shrink-0"
-                            >
-                              {lang === 'ar' ? 'كوب قيشا' : 'Signature'}
-                            </button>
                           </div>
                         )}
                         {!sig.available && (
@@ -1085,19 +1067,15 @@ export function CustomerMenuView({
                             </span>
                           </div>
 
-                          {/* Interactive Cup & Bowl Choice Preview Selectors */}
+                          {/* Interactive Cup & Bowl Combo Selectors */}
                           <div className="pt-2.5 border-t border-[#F0F0F2] space-y-2.5 text-xs">
                             <div className="space-y-1.5">
                               <div className="font-semibold text-[#111113]">
-                                {lang === 'ar'
-                                  ? 'اختر الكوب (اضغط لمعاينة الصورة):'
-                                  : 'Cup (tap to preview photo):'}
+                                {lang === 'ar' ? 'اختر الكوب:' : 'Choose Cup:'}
                               </div>
                               <div className="flex flex-wrap gap-1.5">
                                 {sigCups.map((cup) => {
-                                  const selected =
-                                    sigPreviewFocus === 'cup' && sigPreviewCupId === cup.id;
-                                  const picked = sigPreviewCupId === cup.id;
+                                  const selected = activePreviewCup?.id === cup.id;
                                   return (
                                     <button
                                       key={cup.id}
@@ -1105,13 +1083,10 @@ export function CustomerMenuView({
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         setSigPreviewCupId(cup.id);
-                                        setSigPreviewFocus('cup');
                                       }}
                                       className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
                                         selected
                                           ? 'bg-[#111113] text-white border-[#111113]'
-                                          : picked
-                                          ? 'bg-[#F4F4F5] text-[#111113] border-[#111113]'
                                           : 'bg-[#FAFAFA] text-[#3F3F46] border-[#E6E6E8] hover:border-[#111113] hover:text-[#111113]'
                                       }`}
                                     >
@@ -1124,15 +1099,11 @@ export function CustomerMenuView({
 
                             <div className="space-y-1.5">
                               <div className="font-semibold text-[#111113]">
-                                {lang === 'ar'
-                                  ? 'اختر الصحن (اضغط لمعاينة الصورة):'
-                                  : 'Bowl (tap to preview photo):'}
+                                {lang === 'ar' ? 'اختر الصحن:' : 'Choose Bowl:'}
                               </div>
                               <div className="flex flex-wrap gap-1.5">
                                 {sigBowls.map((bowl) => {
-                                  const selected =
-                                    sigPreviewFocus === 'bowl' && sigPreviewBowlId === bowl.id;
-                                  const picked = sigPreviewBowlId === bowl.id;
+                                  const selected = activePreviewBowl?.id === bowl.id;
                                   return (
                                     <button
                                       key={bowl.id}
@@ -1140,13 +1111,10 @@ export function CustomerMenuView({
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         setSigPreviewBowlId(bowl.id);
-                                        setSigPreviewFocus('bowl');
                                       }}
                                       className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
                                         selected
                                           ? 'bg-[#111113] text-white border-[#111113]'
-                                          : picked
-                                          ? 'bg-[#F4F4F5] text-[#111113] border-[#111113]'
                                           : 'bg-[#FAFAFA] text-[#3F3F46] border-[#E6E6E8] hover:border-[#111113] hover:text-[#111113]'
                                       }`}
                                     >

@@ -11,11 +11,11 @@ import type {
 import { t } from '../i18n/translations';
 import {
   DEFAULT_PRODUCT_IMAGES,
-  OFFICIAL_SIGNATURE_EMPTY_PHOTO,
   PRODUCT_ALLERGENS_META,
   SAUCE_INGREDIENTS_META,
   SIGNATURE_CHOICE_INGREDIENTS_META,
   resolveModifierImage,
+  resolveSignatureComboImage,
 } from '../catalog/defaultMenu';
 import { ProductImage } from './ProductImage';
 import { SaudiRiyalSymbol } from './SaudiRiyalSymbol';
@@ -75,8 +75,6 @@ export function ProductDetailModal({
   const [selectedBowlId, setSelectedBowlId] = useState<string>('');
   const [selectedSauceIds, setSelectedSauceIds] = useState<string[]>([]);
   const [lastSelectedSauceId, setLastSelectedSauceId] = useState<string | null>(null);
-  const [sigPreviewMode, setSigPreviewMode] = useState<'combo' | 'official'>('combo');
-  const [lastChangedSlot, setLastChangedSlot] = useState<'cup' | 'bowl' | null>(null);
   const [quantity, setQuantity] = useState(1);
 
   useEffect(() => {
@@ -92,8 +90,6 @@ export function ProductDetailModal({
     setSelectedBowlId(matchedBowl);
     setSelectedSauceIds([]);
     setLastSelectedSauceId(null);
-    setSigPreviewMode('combo');
-    setLastChangedSlot(null);
     setQuantity(1);
   }, [product, flavors, options, initialCupId, initialBowlId]);
 
@@ -122,15 +118,15 @@ export function ProductDetailModal({
   const isPlaceholder =
     !photoSrc || (product.isPlaceholderImage && !DEFAULT_PRODUCT_IMAGES[product.id]);
 
-  const activeCupMod = flavors.find((m) => m.id === selectedCupId) ?? null;
-  const activeBowlMod = options.find((m) => m.id === selectedBowlId) ?? null;
+  const activeCupMod = flavors.find((m) => m.id === selectedCupId) ?? flavors[0] ?? null;
+  const activeBowlMod = options.find((m) => m.id === selectedBowlId) ?? options[0] ?? null;
   const lastSauceMod = lastSelectedSauceId
     ? toppings.find((m) => m.id === lastSelectedSauceId && selectedSauceIds.includes(m.id)) ?? null
     : null;
 
-  const activeCupPhoto = resolveModifierImage(activeCupMod, products) || photoSrc;
-  const activeBowlPhoto =
-    resolveModifierImage(activeBowlMod, products) || OFFICIAL_SIGNATURE_EMPTY_PHOTO;
+  const signatureComboPhoto = isSignature
+    ? resolveSignatureComboImage(activeCupMod, activeBowlMod, photoSrc)
+    : photoSrc;
 
   // For non-signature items, switch hero photo whenever a chosen flavor/option/sauce has its own image
   const customChoiceMod = [activeCupMod, activeBowlMod, lastSauceMod].find(
@@ -248,134 +244,38 @@ export function ProductDetailModal({
       >
         <div className="relative shrink-0 bg-[#F4F4F5]">
           {isSignature ? (
-            <div className="p-3.5 sm:p-4 bg-[#F4F4F5] space-y-2.5">
-              {sigPreviewMode === 'combo' ? (
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div
-                    className={`relative aspect-[4/3] rounded-xl overflow-hidden bg-white border transition-all duration-200 ${
-                      lastChangedSlot === 'cup'
-                        ? 'border-[#111113] ring-2 ring-[#111113]/20'
-                        : 'border-[#E6E6E8]'
-                    }`}
-                  >
-                    <img
-                      key={activeCupPhoto}
-                      src={activeCupPhoto}
-                      alt={
-                        activeCupMod
-                          ? lang === 'ar'
-                            ? activeCupMod.nameAr
-                            : activeCupMod.nameEn
-                          : productName
-                      }
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover transition-opacity duration-200"
-                    />
-                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/45 to-transparent px-2.5 pt-5 pb-2 text-white">
-                      <div className="text-[10px] text-white/75 leading-none inline-flex items-center gap-1">
-                        <span>{lang === 'ar' ? 'الكوب' : 'Cup'}</span>
-                        <span aria-hidden="true">·</span>
-                        <bdi dir="ltr" className="font-mono-num">
-                          700
-                        </bdi>
-                        <span>{t(lang, 'ml')}</span>
-                      </div>
-                      <div className="text-xs font-bold truncate mt-0.5">
-                        {activeCupMod
-                          ? lang === 'ar'
-                            ? activeCupMod.nameAr
-                            : activeCupMod.nameEn
-                          : lang === 'ar'
-                          ? 'اختر الكوب'
-                          : 'Pick Cup'}
-                      </div>
-                    </div>
+            <div className="relative bg-[#F4F4F5] flex items-center justify-center px-4 pt-3 pb-11 min-h-[270px] sm:min-h-[300px]">
+              <img
+                src={signatureComboPhoto}
+                alt={
+                  activeCupMod && activeBowlMod
+                    ? `${productName} — ${
+                        lang === 'ar'
+                          ? `${activeCupMod.nameAr} + ${activeBowlMod.nameAr}`
+                          : `${activeCupMod.nameEn} + ${activeBowlMod.nameEn}`
+                      }`
+                    : productName
+                }
+                referrerPolicy="no-referrer"
+                className="h-60 sm:h-72 w-auto max-w-full object-contain rounded-xl transition-opacity duration-150"
+              />
+              {(activeCupMod || activeBowlMod) && (
+                <div className="absolute inset-x-4 bottom-2.5 flex items-center justify-center pointer-events-none">
+                  <div className="px-3 py-1.5 rounded-lg bg-[#111113]/85 backdrop-blur-sm text-white text-xs font-semibold inline-flex items-center gap-1.5 max-w-full truncate">
+                    {activeCupMod && (
+                      <span className="truncate">
+                        {lang === 'ar' ? `الكوب: ${activeCupMod.nameAr}` : `Cup: ${activeCupMod.nameEn}`}
+                      </span>
+                    )}
+                    {activeCupMod && activeBowlMod && <span aria-hidden="true">·</span>}
+                    {activeBowlMod && (
+                      <span className="truncate">
+                        {lang === 'ar' ? `الصحن: ${activeBowlMod.nameAr}` : `Bowl: ${activeBowlMod.nameEn}`}
+                      </span>
+                    )}
                   </div>
-
-                  <div
-                    className={`relative aspect-[4/3] rounded-xl overflow-hidden bg-white border transition-all duration-200 ${
-                      lastChangedSlot === 'bowl'
-                        ? 'border-[#111113] ring-2 ring-[#111113]/20'
-                        : 'border-[#E6E6E8]'
-                    }`}
-                  >
-                    <img
-                      key={activeBowlPhoto}
-                      src={activeBowlPhoto}
-                      alt={
-                        activeBowlMod
-                          ? lang === 'ar'
-                            ? activeBowlMod.nameAr
-                            : activeBowlMod.nameEn
-                          : productName
-                      }
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover transition-opacity duration-200"
-                    />
-                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/45 to-transparent px-2.5 pt-5 pb-2 text-white">
-                      <div className="text-[10px] text-white/75 leading-none inline-flex items-center gap-1">
-                        <span>{lang === 'ar' ? 'الصحن' : 'Bowl'}</span>
-                        <span aria-hidden="true">·</span>
-                        <bdi dir="ltr" className="font-mono-num">
-                          500
-                        </bdi>
-                        <span>{t(lang, 'ml')}</span>
-                      </div>
-                      <div className="text-xs font-bold truncate mt-0.5">
-                        {activeBowlMod
-                          ? lang === 'ar'
-                            ? activeBowlMod.nameAr
-                            : activeBowlMod.nameEn
-                          : lang === 'ar'
-                          ? 'اختر الصحن'
-                          : 'Pick Bowl'}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 gap-2 items-center justify-items-center py-1">
-                  <img
-                    src={photoSrc}
-                    alt={productName}
-                    referrerPolicy="no-referrer"
-                    className="max-h-48 w-auto object-contain rounded-lg"
-                  />
-                  <img
-                    src={OFFICIAL_SIGNATURE_EMPTY_PHOTO}
-                    alt={lang === 'ar' ? 'شكل كوب السيقنتشر' : 'Signature cup & bowl container'}
-                    referrerPolicy="no-referrer"
-                    className="max-h-48 w-auto object-contain rounded-lg"
-                  />
                 </div>
               )}
-
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-medium text-[#5C5C62]">
-                  {sigPreviewMode === 'combo'
-                    ? lang === 'ar'
-                      ? 'تتغيّر الصور تلقائياً حسب اختيارك للكوب والصحن'
-                      : 'Photos update live as you pick your cup & bowl'
-                    : lang === 'ar'
-                    ? 'الشكل الرسمي لكوب قيشا (2 في 1)'
-                    : 'Official 2-in-1 Signature Cup container'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setSigPreviewMode((prev) => (prev === 'combo' ? 'official' : 'combo'))
-                  }
-                  className="px-2.5 py-1 text-[11px] font-semibold bg-white text-[#111113] border border-[#E6E6E8] hover:border-[#111113] rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  {sigPreviewMode === 'combo'
-                    ? lang === 'ar'
-                      ? 'شكل الكوب الرسمي'
-                      : 'Official Cup'
-                    : lang === 'ar'
-                    ? 'عرض اختياراتك'
-                    : 'View Your Picks'}
-                </button>
-              </div>
             </div>
           ) : (
             <div className="relative">
@@ -585,11 +485,7 @@ export function ProductDetailModal({
                     <button
                       key={mod.id}
                       type="button"
-                      onClick={() => {
-                        setSelectedCupId(mod.id);
-                        setSigPreviewMode('combo');
-                        setLastChangedSlot('cup');
-                      }}
+                      onClick={() => setSelectedCupId(mod.id)}
                       className={`w-full p-3 rounded-xl border flex items-center justify-between gap-3 text-start transition-colors cursor-pointer ${
                         active
                           ? 'bg-[#111113] text-white border-[#111113]'
@@ -665,11 +561,7 @@ export function ProductDetailModal({
                     <button
                       key={mod.id}
                       type="button"
-                      onClick={() => {
-                        setSelectedBowlId(mod.id);
-                        setSigPreviewMode('combo');
-                        setLastChangedSlot('bowl');
-                      }}
+                      onClick={() => setSelectedBowlId(mod.id)}
                       className={`w-full p-3 rounded-xl border flex items-center justify-between gap-3 text-start transition-colors cursor-pointer ${
                         active
                           ? 'bg-[#111113] text-white border-[#111113]'

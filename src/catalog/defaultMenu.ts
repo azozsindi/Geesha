@@ -33,6 +33,89 @@ const IMG = {
 export const OFFICIAL_SIGNATURE_CUP_PHOTO = IMG.signature;
 export const OFFICIAL_SIGNATURE_EMPTY_PHOTO = IMG.signatureCupEmpty;
 
+export type SignatureCupKey = 'hibiscus' | 'mojito' | 'iced_tea';
+export type SignatureBowlKey = 'fries' | 'lahoh' | 'pancake';
+
+/**
+ * Verified 3x3 real 2-in-1 Signature Cup (كوب قيشا) combo photos:
+ * Every combination of (Drink in Cup) x (Dish in Bowl) in the actual stacked container.
+ */
+export const SIGNATURE_COMBO_IMAGES: Record<SignatureCupKey, Record<SignatureBowlKey, string>> = {
+  hibiscus: {
+    fries: '/assets/aistudio/WhatsApp_Image_2026-12-22_at_6.10.53_AM__1__878ba0da.jpeg',
+    lahoh: '/assets/aistudio/WhatsApp_Image_2026-12-22_at_6.10.53_AM__2__31d26d62.jpeg',
+    pancake: '/assets/aistudio/WhatsApp_Image_2026-12-22_at_6.10.54_AM_3bc0aa11.jpeg',
+  },
+  mojito: {
+    fries: '/assets/aistudio/WhatsApp_Image_2026-12-22_at_6.10.53_AM_42fc95bc.jpeg',
+    lahoh: '/assets/aistudio/WhatsApp_Image_2026-12-22_at_6.10.53_A_3f9f4085.jpeg',
+    pancake: '/assets/aistudio/WhatsApp_Image_2026-12-22_at_6.10.54_AM__1__98ec6279.jpeg',
+  },
+  iced_tea: {
+    fries: '/assets/aistudio/WhatsApp_Image_2026-12-22_at_6.10.54_AM__3__8b439f1a.jpeg',
+    lahoh: '/assets/aistudio/WhatsApp_Image_2026-12-22_at_6.10.54_AM__2__7ee4f3f9.jpeg',
+    pancake: '/assets/aistudio/WhatsApp_Image_2026-12-22_at_6.10.54_AM__5__7ad07dcd.jpeg',
+  },
+};
+
+export const ALL_SIGNATURE_COMBO_URLS: string[] = Object.values(SIGNATURE_COMBO_IMAGES).flatMap(
+  (bowls) => Object.values(bowls)
+);
+
+export function resolveSignatureCupKey(mod?: MenuModifier | null): SignatureCupKey | null {
+  if (!mod) return null;
+  if (mod.id === 'mod_sig_cup_hibiscus') return 'hibiscus';
+  if (mod.id === 'mod_sig_cup_mojito') return 'mojito';
+  if (mod.id === 'mod_sig_cup_iced_tea' || mod.id === 'mod_sig_cup_iced_tea_passion') {
+    return 'iced_tea';
+  }
+  const combined = `${mod.nameAr} ${mod.nameEn}`.toLowerCase();
+  if (combined.includes('كركد') || combined.includes('hibiscus')) return 'hibiscus';
+  if (combined.includes('موهيتو') || combined.includes('mojito')) return 'mojito';
+  if (
+    combined.includes('آيس تي') ||
+    combined.includes('ايس تي') ||
+    combined.includes('iced tea') ||
+    combined.includes('ice tea')
+  ) {
+    return 'iced_tea';
+  }
+  return null;
+}
+
+export function resolveSignatureBowlKey(mod?: MenuModifier | null): SignatureBowlKey | null {
+  if (!mod) return null;
+  if (mod.id === 'mod_sig_bowl_fries') return 'fries';
+  if (mod.id === 'mod_sig_bowl_lahoh') return 'lahoh';
+  if (mod.id === 'mod_sig_bowl_pancake') return 'pancake';
+  const combined = `${mod.nameAr} ${mod.nameEn}`.toLowerCase();
+  if (combined.includes('بطاطس') || combined.includes('fries') || combined.includes('potato')) {
+    return 'fries';
+  }
+  if (combined.includes('لحوح') || combined.includes('lahoh')) return 'lahoh';
+  if (combined.includes('بان كيك') || combined.includes('بانكيك') || combined.includes('pancake')) {
+    return 'pancake';
+  }
+  return null;
+}
+
+/**
+ * Resolves the single unified stacked Signature Cup photo matching the active (cup + bowl) pair.
+ * Changing the cup preserves the bowl; changing the bowl preserves the cup.
+ */
+export function resolveSignatureComboImage(
+  cupMod?: MenuModifier | null,
+  bowlMod?: MenuModifier | null,
+  fallbackUrl: string = IMG.signature
+): string {
+  const cupKey = cupMod ? resolveSignatureCupKey(cupMod) : 'hibiscus';
+  const bowlKey = bowlMod ? resolveSignatureBowlKey(bowlMod) : 'pancake';
+  if (cupKey && bowlKey) {
+    return SIGNATURE_COMBO_IMAGES[cupKey][bowlKey];
+  }
+  return fallbackUrl;
+}
+
 export const DEFAULT_PRODUCT_IMAGES: Record<string, string> = {
   prod_signature: IMG.signature,
   prod_drink_hibiscus: IMG.hibiscus,
