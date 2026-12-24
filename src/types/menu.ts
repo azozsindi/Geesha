@@ -145,6 +145,23 @@ export interface OrderLineItem {
   lineTotal: number;
 }
 
+export interface LoyaltyMemberProfile {
+  phone: string;
+  name: string;
+  stamps: number;
+  stampsRequired: number;
+  freeCupsAvailable: number;
+  totalSignatureCupsEarned: number;
+  totalFreeCupsRedeemed: number;
+  joinedAt: string;
+  updatedAt: string;
+}
+
+export interface LoyaltyConfigStatus {
+  configured: boolean;
+  mode: 'live' | 'test' | 'unconfigured';
+}
+
 export interface CustomerOrder {
   id: string;
   orderNumber: number;
@@ -158,6 +175,12 @@ export interface CustomerOrder {
   createdAt: string;
   updatedAt: string;
   hasPushSubscription?: boolean;
+  loyaltyMemberPhone?: string;
+  loyaltyPendingStamps?: number;
+  loyaltyStampsCredited?: boolean;
+  loyaltyRedeemedFreeCups?: number;
+  loyaltyDiscountAmount?: number;
+  loyaltyFreeCupRefunded?: boolean;
 }
 
 export interface CartItem {
@@ -190,10 +213,13 @@ export interface CreateOrderPayload {
   customerPhone: string;
   notes?: string;
   items: CreateOrderItemInput[];
+  redeemFreeSignatureCup?: boolean;
 }
 
 export interface SubmittedOrderReceipt {
   order: CustomerOrder;
   trackingToken: string;
+  loyaltyMember?: LoyaltyMemberProfile | null;
 }
+
 

@@ -5,6 +5,7 @@ import type {
   SubmittedOrderReceipt,
 } from '../types/menu';
 import { getAuthToken, getCurrentAdminUser, signOutAdmin } from './authClient';
+import { getLoyaltyToken } from './loyaltyClient';
 
 async function parseJson<T>(res: Response): Promise<T> {
   const contentType = res.headers.get('content-type') || '';
@@ -17,16 +18,30 @@ async function parseJson<T>(res: Response): Promise<T> {
 export async function submitCustomerOrder(
   payload: CreateOrderPayload
 ): Promise<SubmittedOrderReceipt> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'X-Requested-With': 'XMLHttpRequest',
+  };
+  const loyaltyToken = getLoyaltyToken();
+  if (loyaltyToken) {
+    headers['X-Loyalty-Token'] = loyaltyToken;
+  }
+
   const res = await fetch('/api/orders', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
+    credentials: 'same-origin',
     body: JSON.stringify(payload),
   });
   const data = await parseJson<SubmittedOrderReceipt & { error?: string }>(res);
   if (!res.ok || !data.order) {
     throw new Error(data.error || 'ORDER_FAILED');
   }
-  return { order: data.order, trackingToken: data.trackingToken };
+  return {
+    order: data.order,
+    trackingToken: data.trackingToken,
+    loyaltyMember: data.loyaltyMember ?? null,
+  };
 }
 
 export async function fetchOrderTrackingStatus(

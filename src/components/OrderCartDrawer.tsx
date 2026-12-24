@@ -1,8 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
+  Award,
   BellRing,
   CheckCircle2,
   Clock,
+  Gift,
   Minus,
   Plus,
   Share,
@@ -14,6 +16,7 @@ import type {
   CartItem,
   CreateOrderItemInput,
   Language,
+  LoyaltyMemberProfile,
   OrderStatus,
   SubmittedOrderReceipt,
 } from '../types/menu';
@@ -36,6 +39,9 @@ interface OrderCartDrawerProps {
   cart: CartItem[];
   activeReceipt: SubmittedOrderReceipt | null;
   initialViewMode?: 'cart' | 'receipt';
+  loyaltyMember?: LoyaltyMemberProfile | null;
+  onLoyaltyMemberUpdated?: (member: LoyaltyMemberProfile) => void;
+  onOpenLoyaltyAuth?: () => void;
   onClose: () => void;
   onUpdateQty: (cartKey: string, delta: number) => void;
   onRemoveItem: (cartKey: string) => void;
@@ -97,6 +103,9 @@ export function OrderCartDrawer({
   cart,
   activeReceipt,
   initialViewMode = 'cart',
+  loyaltyMember = null,
+  onLoyaltyMemberUpdated,
+  onOpenLoyaltyAuth,
   onClose,
   onUpdateQty,
   onRemoveItem,
@@ -109,6 +118,7 @@ export function OrderCartDrawer({
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [notes, setNotes] = useState('');
+  const [redeemFreeCup, setRedeemFreeCup] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [pushState, setPushState] = useState<PushSubscribeOutcome | 'idle' | 'subscribing'>('idle');
@@ -116,6 +126,18 @@ export function OrderCartDrawer({
 
   useBodyScrollLock(open);
   useEscapeKey(open, onClose);
+
+  // Auto-sync verified loyalty member phone & saved name into checkout form
+  useEffect(() => {
+    if (!loyaltyMember) {
+      setRedeemFreeCup(false);
+      return;
+    }
+    setCustomerPhone(loyaltyMember.phone);
+    if (loyaltyMember.name && !customerName.trim()) {
+      setCustomerName(loyaltyMember.name);
+    }
+  }, [loyaltyMember]);
 
   // Sync viewMode when drawer opens
   useEffect(() => {
@@ -134,6 +156,31 @@ export function OrderCartDrawer({
   const totalCount = cart.reduce((sum, item) => sum + item.quantity, 0);
   const totalAmount = Number(
     cart.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0).toFixed(2)
+  );
+
+  // Signature Cup Loyalty calculations (exclusively prod_signature)
+  const signatureCartItems = cart.filter(
+    (item) => item.kind === 'product' && item.itemId === 'prod_signature'
+  );
+  const signatureCupCountInCart = signatureCartItems.reduce((sum, item) => sum + item.quantity, 0);
+  const canRedeemFreeSignatureCup = Boolean(
+    loyaltyMember && loyaltyMember.freeCupsAvailable > 0 && signatureCupCountInCart > 0
+  );
+  const isRedeemingFreeCup = Boolean(canRedeemFreeSignatureCup && redeemFreeCup);
+  const firstSigItem = signatureCartItems[0];
+  const firstSigExtraSaucesPrice = firstSigItem?.extraSauces
+    ? firstSigItem.extraSauces.reduce((s, e) => s + e.price, 0)
+    : 0;
+  const baseSignatureCupPrice = firstSigItem
+    ? Math.max(0, Number((firstSigItem.unitPrice - firstSigExtraSaucesPrice).toFixed(2)))
+    : 24;
+  const estimatedLoyaltyDiscount = isRedeemingFreeCup
+    ? Number(Math.min(baseSignatureCupPrice, totalAmount).toFixed(2))
+    : 0;
+  const finalPayableTotal = Math.max(0, Number((totalAmount - estimatedLoyaltyDiscount).toFixed(2)));
+  const paidSignatureCupsInCart = Math.max(
+    0,
+    signatureCupCountInCart - (isRedeemingFreeCup ? 1 : 0)
   );
 
   // Poll live order status while the customer has an active non-terminal order
@@ -241,6 +288,16 @@ export function OrderCartDrawer({
         ? 'أحد الأصناف في السلة غير متوفر حالياً. يرجى تحديث القائمة.'
         : 'One of the items in your order is currently unavailable.';
     }
+    if (raw.includes('NO_FREE_CUP_AVAILABLE')) {
+      return lang === 'ar'
+        ? 'لا يوجد كوب مجاني متاح حالياً في رصيد الولاء.'
+        : 'No free Signature Cup reward is currently available in your account.';
+    }
+    if (raw.includes('LOYALTY_LOGIN_REQUIRED')) {
+      return lang === 'ar'
+        ? 'يرجى تسجيل الدخول في نظام الولاء أولاً لاستخدام المكافأة.'
+        : 'Please sign in to your loyalty account first to redeem a reward.';
+    }
     if (raw.includes('API_UNAVAILABLE')) {
       return lang === 'ar'
         ? 'تعذّر إرسال الطلب حالياً. يرجى المحاولة مرة أخرى أو الطلب عند الكاشير.'
@@ -308,14 +365,19 @@ export function OrderCartDrawer({
       const [receipt] = await Promise.all([
         submitCustomerOrder({
           customerName: customerName.trim(),
-          customerPhone: normalizedPhone,
+          customerPhone: loyaltyMember ? loyaltyMember.phone : normalizedPhone,
           notes: notes.trim() || undefined,
           items: itemsPayload,
+          redeemFreeSignatureCup: isRedeemingFreeCup || undefined,
         }),
         permissionPromise,
       ]);
       onClearCart();
       setNotes('');
+      setRedeemFreeCup(false);
+      if (receipt.loyaltyMember && onLoyaltyMemberUpdated) {
+        onLoyaltyMemberUpdated(receipt.loyaltyMember);
+      }
       setViewMode('receipt');
       onOrderSubmitted(receipt);
 
@@ -676,6 +738,40 @@ export function OrderCartDrawer({
               })}
             </div>
 
+            {activeReceipt.order.loyaltyDiscountAmount &&
+              activeReceipt.order.loyaltyDiscountAmount > 0 && (
+                <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-emerald-900">
+                  <span className="font-bold inline-flex items-center gap-1.5">
+                    <Gift className="w-4 h-4 shrink-0 text-emerald-700" />
+                    <span>
+                      {lang === 'ar'
+                        ? 'مكافأة ولاء: كوب قيشا مجاني'
+                        : 'Loyalty Reward: Free Signature Cup'}
+                    </span>
+                  </span>
+                  <span className="font-mono-num font-bold inline-flex items-center gap-1">
+                    <bdi dir="ltr">-{activeReceipt.order.loyaltyDiscountAmount}</bdi>
+                    <SaudiRiyalSymbol className="h-[0.9em] w-auto" />
+                  </span>
+                </div>
+              )}
+
+            {activeReceipt.order.loyaltyMemberPhone &&
+              (activeReceipt.order.loyaltyPendingStamps ?? 0) > 0 && (
+                <div className="rounded-xl bg-[#FAFAFA] border border-[#E6E6E8] px-3.5 py-2.5 flex items-center gap-2 text-xs text-[#3F3F46]">
+                  <Award className="w-4 h-4 text-[#111113] shrink-0" />
+                  <span>
+                    {activeReceipt.order.loyaltyStampsCredited
+                      ? lang === 'ar'
+                        ? `تمت إضافة +${activeReceipt.order.loyaltyPendingStamps} ختم كوب قيشا إلى رصيد الولاء.`
+                        : `+${activeReceipt.order.loyaltyPendingStamps} Signature Cup stamp(s) added to your loyalty card.`
+                      : lang === 'ar'
+                      ? `سيتم إضافة +${activeReceipt.order.loyaltyPendingStamps} ختم كوب قيشا لرصيد الولاء فور استلام الطلب.`
+                      : `+${activeReceipt.order.loyaltyPendingStamps} Signature Cup stamp(s) will be credited at pickup.`}
+                  </span>
+                </div>
+              )}
+
             <div className="pt-3 border-t border-[#E6E6E8] flex items-center justify-between">
               <div>
                 <div className="text-sm font-bold text-[#111113]">
@@ -872,27 +968,133 @@ export function OrderCartDrawer({
                   />
                 </div>
 
+                {/* Loyalty Status & Free Signature Cup Redemption Box */}
+                {loyaltyMember ? (
+                  <div className="space-y-2">
+                    {canRedeemFreeSignatureCup ? (
+                      <button
+                        type="button"
+                        onClick={() => setRedeemFreeCup((prev) => !prev)}
+                        className={`w-full rounded-xl border p-3 text-start flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                          isRedeemingFreeCup
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-emerald-50 text-emerald-950 border-emerald-300 hover:border-emerald-600'
+                        }`}
+                      >
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <Gift className="w-4 h-4 shrink-0 mt-0.5" />
+                          <div className="text-xs leading-relaxed">
+                            <div className="font-bold">
+                              {lang === 'ar'
+                                ? 'استخدم كوب قيشا المجاني في هذا الطلب'
+                                : 'Redeem 1 Free Signature Cup on this order'}
+                            </div>
+                            <div className={isRedeemingFreeCup ? 'text-emerald-100' : 'text-emerald-800'}>
+                              {lang === 'ar'
+                                ? `خصم ${baseSignatureCupPrice} ر.س (رصيدك: ${loyaltyMember.freeCupsAvailable})`
+                                : `Save ${baseSignatureCupPrice} SAR (Available: ${loyaltyMember.freeCupsAvailable})`}
+                            </div>
+                          </div>
+                        </div>
+                        <span
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 ${
+                            isRedeemingFreeCup
+                              ? 'bg-white text-emerald-700'
+                              : 'bg-emerald-600 text-white'
+                          }`}
+                        >
+                          {isRedeemingFreeCup
+                            ? lang === 'ar'
+                              ? 'مُفعّل ✓'
+                              : 'Applied ✓'
+                            : lang === 'ar'
+                            ? 'تفعيل'
+                            : 'Apply'}
+                        </span>
+                      </button>
+                    ) : loyaltyMember.freeCupsAvailable > 0 ? (
+                      <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-xs text-emerald-900 flex items-center gap-2">
+                        <Gift className="w-4 h-4 text-emerald-700 shrink-0" />
+                        <span>
+                          {lang === 'ar'
+                            ? 'لديك كوب قيشا مجاني متاح — أضف «كوب قيشا» للسلة لاستخدامه مجاناً.'
+                            : 'You have a free Signature Cup — add a Signature Cup to your bag to redeem it.'}
+                        </span>
+                      </div>
+                    ) : null}
+
+                    {paidSignatureCupsInCart > 0 && (
+                      <div className="rounded-xl bg-[#FAFAFA] border border-[#E6E6E8] px-3.5 py-2.5 text-xs text-[#3F3F46] flex items-center gap-2">
+                        <Award className="w-4 h-4 text-[#111113] shrink-0" />
+                        <span>
+                          {lang === 'ar'
+                            ? `سيُضاف +${paidSignatureCupsInCart} ${
+                                paidSignatureCupsInCart === 1 ? 'ختم كوب قيشا' : 'أختام كوب قيشا'
+                              } لحساب الولاء عند استلام الطلب (${loyaltyMember.stamps}/5 حالياً).`
+                            : `+${paidSignatureCupsInCart} Signature Cup stamp(s) will be added at pickup (${loyaltyMember.stamps}/5 now).`}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                ) : signatureCupCountInCart > 0 && onOpenLoyaltyAuth ? (
+                  <div className="rounded-xl bg-[#FAFAFA] border border-[#E6E6E8] px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs">
+                    <div className="flex items-start gap-2 min-w-0">
+                      <Award className="w-4 h-4 text-[#111113] shrink-0 mt-0.5" />
+                      <span className="text-[#3F3F46] leading-relaxed">
+                        {lang === 'ar'
+                          ? 'للتسجيل في نظام الولاء (كل 5 أكواب قيشا، السادس مجاناً) يرجى تسجيل الدخول.'
+                          : 'Sign in to earn Signature Cup loyalty stamps (5 cups + 6th free).'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={onOpenLoyaltyAuth}
+                      className="px-3 py-1.5 bg-[#111113] hover:bg-[#27272A] text-white text-[11px] font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      {lang === 'ar' ? 'دخول' : 'Sign In'}
+                    </button>
+                  </div>
+                ) : null}
+
                 <div>
-                  <label className="block text-xs font-semibold text-[#3F3F46] mb-1">
-                    {lang === 'ar' ? 'رقم الجوال *' : 'Mobile Number *'}
-                  </label>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="block text-xs font-semibold text-[#3F3F46]">
+                      {lang === 'ar' ? 'رقم الجوال *' : 'Mobile Number *'}
+                    </label>
+                    {loyaltyMember && (
+                      <span className="text-[11px] font-semibold text-emerald-700 inline-flex items-center gap-1">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>{lang === 'ar' ? 'موثّق للولاء' : 'Loyalty Verified'}</span>
+                      </span>
+                    )}
+                  </div>
                   <input
                     type="tel"
                     inputMode="tel"
                     dir="ltr"
                     required
+                    readOnly={Boolean(loyaltyMember)}
                     autoComplete="tel"
                     maxLength={20}
-                    value={customerPhone}
+                    value={loyaltyMember ? loyaltyMember.phone : customerPhone}
                     onChange={(e) => {
+                      if (loyaltyMember) return;
                       setCustomerPhone(e.target.value);
                       if (errorMsg) setErrorMsg(null);
                     }}
                     placeholder="05XXXXXXXX"
-                    className="w-full px-3.5 py-2.5 text-sm font-mono-num bg-[#FAFAFA] focus:bg-white border border-[#E6E6E8] focus:border-[#111113] rounded-lg focus:outline-none text-[#111113]"
+                    className={`w-full px-3.5 py-2.5 text-sm font-mono-num border rounded-lg focus:outline-none text-[#111113] ${
+                      loyaltyMember
+                        ? 'bg-[#F4F4F5] border-[#D4D4D8] cursor-not-allowed'
+                        : 'bg-[#FAFAFA] focus:bg-white border-[#E6E6E8] focus:border-[#111113]'
+                    }`}
                   />
                   <p className="text-[11px] text-[#71717A] mt-1">
-                    {lang === 'ar'
+                    {loyaltyMember
+                      ? lang === 'ar'
+                        ? 'مرتبط تلقائياً بحساب الولاء الموثّق لاحتساب أختام كوب قيشا.'
+                        : 'Linked automatically to your verified loyalty account.'
+                      : lang === 'ar'
                       ? 'رقم جوال سعودي (10 أرقام يبدأ بـ 05) للتواصل عند التأخير أو جاهزية الطلب.'
                       : 'Saudi mobile number (10 digits starting with 05) in case we need to reach you.'}
                   </p>
@@ -960,6 +1162,16 @@ export function OrderCartDrawer({
 
             {/* Submit Footer */}
             <div className="px-5 py-4 bg-[#FAFAFA] border-t border-[#E6E6E8] space-y-3 shrink-0">
+              {estimatedLoyaltyDiscount > 0 && (
+                <div className="flex items-center justify-between gap-2 text-xs text-emerald-700 font-semibold">
+                  <span>{lang === 'ar' ? 'خصم كوب قيشا المجاني' : 'Free Signature Cup Reward'}</span>
+                  <span className="font-mono-num inline-flex items-center gap-1">
+                    <bdi dir="ltr">-{estimatedLoyaltyDiscount}</bdi>
+                    <SaudiRiyalSymbol className="h-[0.9em] w-auto" />
+                  </span>
+                </div>
+              )}
+
               <div className="flex items-center justify-between gap-2">
                 <div className="text-xs text-[#5C5C62] flex items-center flex-wrap gap-1">
                   <span>{lang === 'ar' ? 'الإجمالي' : 'Total'}</span>
@@ -981,7 +1193,7 @@ export function OrderCartDrawer({
                   <span>{lang === 'ar' ? 'الدفع عند الاستلام' : 'Pay at pickup'}</span>
                 </div>
                 <div className="font-mono-num text-xl font-bold text-[#111113] inline-flex items-center gap-1.5 shrink-0">
-                  <bdi dir="ltr">{totalAmount}</bdi>
+                  <bdi dir="ltr">{finalPayableTotal}</bdi>
                   <SaudiRiyalSymbol className="h-[0.78em] w-auto" />
                 </div>
               </div>
@@ -1001,7 +1213,7 @@ export function OrderCartDrawer({
                   <>
                     <span>{lang === 'ar' ? 'إرسال الطلب الآن —' : 'Submit Order —'}</span>
                     <bdi dir="ltr" className="font-mono-num">
-                      {totalAmount}
+                      {finalPayableTotal}
                     </bdi>
                     <SaudiRiyalSymbol className="h-[0.92em] w-auto" />
                   </>

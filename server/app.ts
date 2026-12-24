@@ -34,6 +34,20 @@ import {
   sanitizePushSubscription,
   type StoredPushSubscription,
 } from './webPush.ts';
+import {
+  LOYALTY_SIGNATURE_PRODUCT_ID,
+  LOYALTY_STAMPS_REQUIRED,
+  LoyaltyApiError,
+  creditSignatureCupStamps,
+  getLoyaltyMemberByPhone,
+  getTawkedConfigStatus,
+  listLoyaltyMembersForAdmin,
+  redeemOneFreeSignatureCup,
+  refundFreeSignatureCup,
+  startTawkedOtp,
+  updateLoyaltyMemberProfileName,
+  verifyTawkedOtpAndLogin,
+} from './tawkedLoyalty.ts';
 
 interface StoredAdminAuth {
   username: string;
@@ -95,8 +109,12 @@ const ORDERS_STORE_PATH = path.resolve(DATA_DIR, 'orders-store.json');
 const EPHEMERAL_FALLBACK_KEY = crypto.randomBytes(32).toString('hex');
 
 const TOKEN_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+const LOYALTY_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_MAX_ATTEMPTS = 15;
+const LOYALTY_OTP_WINDOW_MS = 15 * 60 * 1000;
+const LOYALTY_OTP_IP_MAX = 6;
+const LOYALTY_VERIFY_IP_MAX = 20;
 const ORDER_WINDOW_MS = 10 * 60 * 1000;
 const ORDER_MAX_PER_WINDOW = 25;
 const MAX_STORED_ORDERS = 500;
@@ -111,6 +129,8 @@ const VALID_ORDER_STATUSES: ReadonlySet<OrderStatus> = new Set([
 
 const loginAttempts = new Map<string, { count: number; resetAt: number }>();
 const orderAttempts = new Map<string, { count: number; resetAt: number }>();
+const loyaltyOtpStartAttempts = new Map<string, { count: number; resetAt: number }>();
+const loyaltyOtpVerifyAttempts = new Map<string, { count: number; resetAt: number }>();
 let claimInFlight = false;
 
 // ============================================================================
@@ -458,6 +478,124 @@ function checkLoginRateLimit(ip: string): boolean {
   }
   record.count += 1;
   return record.count <= LOGIN_MAX_ATTEMPTS;
+}
+
+const LOYALTY_SESSION_COOKIE = 'geesha_loyalty_session';
+
+function signLoyaltySessionToken(phone05: string, storedAuth?: StoredAdminAuth | null): string {
+  const payload = {
+    scope: 'loyalty',
+    phone: phone05,
+    exp: Date.now() + LOYALTY_TOKEN_TTL_MS,
+  };
+  const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getSessionSigningKey(storedAuth))
+    .update(`loyalty:${payloadB64}`)
+    .digest('base64url');
+  return `${payloadB64}.${sig}`;
+}
+
+function verifyLoyaltySessionToken(token: string, storedAuth?: StoredAdminAuth | null): string | null {
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [payloadB64, sig] = parts;
+  if (!payloadB64 || !sig) return null;
+
+  const expectedSig = crypto
+    .createHmac('sha256', getSessionSigningKey(storedAuth))
+    .update(`loyalty:${payloadB64}`)
+    .digest('base64url');
+
+  if (!safeEqualString(sig, expectedSig)) return null;
+
+  try {
+    const parsed = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
+      scope?: unknown;
+      phone?: unknown;
+      exp?: unknown;
+    };
+    if (
+      parsed.scope !== 'loyalty' ||
+      typeof parsed.phone !== 'string' ||
+      !/^05\d{8}$/.test(parsed.phone) ||
+      typeof parsed.exp !== 'number' ||
+      parsed.exp <= Date.now()
+    ) {
+      return null;
+    }
+    return parsed.phone;
+  } catch {
+    return null;
+  }
+}
+
+function setLoyaltySessionCookie(req: Request, res: Response, token: string): void {
+  const maxAgeSec = Math.floor(LOYALTY_TOKEN_TTL_MS / 1000);
+  const https = isHttpsRequest(req);
+  const parts = [
+    `${LOYALTY_SESSION_COOKIE}=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    `Max-Age=${maxAgeSec}`,
+    https ? 'SameSite=None' : 'SameSite=Lax',
+  ];
+  if (https) {
+    parts.push('Secure', 'Partitioned');
+  }
+  res.append('Set-Cookie', parts.join('; '));
+}
+
+function clearLoyaltySessionCookie(req: Request, res: Response): void {
+  const https = isHttpsRequest(req);
+  const parts = [
+    `${LOYALTY_SESSION_COOKIE}=`,
+    'Path=/',
+    'HttpOnly',
+    'Max-Age=0',
+    https ? 'SameSite=None' : 'SameSite=Lax',
+  ];
+  if (https) {
+    parts.push('Secure', 'Partitioned');
+  }
+  res.append('Set-Cookie', parts.join('; '));
+}
+
+async function resolveVerifiedLoyaltyPhone(
+  req: Request,
+  enforceCsrfForCookie = true
+): Promise<string | null> {
+  let token = '';
+  let usedCookie = false;
+  const headerToken = req.headers['x-loyalty-token'];
+  if (typeof headerToken === 'string' && headerToken.trim()) {
+    token = headerToken.trim();
+  } else {
+    token = readCookieValue(req, LOYALTY_SESSION_COOKIE)?.trim() || '';
+    usedCookie = Boolean(token);
+  }
+  if (!token) return null;
+  if (usedCookie && enforceCsrfForCookie && !passesCookieCsrfCheck(req)) {
+    return null;
+  }
+  const stored = getEnvAdminCredentials() ? null : await loadStoredAdminAuth();
+  return verifyLoyaltySessionToken(token, stored);
+}
+
+function checkRateLimitMap(
+  map: Map<string, { count: number; resetAt: number }>,
+  key: string,
+  windowMs: number,
+  maxPerWindow: number
+): boolean {
+  const now = Date.now();
+  const record = map.get(key);
+  if (!record || record.resetAt <= now) {
+    map.set(key, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  record.count += 1;
+  return record.count <= maxPerWindow;
 }
 
 function checkOrderRateLimit(ip: string): boolean {
@@ -1598,6 +1736,124 @@ export function createApiApp(): Express {
   });
 
   // ==========================================================================
+  // Customer Loyalty System (Tawked Verify SMS OTP — Signature Cup 5 + 1 Free)
+  // ==========================================================================
+
+  app.get('/api/loyalty/status', (_req: Request, res: Response) => {
+    const config = getTawkedConfigStatus();
+    res.json({
+      configured: config.configured,
+      mode: config.mode,
+      stampsRequired: LOYALTY_STAMPS_REQUIRED,
+    });
+  });
+
+  app.get('/api/loyalty/me', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const phone = await resolveVerifiedLoyaltyPhone(req, false);
+      if (!phone) {
+        res.json({ authenticated: false, member: null });
+        return;
+      }
+      const member = await getLoyaltyMemberByPhone(DATA_DIR, phone);
+      if (!member) {
+        res.json({ authenticated: false, member: null });
+        return;
+      }
+      res.json({ authenticated: true, member });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/loyalty/otp/start', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+      if (
+        !checkRateLimitMap(
+          loyaltyOtpStartAttempts,
+          clientIp,
+          LOYALTY_OTP_WINDOW_MS,
+          LOYALTY_OTP_IP_MAX
+        )
+      ) {
+        res.status(429).json({ error: 'TOO_MANY_OTP_REQUESTS' });
+        return;
+      }
+
+      const rawPhone = clampString(req.body?.phone, 30);
+      const reqLang = req.body?.lang === 'en' ? 'en' : 'ar';
+      const result = await startTawkedOtp(DATA_DIR, rawPhone, reqLang);
+      res.status(201).json(result);
+    } catch (err) {
+      if (err instanceof LoyaltyApiError) {
+        res.status(err.statusCode).json({
+          error: err.code,
+          ...(err.retryAfterSec ? { retryAfterSec: err.retryAfterSec } : {}),
+        });
+        return;
+      }
+      next(err);
+    }
+  });
+
+  app.post('/api/loyalty/otp/verify', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+      if (
+        !checkRateLimitMap(
+          loyaltyOtpVerifyAttempts,
+          clientIp,
+          LOYALTY_OTP_WINDOW_MS,
+          LOYALTY_VERIFY_IP_MAX
+        )
+      ) {
+        res.status(429).json({ error: 'TOO_MANY_OTP_ATTEMPTS' });
+        return;
+      }
+
+      const verificationId = clampString(req.body?.verificationId, 128);
+      const code = clampString(req.body?.code, 12);
+      const name = clampString(req.body?.name, 60);
+
+      const member = await verifyTawkedOtpAndLogin(DATA_DIR, verificationId, code, name);
+      const stored = getEnvAdminCredentials() ? null : await loadStoredAdminAuth();
+      const token = signLoyaltySessionToken(member.phone, stored);
+      setLoyaltySessionCookie(req, res, token);
+
+      res.json({ member, token });
+    } catch (err) {
+      if (err instanceof LoyaltyApiError) {
+        res.status(err.statusCode).json({ error: err.code });
+        return;
+      }
+      next(err);
+    }
+  });
+
+  app.post('/api/loyalty/logout', (req: Request, res: Response) => {
+    if (!passesCookieCsrfCheck(req)) {
+      res.status(403).json({ error: 'CSRF_CHECK_FAILED' });
+      return;
+    }
+    clearLoyaltySessionCookie(req, res);
+    res.json({ ok: true });
+  });
+
+  app.get(
+    '/api/admin/loyalty',
+    requireAdmin,
+    async (_req: AuthedRequest, res: Response, next: NextFunction) => {
+      try {
+        const overview = await listLoyaltyMembersForAdmin(DATA_DIR);
+        res.json(overview);
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  // ==========================================================================
   // Public Customer Ordering & Status Tracking Routes
   // ==========================================================================
 
@@ -1795,9 +2051,65 @@ export function createApiApp(): Express {
       });
     }
 
-    const totalAmount = Number(
+    let totalAmount = Number(
       validatedLines.reduce((sum, line) => sum + line.lineTotal, 0).toFixed(2)
     );
+
+    // Optional Loyalty Integration (Signature Cup 5 + 1 Free — verified members only)
+    const verifiedLoyaltyPhone = await resolveVerifiedLoyaltyPhone(req, true);
+    const isVerifiedLoyaltyMatch = Boolean(
+      verifiedLoyaltyPhone && verifiedLoyaltyPhone === customerPhone
+    );
+    const wantsRedeemFreeCup = req.body?.redeemFreeSignatureCup === true;
+
+    const signatureLines = validatedLines.filter(
+      (line) => line.kind === 'product' && line.itemId === LOYALTY_SIGNATURE_PRODUCT_ID
+    );
+    const totalSignatureCups = signatureLines.reduce((sum, line) => sum + line.quantity, 0);
+
+    let loyaltyRedeemedFreeCups = 0;
+    let loyaltyDiscountAmount = 0;
+    let updatedLoyaltyMember = null;
+
+    if (wantsRedeemFreeCup) {
+      if (!isVerifiedLoyaltyMatch || !verifiedLoyaltyPhone) {
+        res.status(401).json({ error: 'LOYALTY_LOGIN_REQUIRED' });
+        return;
+      }
+      if (totalSignatureCups < 1) {
+        res.status(400).json({ error: 'LOYALTY_SIGNATURE_CUP_REQUIRED' });
+        return;
+      }
+
+      const redeemedMember = await redeemOneFreeSignatureCup(
+        DATA_DIR,
+        verifiedLoyaltyPhone,
+        customerName
+      );
+      if (!redeemedMember) {
+        res.status(400).json({ error: 'NO_FREE_CUP_AVAILABLE' });
+        return;
+      }
+
+      const sigProduct = publishedProducts.find((p) => p.id === LOYALTY_SIGNATURE_PRODUCT_ID);
+      const baseSigPrice = sigProduct?.price ?? 24;
+      const firstSigLine = signatureLines[0];
+      loyaltyDiscountAmount = Number(
+        Math.min(baseSigPrice, firstSigLine.unitPrice, totalAmount).toFixed(2)
+      );
+      loyaltyRedeemedFreeCups = 1;
+      totalAmount = Math.max(0, Number((totalAmount - loyaltyDiscountAmount).toFixed(2)));
+      updatedLoyaltyMember = redeemedMember;
+    } else if (isVerifiedLoyaltyMatch && verifiedLoyaltyPhone) {
+      updatedLoyaltyMember = await updateLoyaltyMemberProfileName(
+        DATA_DIR,
+        verifiedLoyaltyPhone,
+        customerName
+      );
+    }
+
+    const paidSignatureCups = Math.max(0, totalSignatureCups - loyaltyRedeemedFreeCups);
+
     const now = new Date().toISOString();
     const ordersStore = await loadOrdersStore();
     const orderNumber = ordersStore.nextOrderNumber;
@@ -1817,6 +2129,20 @@ export function createApiApp(): Express {
       createdAt: now,
       updatedAt: now,
       trackingToken,
+      ...(isVerifiedLoyaltyMatch && verifiedLoyaltyPhone
+        ? {
+            loyaltyMemberPhone: verifiedLoyaltyPhone,
+            loyaltyPendingStamps: paidSignatureCups,
+            loyaltyStampsCredited: false,
+            ...(loyaltyRedeemedFreeCups > 0
+              ? {
+                  loyaltyRedeemedFreeCups,
+                  loyaltyDiscountAmount,
+                  loyaltyFreeCupRefunded: false,
+                }
+              : {}),
+          }
+        : {}),
     };
 
     ordersStore.orders.unshift(record);
@@ -1825,6 +2151,7 @@ export function createApiApp(): Express {
     res.status(201).json({
       order: toPublicOrder(record),
       trackingToken,
+      loyaltyMember: updatedLoyaltyMember,
     });
     } catch (err) {
       next(err);
@@ -1974,6 +2301,48 @@ export function createApiApp(): Express {
             console.error(
               'Web push dispatch failed:',
               pushErr instanceof Error ? pushErr.message : 'Unknown error'
+            );
+          }
+        }
+
+        // Loyalty Stamp Crediting (only on cashier delivery) & Free Cup Refund (on cancellation)
+        if (
+          nextStatus === 'completed' &&
+          target.loyaltyMemberPhone &&
+          !target.loyaltyStampsCredited &&
+          (target.loyaltyPendingStamps ?? 0) > 0
+        ) {
+          try {
+            await creditSignatureCupStamps(
+              DATA_DIR,
+              target.loyaltyMemberPhone,
+              target.loyaltyPendingStamps ?? 0,
+              target.customerName
+            );
+            target.loyaltyStampsCredited = true;
+          } catch (loyaltyErr) {
+            console.error(
+              'Loyalty stamp credit failed:',
+              loyaltyErr instanceof Error ? loyaltyErr.message : 'Unknown error'
+            );
+          }
+        } else if (
+          nextStatus === 'cancelled' &&
+          target.loyaltyMemberPhone &&
+          (target.loyaltyRedeemedFreeCups ?? 0) > 0 &&
+          !target.loyaltyFreeCupRefunded
+        ) {
+          try {
+            await refundFreeSignatureCup(
+              DATA_DIR,
+              target.loyaltyMemberPhone,
+              target.loyaltyRedeemedFreeCups ?? 0
+            );
+            target.loyaltyFreeCupRefunded = true;
+          } catch (refundErr) {
+            console.error(
+              'Loyalty free cup refund failed:',
+              refundErr instanceof Error ? refundErr.message : 'Unknown error'
             );
           }
         }

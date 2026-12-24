@@ -30,7 +30,7 @@ interface StoredVapidKeys {
 }
 
 const VAPID_KV_KEY = 'geesha:vapid_keys_v1';
-const DEFAULT_VAPID_SUBJECT = 'mailto:orders@geesha.vercel.app';
+const DEFAULT_VAPID_SUBJECT = 'mailto:orders@geeshabite.com';
 
 let cachedVapidKeys: StoredVapidKeys | null = null;
 let configuredPublicKey = '';

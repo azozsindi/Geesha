@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  Award,
   BarChart3,
   BellRing,
   Check,
@@ -92,8 +93,17 @@ import { CustomerMenuView } from './CustomerMenuView';
 import { PrintableMenuModal } from './PrintableMenuModal';
 import { AdminOrdersPanel } from './AdminOrdersPanel';
 import { AdminSalesSummary } from './AdminSalesSummary';
+import { AdminLoyaltyPanel } from './AdminLoyaltyPanel';
 
-type AdminTab = 'orders' | 'sales' | 'products' | 'categories' | 'modifiers' | 'qr' | 'publish';
+type AdminTab =
+  | 'orders'
+  | 'sales'
+  | 'loyalty'
+  | 'products'
+  | 'categories'
+  | 'modifiers'
+  | 'qr'
+  | 'publish';
 
 interface AdminDashboardProps {
   lang: Language;
@@ -1276,6 +1286,11 @@ export function AdminDashboard({
       label: lang === 'ar' ? 'ملخص المبيعات' : 'Sales Summary',
       icon: BarChart3,
     },
+    {
+      id: 'loyalty',
+      label: lang === 'ar' ? 'نظام الولاء' : 'Loyalty Program',
+      icon: Award,
+    },
     { id: 'products', label: t(lang, 'tabProducts'), icon: Package },
     { id: 'categories', label: t(lang, 'tabCategories'), icon: FolderKanban },
     { id: 'modifiers', label: t(lang, 'tabModifiers'), icon: Sliders },
@@ -1625,6 +1640,9 @@ export function AdminDashboard({
             onRefresh={() => void loadOrders(false)}
           />
         )}
+
+        {/* TAB 0.75: SIGNATURE CUP LOYALTY (TAWKED) */}
+        {activeTab === 'loyalty' && <AdminLoyaltyPanel lang={lang} />}
 
         {/* Pending Review Alert */}
         {pendingItemsCount > 0 && (activeTab === 'products' || activeTab === 'modifiers') && (

@@ -25,7 +25,7 @@ interface PrintableMenuModalProps {
   onClose: () => void;
 }
 
-const PRODUCTION_MENU_URL = 'https://geesha.vercel.app/';
+const PRODUCTION_MENU_URL = 'https://www.geeshabite.com/';
 
 function stripSizeParens(label: string): string {
   return label.replace(/\s*\(\s*~?\d+\s*(?:مل|ml)\s*\)/gi, '').trim();
@@ -48,6 +48,7 @@ export function PrintableMenuModal({
     const origin = window.location.origin;
     if (
       origin.includes('ais-dev-') ||
+      origin.includes('geesha.vercel.app') ||
       origin.includes('localhost') ||
       origin.includes('127.0.0.1')
     ) {

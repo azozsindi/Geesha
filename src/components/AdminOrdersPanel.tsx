@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Award,
   BarChart3,
   BellRing,
   CheckCircle2,
   ChefHat,
   Clock,
+  Gift,
   MessageCircle,
   Phone,
   RefreshCw,
@@ -186,7 +188,7 @@ export function AdminOrdersPanel({
             </span>
           </div>
           <a
-            href="https://geesha.vercel.app/admin"
+            href="https://www.geeshabite.com/admin"
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center justify-center px-3.5 py-2 bg-[#111113] hover:bg-[#27272A] text-white text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0"
@@ -448,6 +450,63 @@ export function AdminOrdersPanel({
                       </div>
                     </div>
                   </div>
+
+                  {/* Loyalty Reward & Stamps Status */}
+                  {(order.loyaltyMemberPhone || (order.loyaltyRedeemedFreeCups ?? 0) > 0) && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {(order.loyaltyRedeemedFreeCups ?? 0) > 0 && (
+                        <div
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border ${
+                            order.loyaltyFreeCupRefunded
+                              ? 'bg-[#FAFAFA] text-[#5C5C62] border-[#E6E6E8]'
+                              : 'bg-emerald-50 text-emerald-900 border-emerald-200'
+                          }`}
+                        >
+                          <Gift className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {lang === 'ar'
+                              ? `مكافأة ولاء: كوب قيشا مجاني (-${order.loyaltyDiscountAmount ?? 0} ر.س)`
+                              : `Loyalty Reward: Free Signature Cup (-${order.loyaltyDiscountAmount ?? 0} SAR)`}
+                            {order.loyaltyFreeCupRefunded
+                              ? lang === 'ar'
+                                ? ' · تم استرجاعه'
+                                : ' · Refunded'
+                              : ''}
+                          </span>
+                        </div>
+                      )}
+
+                      {order.loyaltyMemberPhone && (order.loyaltyPendingStamps ?? 0) > 0 ? (
+                        <div
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border ${
+                            order.loyaltyStampsCredited
+                              ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
+                              : 'bg-[#FAFAFA] text-[#111113] border-[#E6E6E8]'
+                          }`}
+                        >
+                          <Award className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {order.loyaltyStampsCredited
+                              ? lang === 'ar'
+                                ? `تمت إضافة +${order.loyaltyPendingStamps} ختم كوب قيشا ✓`
+                                : `+${order.loyaltyPendingStamps} Signature Cup stamp(s) credited ✓`
+                              : order.status === 'cancelled'
+                              ? lang === 'ar'
+                                ? 'عضو ولاء (لم تُحتسب الأختام للإلغاء)'
+                                : 'Loyalty member (cancelled — no stamps)'
+                              : lang === 'ar'
+                              ? `عضو ولاء · +${order.loyaltyPendingStamps} ختم عند التسليم`
+                              : `Loyalty member · +${order.loyaltyPendingStamps} stamp(s) on delivery`}
+                          </span>
+                        </div>
+                      ) : order.loyaltyMemberPhone ? (
+                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[#FAFAFA] text-[#5C5C62] border border-[#E6E6E8]">
+                          <Award className="w-3.5 h-3.5 shrink-0" />
+                          <span>{lang === 'ar' ? 'عضو ولاء موثّق' : 'Verified Loyalty Member'}</span>
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
 
                   {/* Customer Notes */}
                   {order.notes && (

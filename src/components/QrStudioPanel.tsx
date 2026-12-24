@@ -11,7 +11,7 @@ interface QrStudioPanelProps {
   onOpenQrMenu: () => void;
 }
 
-const PRODUCTION_BASE_URL = 'https://geesha.vercel.app';
+const PRODUCTION_BASE_URL = 'https://www.geeshabite.com';
 
 export function QrStudioPanel({ lang, onOpenQrMenu }: QrStudioPanelProps) {
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
@@ -23,18 +23,19 @@ export function QrStudioPanel({ lang, onOpenQrMenu }: QrStudioPanelProps) {
     currentOrigin.includes('ais-dev-') ||
     currentOrigin.includes('localhost') ||
     currentOrigin.includes('127.0.0.1');
+  const isLegacyVercelDomain = currentOrigin.includes('geesha.vercel.app');
 
-  // Default to the public production domain when inside a private Google-protected dev preview
+  // Default to the official custom domain when inside a private preview or legacy vercel.app host
   const [linkMode, setLinkMode] = useState<'public' | 'current'>(() =>
-    isPrivatePreview ? 'public' : 'current'
+    isPrivatePreview || isLegacyVercelDomain ? 'public' : 'current'
   );
 
   const baseUrl = useMemo(() => {
-    if (isPrivatePreview && linkMode === 'public') {
+    if ((isPrivatePreview || isLegacyVercelDomain) && linkMode === 'public') {
       return PRODUCTION_BASE_URL;
     }
     return currentOrigin;
-  }, [currentOrigin, isPrivatePreview, linkMode]);
+  }, [currentOrigin, isLegacyVercelDomain, isPrivatePreview, linkMode]);
 
   const qrUrl = `${baseUrl}/`;
   const adminUrl = `${baseUrl}/admin`;
@@ -251,8 +252,8 @@ export function QrStudioPanel({ lang, onOpenQrMenu }: QrStudioPanelProps) {
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                 <p>
                   {lang === 'ar'
-                    ? 'رابط المعاينة داخل بيئة التطوير (ais-dev) يطلب تسجيل دخول بحساب قوقل على الجوال. لكي يفتح للعملاء على الآيفون مباشرة بدون قوقل، استخدم الرابط العام المنشور (geesha.vercel.app).'
-                    : 'The private development preview URL (ais-dev) requires Google Sign-In on mobile devices. Use your public deployed URL (geesha.vercel.app) so customers on iPhone/Android open the menu directly with zero login.'}
+                    ? 'رابط المعاينة داخل بيئة التطوير (ais-dev) يطلب تسجيل دخول بحساب قوقل على الجوال. لكي يفتح للعملاء على الآيفون مباشرة بدون قوقل، استخدم الدومين الرسمي (www.geeshabite.com).'
+                    : 'The private development preview URL (ais-dev) requires Google Sign-In on mobile devices. Use your official domain (www.geeshabite.com) so customers on iPhone/Android open the menu directly with zero login.'}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
