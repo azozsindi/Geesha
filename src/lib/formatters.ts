@@ -1,4 +1,4 @@
-import type { Language } from '../types/menu';
+import type { Language, MenuProduct } from '../types/menu';
 
 const ARABIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
 const PERSIAN_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
@@ -18,9 +18,6 @@ export function toWesternDigits(input: string): string {
 
 /**
  * Validates and normalizes Saudi mobile numbers to 10-digit `05XXXXXXXX` format.
- * Accepts `05XXXXXXXX`, `+9665XXXXXXXX`, `9665XXXXXXXX`, `009665XXXXXXXX`,
- * with spaces, hyphens, or Arabic-Indic digits.
- * Returns null if invalid.
  */
 export function normalizeSaudiPhone(raw: string): string | null {
   const digitsOnly = toWesternDigits(raw).replace(/[\s\-().+]/g, '');
@@ -40,6 +37,20 @@ export function normalizeSaudiPhone(raw: string): string | null {
 }
 
 /**
+ * Masks the middle digits of a Saudi phone number for customer-facing privacy
+ * (e.g. `0551232821` -> `05••••2821`).
+ */
+export function maskSaudiPhone(phone: string): string {
+  const normalized = normalizeSaudiPhone(phone);
+  if (normalized) {
+    return `${normalized.slice(0, 2)}••••${normalized.slice(-4)}`;
+  }
+  const clean = phone.trim();
+  if (clean.length <= 6) return clean;
+  return `${clean.slice(0, 2)}••••${clean.slice(-4)}`;
+}
+
+/**
  * Builds an international wa.me link for a Saudi or international phone number.
  */
 export function buildWhatsAppUrl(rawPhone: string, prefillText?: string): string {
@@ -49,6 +60,33 @@ export function buildWhatsAppUrl(rawPhone: string, prefillText?: string): string
   if (!digits) return '';
   const base = `https://wa.me/${digits}`;
   return prefillText ? `${base}?text=${encodeURIComponent(prefillText)}` : base;
+}
+
+/**
+ * Normalizes Arabic spelling typos & strips internal numbering prefixes from menu item/modifier names
+ * so even existing saved Redis records display cleanly.
+ */
+export function normalizeMenuText(raw: string): string {
+  if (!raw) return '';
+  return raw
+    .replace(/موهيتو\s+انريجي/g, 'موهيتو إنرجي')
+    .replace(/انريجي/g, 'إنرجي')
+    .replace(/شوكولاته/g, 'شوكولاتة')
+    .replace(/كاتشاب/g, 'كاتشب');
+}
+
+/**
+ * Cleans sauce / modifier / product display names: removes leading internal numbering
+ * (e.g. "1 صوص شوكولاته") and trailing "(60 ml)" while fixing spelling.
+ */
+export function formatDisplayName(raw: string): string {
+  if (!raw) return '';
+  return normalizeMenuText(
+    raw
+      .replace(/^\s*\d+\s*[\-–—.)]?\s+/, '')
+      .replace(/\s*\(\s*~?\d+\s*(?:مل|ml)\s*\)/gi, '')
+      .trim()
+  );
 }
 
 /**
@@ -69,6 +107,11 @@ export function formatFoodSizeLabel(
     /oz/i.test(trimmed);
 
   if (!isLegacyOz) {
+    if (lang === 'en') {
+      return trimmed
+        .replace(/جم/g, 'g')
+        .replace(/قطعة|قطع/g, 'pcs');
+    }
     return trimmed;
   }
 
@@ -95,8 +138,33 @@ export function formatFoodSizeLabel(
 }
 
 /**
- * Normalizes mixed-direction descriptions and legacy `(500 مل).` / `20 oz` text
- * so RTL paragraphs never render garbled parentheses like `(مل500.)`.
+ * Returns a clean, unified portion/volume label for a single-size product
+ * (grams/pieces for food, ml for drinks, cup + bowl for Signature Cup).
+ */
+export function formatProductPortion(product: MenuProduct, lang: Language): string {
+  if (product.id === 'prod_signature') {
+    return lang === 'ar' ? 'كوب 700 مل + صحن' : '700 ml Cup + Bowl';
+  }
+  if (product.id === 'prod_special_cheesecake') {
+    return lang === 'ar' ? 'قطعة (~180 جم)' : '1 slice (~180 g)';
+  }
+  if (product.largePrice !== null && product.largePrice !== undefined) {
+    const small = formatFoodSizeLabel(product.id, 'small', product.smallSizeLabel, lang);
+    const large = formatFoodSizeLabel(product.id, 'large', product.largeSizeLabel, lang);
+    return `${small} / ${large}`;
+  }
+  if (product.volumeMl !== null) {
+    return `${product.volumeApprox ? '~' : ''}${product.volumeMl} ${lang === 'ar' ? 'مل' : 'ml'}`;
+  }
+  if (product.smallSizeLabel?.trim()) {
+    return product.smallSizeLabel.trim();
+  }
+  return '';
+}
+
+/**
+ * Normalizes mixed-direction descriptions, legacy `20 oz / 26 oz`, colloquial `الكاسة`,
+ * liquid `350 مل` on cheesecake or Bites category subtitle, spelling typos, and missing colon spaces.
  */
 export function formatMenuDescription(
   text: string,
@@ -105,7 +173,7 @@ export function formatMenuDescription(
 ): string {
   if (!text) return '';
 
-  let result = text;
+  let result = normalizeMenuText(text);
 
   // Replace confusing oz labels in legacy DB descriptions for food items
   if (productId === 'prod_snack_pancake') {
@@ -120,9 +188,34 @@ export function formatMenuDescription(
     result = result
       .replace(/\(20\s*oz\)/gi, lang === 'ar' ? '(~180 جم)' : '(~180 g)')
       .replace(/\(26\s*oz\)/gi, lang === 'ar' ? '(~250 جم)' : '(~250 g)');
+  } else if (productId === 'prod_special_cheesecake') {
+    result = result
+      .replace(/(?:—\s*)?(?:بحجم|حجم)\s*350\s*مل/g, '— قطعة (~180 جم)')
+      .replace(/(?:—\s*)?350\s*ml/gi, '— 1 slice (~180 g)')
+      .replace(/\(\s*350\s*(?:مل|ml)\s*\)/gi, lang === 'ar' ? '(قطعة ~180 جم)' : '(1 slice ~180 g)');
+  } else if (productId === 'cat_snacks') {
+    // Never attach cheesecake's legacy 350 ml volume to the whole Bites category header
+    result = result
+      .replace(/\s*(?:—\s*حجم\s*350\s*مل|\(\s*350\s*(?:مل|ml)\s*\)|—\s*350\s*ml)/gi, '')
+      .replace(/\(20\s*oz\s*\/\s*26\s*oz\)/gi, lang === 'ar' ? '(صغير / كبير)' : '(Small / Large)')
+      .trim();
   } else {
-    result = result.replace(/\(20\s*oz\s*\/\s*26\s*oz\)/gi, lang === 'ar' ? '(حجم صغير / كبير)' : '(Small / Large)');
+    result = result.replace(/\(20\s*oz\s*\/\s*26\s*oz\)/gi, lang === 'ar' ? '(صغير / كبير)' : '(Small / Large)');
   }
+
+  // Clean colloquial Signature Cup "الكاسة 700 مل / الصحن 500 مل" and "الكوب:" -> "المشروب:"
+  if (lang === 'ar') {
+    result = result
+      .replace(/الكاسة\s*700\s*مل\s*[/·]\s*الصحن\s*500\s*مل/g, 'كوب 700 مل + صحن')
+      .replace(/الكوب\s*:/g, 'المشروب:');
+  } else {
+    result = result
+      .replace(/700\s*ml\s*Cup\s*[/·]\s*500\s*ml\s*Bowl/gi, '700 ml Cup + Bowl')
+      .replace(/Cup\s*:/g, 'Drink:');
+  }
+
+  // Ensure a space after colons when followed by text (not URLs or time like 4:00)
+  result = result.replace(/:(?=[^\s/\d])/g, ': ');
 
   if (lang === 'ar') {
     // Fix legacy "(500 مل)." -> "— حجم 500 مل" to prevent RTL bidi parenthesis+period inversion "(مل500.)"
@@ -134,4 +227,39 @@ export function formatMenuDescription(
   }
 
   return result;
+}
+
+/**
+ * Computes YYYY-MM-DD in Saudi Arabia Standard Time (Asia/Riyadh, UTC+3)
+ * so sales reports ("Today", "Yesterday", "Last 7 Days") always match local store dates
+ * regardless of the viewer's device timezone.
+ */
+export function getRiyadhDayKey(date: Date): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Riyadh',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(date);
+  } catch {
+    const riyadhMs = date.getTime() + 3 * 60 * 60 * 1000;
+    const d = new Date(riyadhMs);
+    const y = d.getUTCFullYear();
+    const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+    const day = String(d.getUTCDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+}
+
+/**
+ * Checks whether a stored location string is empty or just the old generic country placeholder.
+ */
+export function isPlaceholderLocation(text: string | undefined | null): boolean {
+  const clean = (text || '').trim();
+  if (!clean) return true;
+  return (
+    clean === 'عربة قيشا بايتز — المملكة العربية السعودية' ||
+    clean.toLowerCase() === "geesha's bite food truck — saudi arabia"
+  );
 }

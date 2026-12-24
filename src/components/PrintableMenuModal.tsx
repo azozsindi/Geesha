@@ -14,6 +14,11 @@ import {
 import { BrandLogo } from './BrandLogo';
 import { SaudiRiyalSymbol } from './SaudiRiyalSymbol';
 import { useEscapeKey } from '../lib/useEscapeKey';
+import {
+  formatDisplayName,
+  formatFoodSizeLabel,
+  formatProductPortion,
+} from '../lib/formatters';
 
 interface PrintableMenuModalProps {
   open: boolean;
@@ -185,7 +190,7 @@ export function PrintableMenuModal({
             <BrandLogo lang={lang} heightClass="h-14" className="shrink-0" />
             <div className="min-w-0">
               <h1 className="text-2xl font-bold tracking-tight text-[#111113] leading-tight">
-                {lang === 'ar' ? "قيشا بايتز | Geesha's Bite" : "Geesha's Bite | قيشا بايتز"}
+                {lang === 'ar' ? 'قيشا بايتز' : "Geesha's Bite"}
               </h1>
               <p className="text-xs text-[#5C5C62] mt-1">
                 {lang === 'ar'
@@ -224,15 +229,10 @@ export function PrintableMenuModal({
               <div className="flex items-baseline justify-between gap-3">
                 <div>
                   <h2 className="text-lg font-bold text-[#111113]">
-                    {lang === 'ar' ? 'كوب قيشا' : 'SIGNATURE'}{' '}
-                    <span className="text-xs font-display font-medium text-[#71717A] ms-1">
-                      {lang === 'ar' ? 'SIGNATURE' : 'كوب قيشا'}
-                    </span>
+                    {lang === 'ar' ? 'كوب قيشا' : 'Signature Cup'}
                   </h2>
                   <p className="text-xs font-semibold text-[#5C5C62] tabular-nums">
-                    {lang === 'ar'
-                      ? 'الكاسة 700 مل  ·  الصحن 500 مل'
-                      : 'Cup 700 ml  ·  Bowl 500 ml'}
+                    {lang === 'ar' ? 'كوب 700 مل + صحن' : '700 ml Cup + Bowl'}
                   </p>
                 </div>
                 {sigProduct.price !== null && (
@@ -246,12 +246,14 @@ export function PrintableMenuModal({
               <div className="pt-1.5 border-t border-[#F0F0F2] grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-xs text-[#3F3F46]">
                 <div>
                   <span className="font-bold text-[#111113]">
-                    {lang === 'ar' ? 'الكوب: ' : 'Cup: '}
+                    {lang === 'ar' ? 'المشروب: ' : 'Drink: '}
                   </span>
                   {sigCups.length > 0
-                    ? sigCups.map((c) => (lang === 'ar' ? c.nameAr : c.nameEn)).join(' / ')
+                    ? sigCups
+                        .map((c) => formatDisplayName(lang === 'ar' ? c.nameAr : c.nameEn))
+                        .join(' / ')
                     : lang === 'ar'
-                    ? 'كركدية / موهيتو انريجي / آيس تي'
+                    ? 'كركدية / موهيتو إنرجي / آيس تي'
                     : 'Hibiscus / Energy Mojito / Iced Tea'}
                 </div>
                 <div>
@@ -259,7 +261,9 @@ export function PrintableMenuModal({
                     {lang === 'ar' ? 'الصحن: ' : 'Bowl: '}
                   </span>
                   {sigBowls.length > 0
-                    ? sigBowls.map((b) => (lang === 'ar' ? b.nameAr : b.nameEn)).join(' / ')
+                    ? sigBowls
+                        .map((b) => formatDisplayName(lang === 'ar' ? b.nameAr : b.nameEn))
+                        .join(' / ')
                     : lang === 'ar'
                     ? 'بان كيك / لحوح / بطاطس'
                     : 'Pancake / Lahoh / Fries'}
@@ -278,9 +282,6 @@ export function PrintableMenuModal({
                 <div className="flex items-baseline justify-between pb-1.5 border-b border-[#111113]">
                   <h2 className="text-base font-bold text-[#111113]">
                     {lang === 'ar' ? drinksCat.nameAr : drinksCat.nameEn}
-                    <span className="text-[11px] font-display font-medium text-[#71717A] ms-1.5">
-                      {lang === 'ar' ? drinksCat.nameEn : drinksCat.nameAr}
-                    </span>
                   </h2>
                   <span className="font-mono-num text-xs font-semibold text-[#5C5C62]">
                     500 {lang === 'ar' ? 'مل' : 'ml'}
@@ -288,7 +289,7 @@ export function PrintableMenuModal({
                 </div>
 
                 <div className="divide-y divide-[#F0F0F2]">
-                  {drinkProds.map((item, idx) => {
+                  {drinkProds.map((item) => {
                     const drinkFlavors = modifiers
                       .filter(
                         (m) =>
@@ -304,22 +305,16 @@ export function PrintableMenuModal({
                         className="py-2 flex items-baseline justify-between gap-2 text-sm"
                       >
                         <div className="min-w-0">
-                          <div>
-                            <span className="font-mono-num text-xs text-[#71717A] me-1.5">
-                              {idx + 1}.
-                            </span>
-                            <span className="font-bold text-[#111113]">
-                              {lang === 'ar' ? item.nameAr : item.nameEn}
-                            </span>
-                            <span className="text-[11px] font-display text-[#71717A] ms-1.5">
-                              {lang === 'ar' ? item.nameEn : item.nameAr}
-                            </span>
+                          <div className="font-bold text-[#111113]">
+                            {formatDisplayName(lang === 'ar' ? item.nameAr : item.nameEn)}
                           </div>
                           {drinkFlavors.length > 0 && (
-                            <div className="text-[11px] text-[#5C5C62] mt-0.5 ps-4">
+                            <div className="text-[11px] text-[#5C5C62] mt-0.5">
                               {lang === 'ar' ? 'النكهات: ' : 'Flavors: '}
                               {drinkFlavors
-                                .map((f) => (lang === 'ar' ? f.nameAr : f.nameEn))
+                                .map((f) =>
+                                  formatDisplayName(lang === 'ar' ? f.nameAr : f.nameEn)
+                                )
                                 .join(' · ')}
                             </div>
                           )}
@@ -338,12 +333,12 @@ export function PrintableMenuModal({
                   <AlertTriangle className="w-3.5 h-3.5 text-[#111113] shrink-0 mt-0.5" />
                   <div>
                     <div className="font-bold text-[#111113]">
-                      {lang === 'ar' ? 'تنبيه | IMPORTANT NOTICE' : 'IMPORTANT NOTICE | تنبيه'}
+                      {lang === 'ar' ? 'تنبيه مهم' : 'Important Notice'}
                     </div>
                     <p className="text-[#3F3F46] mt-0.5">
                       {lang === 'ar'
-                        ? 'بعض مشروباتنا تحتوي على الكافيين ومشروبات الطاقة (Energy Drinks). يرجى الانتباه عند الطلب، خاصّةً للأطفال والحوامل والأشخاص الحساسين للكافيين أو الذين يُنصحون بتجنب المنبهات.'
-                        : 'Some beverages contain caffeine and Energy Drinks. Please be mindful when ordering, especially for children, pregnant women, and caffeine-sensitive individuals.'}
+                        ? 'بعض مشروباتنا تحتوي على الكافيين ومشروبات الطاقة. يرجى الانتباه عند الطلب، خاصّةً للأطفال والحوامل والأشخاص الحساسين للكافيين أو الذين يُنصحون بتجنب المنبهات.'
+                        : 'Some beverages contain caffeine and energy drinks. Please be mindful when ordering, especially for children, pregnant women, and caffeine-sensitive individuals.'}
                     </p>
                   </div>
                 </div>
@@ -357,7 +352,7 @@ export function PrintableMenuModal({
                     {lang === 'ar' ? specialCat.nameAr : specialCat.nameEn}
                   </h2>
                   <span className="font-mono-num text-xs font-semibold text-[#5C5C62]">
-                    350 {lang === 'ar' ? 'مل' : 'ml'}
+                    {lang === 'ar' ? 'قطعة (~180 جم)' : '1 Slice (~180 g)'}
                   </span>
                 </div>
                 <div className="divide-y divide-[#F0F0F2]">
@@ -366,13 +361,8 @@ export function PrintableMenuModal({
                       key={item.id}
                       className="py-2 flex items-baseline justify-between gap-2 text-sm"
                     >
-                      <div>
-                        <span className="font-bold text-[#111113]">
-                          {lang === 'ar' ? item.nameAr : item.nameEn}
-                        </span>
-                        <span className="text-[11px] font-display text-[#71717A] ms-1.5">
-                          {lang === 'ar' ? item.nameEn : item.nameAr}
-                        </span>
+                      <div className="font-bold text-[#111113]">
+                        {formatDisplayName(lang === 'ar' ? item.nameAr : item.nameEn)}
                       </div>
                       <span className="font-mono-num font-bold text-[#111113] shrink-0 inline-flex items-center gap-1">
                         <span>{item.price}</span>
@@ -429,12 +419,9 @@ export function PrintableMenuModal({
                 <div className="flex items-baseline justify-between pb-1.5 border-b border-[#111113]">
                   <h2 className="text-base font-bold text-[#111113]">
                     {lang === 'ar' ? snacksCat.nameAr : snacksCat.nameEn}
-                    <span className="text-[11px] font-display font-medium text-[#71717A] ms-1.5">
-                      {lang === 'ar' ? snacksCat.nameEn : snacksCat.nameAr}
-                    </span>
                   </h2>
-                  <span className="font-mono-num text-[11px] font-semibold text-[#5C5C62]">
-                    20 oz / 26 oz
+                  <span className="text-[11px] font-semibold text-[#5C5C62]">
+                    {lang === 'ar' ? 'صغير / كبير' : 'Small / Large'}
                   </span>
                 </div>
 
@@ -445,28 +432,39 @@ export function PrintableMenuModal({
                         {lang === 'ar' ? 'الصنف' : 'Item'}
                       </th>
                       <th className="py-1.5 text-center font-semibold whitespace-nowrap">
-                        {lang === 'ar' ? 'صغير (20 oz)' : 'Small (20 oz)'}
+                        {lang === 'ar' ? 'صغير' : 'Small'}
                       </th>
                       <th className="py-1.5 text-end font-semibold whitespace-nowrap">
-                        {lang === 'ar' ? 'كبير (26 oz)' : 'Large (26 oz)'}
+                        {lang === 'ar' ? 'كبير' : 'Large'}
                       </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#F0F0F2]">
-                    {snackProds.map((item, idx) => {
+                    {snackProds.map((item) => {
                       const isDual =
                         item.largePrice !== null && item.largePrice !== undefined;
+                      const singlePortion = !isDual ? formatProductPortion(item, lang) : '';
+                      const smallPortion = isDual
+                        ? formatFoodSizeLabel(item.id, 'small', item.smallSizeLabel, lang)
+                        : '';
+                      const largePortion = isDual
+                        ? formatFoodSizeLabel(item.id, 'large', item.largeSizeLabel, lang)
+                        : '';
                       return (
                         <tr key={item.id}>
                           <td className="py-2 font-bold text-[#111113]">
-                            <span className="font-mono-num text-xs text-[#71717A] me-1.5">
-                              {idx + 1}.
-                            </span>
-                            {lang === 'ar' ? item.nameAr : item.nameEn}
-                            {!isDual && item.volumeMl !== null && (
-                              <span className="font-mono-num text-[11px] font-medium text-[#71717A] ms-1.5">
-                                ({item.volumeMl} {lang === 'ar' ? 'مل' : 'ml'})
-                              </span>
+                            <div>
+                              {formatDisplayName(lang === 'ar' ? item.nameAr : item.nameEn)}
+                              {singlePortion && (
+                                <span className="font-mono-num text-[11px] font-medium text-[#71717A] ms-1.5">
+                                  ({singlePortion})
+                                </span>
+                              )}
+                            </div>
+                            {isDual && (smallPortion || largePortion) && (
+                              <div className="text-[10px] font-normal text-[#71717A]">
+                                {smallPortion} / {largePortion}
+                              </div>
                             )}
                           </td>
                           {isDual ? (
@@ -516,9 +514,6 @@ export function PrintableMenuModal({
                 <div className="flex items-baseline justify-between pb-1.5 border-b border-[#111113]">
                   <h2 className="text-base font-bold text-[#111113]">
                     {lang === 'ar' ? saucesCat.nameAr : saucesCat.nameEn}
-                    <span className="text-[11px] font-display font-medium text-[#71717A] ms-1.5">
-                      {lang === 'ar' ? saucesCat.nameEn : saucesCat.nameAr}
-                    </span>
                   </h2>
                   <span className="font-mono-num text-xs font-bold text-[#111113] inline-flex items-center gap-1">
                     <span>
@@ -529,16 +524,15 @@ export function PrintableMenuModal({
                 </div>
 
                 <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
-                  {activeSauces.map((sauce, idx) => (
+                  {activeSauces.map((sauce) => (
                     <div
                       key={sauce.id}
                       className="flex items-baseline justify-between gap-1 py-1 border-b border-[#F4F4F6]"
                     >
                       <span className="font-medium text-[#111113] truncate">
-                        <span className="font-mono-num text-[10px] text-[#71717A] me-1">
-                          {idx + 1}.
-                        </span>
-                        {stripSizeParens(lang === 'ar' ? sauce.nameAr : sauce.nameEn)}
+                        {formatDisplayName(
+                          stripSizeParens(lang === 'ar' ? sauce.nameAr : sauce.nameEn)
+                        )}
                       </span>
                       <span className="font-mono-num text-[11px] font-semibold text-[#5C5C62] shrink-0 inline-flex items-center gap-0.5">
                         <span>{sauce.price ?? defaultToppingPrice}</span>
@@ -557,9 +551,7 @@ export function PrintableMenuModal({
           <div className="flex items-center gap-2 text-xs font-bold text-[#111113]">
             <ShieldAlert className="w-4 h-4 shrink-0" />
             <span>
-              {lang === 'ar'
-                ? 'مسببات الحساسية | ALLERGEN INFORMATION'
-                : 'ALLERGEN INFORMATION | مسببات الحساسية'}
+              {lang === 'ar' ? 'مسببات الحساسية' : 'Allergen Information'}
             </span>
           </div>
           <p className="text-[11px] text-[#3F3F46] leading-relaxed">
@@ -567,9 +559,7 @@ export function PrintableMenuModal({
               ? 'يرجى العلم أن منتجاتنا قد تحتوي على أو تكون محضّرة باستخدام المكونات التالية: '
               : 'Please note our products may contain or be prepared with: '}
             <strong className="text-[#111113]">
-              {OFFICIAL_ALLERGEN_LIST.map((a) =>
-                lang === 'ar' ? `${a.ar} (${a.en})` : `${a.en} (${a.ar})`
-              ).join(' · ')}
+              {OFFICIAL_ALLERGEN_LIST.map((a) => (lang === 'ar' ? a.ar : a.en)).join(' · ')}
             </strong>
             .
           </p>
@@ -579,8 +569,8 @@ export function PrintableMenuModal({
                 ? 'قد تحتوي بعض المنتجات على آثار من مسببات الحساسية نتيجة التحضير في بيئة مشتركة. يرجى إبلاغنا مسبقاً قبل الطلب.'
                 : 'Items may contain traces of allergens from shared prep areas. Please inform us before ordering.'}
             </span>
-            <span className="font-bold text-[#111113]" dir="ltr">
-              Your safety matters to us!
+            <span className="font-bold text-[#111113]">
+              {lang === 'ar' ? 'سلامتكم تهمّنا!' : 'Your safety matters to us!'}
             </span>
           </div>
         </footer>

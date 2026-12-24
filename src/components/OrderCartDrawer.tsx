@@ -31,7 +31,11 @@ import {
 import { SaudiRiyalSymbol } from './SaudiRiyalSymbol';
 import { useBodyScrollLock } from '../lib/useBodyScrollLock';
 import { useEscapeKey } from '../lib/useEscapeKey';
-import { formatFoodSizeLabel, normalizeSaudiPhone } from '../lib/formatters';
+import {
+  formatDisplayName,
+  formatFoodSizeLabel,
+  normalizeSaudiPhone,
+} from '../lib/formatters';
 
 interface OrderCartDrawerProps {
   open: boolean;
@@ -270,7 +274,7 @@ export function OrderCartDrawer({
     }
     if (raw.includes('CUSTOMER_PHONE_REQUIRED')) {
       return lang === 'ar'
-        ? 'يرجى إدخال رقم الجوال السعودي (يبدأ بـ 05) للتواصل عند جاهزية الطلب.'
+        ? 'يرجى إدخال رقم الجوال السعودي (يبدأ بـ 05) للتواصل معك عند الحاجة.'
         : 'Please enter your Saudi mobile number (05XXXXXXXX).';
     }
     if (raw.includes('INVALID_SAUDI_PHONE')) {
@@ -582,19 +586,19 @@ export function OrderCartDrawer({
                             >
                               {pushState === 'subscribed'
                                 ? lang === 'ar'
-                                  ? 'سيصلك إشعار على جوالك فور جاهزية طلبك حتى لو خرجت من المتصفح أو أقفلت الشاشة.'
-                                  : "You'll receive a push notification when your order is ready — even if you leave the browser."
+                                  ? 'سننبّهك هنا فور جاهزية طلبك، ويصلك إشعار المتصفح عند السماح به.'
+                                  : "We'll alert you here as soon as your order is ready, plus a browser notification when permitted."
                                 : pushState === 'ios-install-required'
                                 ? lang === 'ar'
-                                  ? 'على الآيفون: لتصلك الإشعارات بعد الخروج من سفاري اضغط (مشاركة ← إضافة إلى الشاشة الرئيسية). وبإبقاء الصفحة مفتوحة سيرن البيجر الذكي تلقائياً.'
-                                  : 'On iPhone: tap Share → Add to Home Screen to receive alerts after leaving Safari. Keeping this page open also rings automatically.'
+                                  ? 'على الآيفون: لإشعارات الخلفية اضغط (مشاركة ← إضافة إلى الشاشة الرئيسية). وبإبقاء الصفحة مفتوحة سننبّهك هنا فور جاهزية طلبك.'
+                                  : "On iPhone: tap Share → Add to Home Screen for background alerts. Keep this page open and we'll alert you here once ready."
                                 : pushState === 'denied'
                                 ? lang === 'ar'
-                                  ? 'تم حظر إشعارات المتصفح من إعدادات جهازك. فعّل الإشعارات للموقع أو أبقِ الصفحة مفتوحة ليصلك التنبيه.'
-                                  : 'Browser notifications are blocked in your settings. Enable them or keep this page open.'
+                                  ? 'تم حظر إشعارات المتصفح من إعدادات جهازك. أبقِ الصفحة مفتوحة وسننبّهك هنا فور جاهزية طلبك.'
+                                  : "Browser notifications are blocked in your settings. Keep this page open and we'll alert you here once ready."
                                 : lang === 'ar'
-                                ? 'اسمح بالإشعارات ليصلك تنبيه فوري فور جاهزية طلبك حتى لو خرجت من المتصفح أو أقفلت الشاشة.'
-                                : 'Allow notifications to get alerted instantly when your order is ready, even outside the browser.'}
+                                ? 'اسمح بالإشعارات لتنبيهك فور جاهزية طلبك، أو أبقِ الصفحة مفتوحة وسننبّهك هنا.'
+                                : "Allow notifications for instant pickup alerts, or keep this page open and we'll alert you here."}
                             </div>
                           </div>
                         </div>
@@ -674,7 +678,9 @@ export function OrderCartDrawer({
                         <bdi dir="ltr" className="font-mono-num text-xs text-[#5C5C62]">
                           {line.quantity}×
                         </bdi>
-                        <span>{lang === 'ar' ? line.nameAr : line.nameEn}</span>
+                        <span>
+                          {formatDisplayName(lang === 'ar' ? line.nameAr : line.nameEn)}
+                        </span>
                         {line.size !== 'standard' && (
                           <span className="text-xs font-normal text-[#5C5C62]">
                             (
@@ -696,14 +702,16 @@ export function OrderCartDrawer({
                               <span>
                                 {line.bowlChoice || line.itemId === 'prod_signature'
                                   ? lang === 'ar'
-                                    ? 'الكوب:'
-                                    : 'Cup:'
+                                    ? 'المشروب:'
+                                    : 'Drink:'
                                   : lang === 'ar'
                                   ? 'النكهة:'
                                   : 'Flavor:'}
                               </span>
                               <span className="font-medium text-[#3F3F46]">
-                                {lang === 'ar' ? line.cupChoice.nameAr : line.cupChoice.nameEn}
+                                {formatDisplayName(
+                                  lang === 'ar' ? line.cupChoice.nameAr : line.cupChoice.nameEn
+                                )}
                               </span>
                             </span>
                           )}
@@ -712,7 +720,9 @@ export function OrderCartDrawer({
                             <span className="inline-flex items-center gap-1">
                               <span>{lang === 'ar' ? 'الصحن:' : 'Bowl:'}</span>
                               <span className="font-medium text-[#3F3F46]">
-                                {lang === 'ar' ? line.bowlChoice.nameAr : line.bowlChoice.nameEn}
+                                {formatDisplayName(
+                                  lang === 'ar' ? line.bowlChoice.nameAr : line.bowlChoice.nameEn
+                                )}
                               </span>
                             </span>
                           )}
@@ -723,7 +733,9 @@ export function OrderCartDrawer({
                           <span>{lang === 'ar' ? 'صلصات:' : 'Sauces:'}</span>{' '}
                           <span>
                             {line.extraSauces
-                              .map((s) => (lang === 'ar' ? s.nameAr : s.nameEn))
+                              .map((s) =>
+                                formatDisplayName(lang === 'ar' ? s.nameAr : s.nameEn)
+                              )
                               .join(lang === 'ar' ? '، ' : ', ')}
                           </span>
                         </div>
@@ -766,8 +778,8 @@ export function OrderCartDrawer({
                         ? `تمت إضافة +${activeReceipt.order.loyaltyPendingStamps} ختم كوب قيشا إلى رصيد الولاء.`
                         : `+${activeReceipt.order.loyaltyPendingStamps} Signature Cup stamp(s) added to your loyalty card.`
                       : lang === 'ar'
-                      ? `سيتم إضافة +${activeReceipt.order.loyaltyPendingStamps} ختم كوب قيشا لرصيد الولاء فور استلام الطلب.`
-                      : `+${activeReceipt.order.loyaltyPendingStamps} Signature Cup stamp(s) will be credited at pickup.`}
+                      ? `تُضاف +${activeReceipt.order.loyaltyPendingStamps} ختم كوب قيشا تلقائياً عند تأكيد تسليم الطلب.`
+                      : `+${activeReceipt.order.loyaltyPendingStamps} Signature Cup stamp(s) will be credited automatically when pickup is confirmed.`}
                   </span>
                 </div>
               )}
@@ -846,7 +858,9 @@ export function OrderCartDrawer({
                     <div key={item.cartKey} className="py-3 first:pt-0 flex items-start gap-3">
                       <div className="flex-1 min-w-0">
                         <div className="text-sm font-bold text-[#111113] leading-snug flex items-baseline flex-wrap gap-1.5">
-                          <span>{lang === 'ar' ? item.nameAr : item.nameEn}</span>
+                          <span>
+                            {formatDisplayName(lang === 'ar' ? item.nameAr : item.nameEn)}
+                          </span>
                           {item.size !== 'standard' && (
                             <span className="text-xs font-medium text-[#5C5C62]">
                               (
@@ -869,14 +883,16 @@ export function OrderCartDrawer({
                                 <span>
                                   {item.bowlChoice || item.itemId === 'prod_signature'
                                     ? lang === 'ar'
-                                      ? 'الكوب:'
-                                      : 'Cup:'
+                                      ? 'المشروب:'
+                                      : 'Drink:'
                                     : lang === 'ar'
                                     ? 'النكهة:'
                                     : 'Flavor:'}
                                 </span>
                                 <span className="font-medium text-[#3F3F46]">
-                                  {lang === 'ar' ? item.cupChoice.nameAr : item.cupChoice.nameEn}
+                                  {formatDisplayName(
+                                    lang === 'ar' ? item.cupChoice.nameAr : item.cupChoice.nameEn
+                                  )}
                                 </span>
                               </span>
                             )}
@@ -885,7 +901,9 @@ export function OrderCartDrawer({
                               <span className="inline-flex items-center gap-1">
                                 <span>{lang === 'ar' ? 'الصحن:' : 'Bowl:'}</span>
                                 <span className="font-medium text-[#3F3F46]">
-                                  {lang === 'ar' ? item.bowlChoice.nameAr : item.bowlChoice.nameEn}
+                                  {formatDisplayName(
+                                    lang === 'ar' ? item.bowlChoice.nameAr : item.bowlChoice.nameEn
+                                  )}
                                 </span>
                               </span>
                             )}
@@ -897,7 +915,9 @@ export function OrderCartDrawer({
                             <span>{lang === 'ar' ? 'إضافات:' : 'Extras:'}</span>{' '}
                             <span>
                               {item.extraSauces
-                                .map((s) => (lang === 'ar' ? s.nameAr : s.nameEn))
+                                .map((s) =>
+                                  formatDisplayName(lang === 'ar' ? s.nameAr : s.nameEn)
+                                )
                                 .join(lang === 'ar' ? '، ' : ', ')}
                             </span>
                           </div>
@@ -1028,10 +1048,10 @@ export function OrderCartDrawer({
                         <Award className="w-4 h-4 text-[#111113] shrink-0" />
                         <span>
                           {lang === 'ar'
-                            ? `سيُضاف +${paidSignatureCupsInCart} ${
+                            ? `تُضاف +${paidSignatureCupsInCart} ${
                                 paidSignatureCupsInCart === 1 ? 'ختم كوب قيشا' : 'أختام كوب قيشا'
-                              } لحساب الولاء عند استلام الطلب (${loyaltyMember.stamps}/5 حالياً).`
-                            : `+${paidSignatureCupsInCart} Signature Cup stamp(s) will be added at pickup (${loyaltyMember.stamps}/5 now).`}
+                              } تلقائياً عند تأكيد تسليم الطلب (${loyaltyMember.stamps}/5 حالياً).`
+                            : `+${paidSignatureCupsInCart} Signature Cup stamp(s) will be credited automatically when pickup is confirmed (${loyaltyMember.stamps}/5 now).`}
                         </span>
                       </div>
                     )}
@@ -1095,7 +1115,7 @@ export function OrderCartDrawer({
                         ? 'مرتبط تلقائياً بحساب الولاء الموثّق لاحتساب أختام كوب قيشا.'
                         : 'Linked automatically to your verified loyalty account.'
                       : lang === 'ar'
-                      ? 'رقم جوال سعودي (10 أرقام يبدأ بـ 05) للتواصل عند التأخير أو جاهزية الطلب.'
+                      ? 'رقم جوال سعودي (10 أرقام يبدأ بـ 05) للتواصل معك عند الحاجة.'
                       : 'Saudi mobile number (10 digits starting with 05) in case we need to reach you.'}
                   </p>
                 </div>

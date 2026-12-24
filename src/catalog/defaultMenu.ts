@@ -201,12 +201,16 @@ export const OFFICIAL_ALLERGEN_LIST: { ar: string; en: string }[] = [
 ];
 
 export const PRODUCT_ALLERGENS_META: Record<string, { ar: string; en: string }> = {
+  prod_signature: {
+    ar: 'قد يحتوي حسب اختيار الصحن على القمح والجلوتين، الحليب ومشتقاته، البيض، أو الفول السوداني',
+    en: 'Depending on bowl choice, may contain Wheat & Gluten, Milk & Dairy, Eggs, or Peanuts',
+  },
   prod_special_cheesecake: {
-    ar: 'بيض، حليب ومشتقاته، قمح وجلوتين',
+    ar: 'البيض، الحليب ومشتقاته، القمح والجلوتين',
     en: 'Eggs, Milk & Dairy, Wheat & Gluten',
   },
   prod_snack_fries: {
-    ar: 'فول سوداني (زيت فول سوداني)',
+    ar: 'الفول السوداني (زيت فول سوداني)',
     en: 'Peanuts (peanut oil)',
   },
   prod_snack_lahoh: {
@@ -219,65 +223,92 @@ export const PRODUCT_ALLERGENS_META: Record<string, { ar: string; en: string }> 
   },
 };
 
-export const SAUCE_INGREDIENTS_META: Record<string, { ar: string; en: string }> = {
+export const SAUCE_ALLERGENS_META: Record<string, { ar: string; en: string }> = {
   mod_sauce_chocolate: {
-    ar: 'شوكولاتة خام · حليب · زيت',
-    en: 'Raw chocolate · Milk · Oil',
-  },
-  mod_sauce_strawberry: {
-    ar: 'فراولة · سكر · نشا',
-    en: 'Strawberry · Sugar · Starch',
+    ar: 'الحليب ومشتقاته، الصويا',
+    en: 'Milk & Dairy, Soy',
   },
   mod_sauce_cheese: {
-    ar: 'جبن · زيت · دقيق · حليب',
-    en: 'Cheese · Oil · Flour · Milk',
+    ar: 'الحليب ومشتقاته، القمح والجلوتين',
+    en: 'Milk & Dairy, Wheat & Gluten',
   },
   mod_sauce_garlic: {
-    ar: 'نشا · ثوم · مايونيز · زيت',
-    en: 'Starch · Garlic · Mayonnaise · Oil',
-  },
-  mod_sauce_shatta: {
-    ar: 'صوص شطة كلاسيك',
-    en: 'Classic hot sauce',
-  },
-  mod_sauce_ketchup: {
-    ar: 'صوص كاتشاب',
-    en: 'Tomato ketchup',
+    ar: 'البيض',
+    en: 'Eggs',
   },
   mod_sauce_hilbah: {
-    ar: 'نشا · ثوم · زبادي · حلبة · ليمون',
-    en: 'Starch · Garlic · Yogurt · Fenugreek · Lemon',
+    ar: 'الحليب ومشتقاته',
+    en: 'Milk & Dairy',
   },
   mod_sauce_humar: {
-    ar: 'تمر هندي · طماطم · زبادي · ثوم · فلفل حار · ليمون · كمون',
-    en: 'Tamarind · Tomato · Yogurt · Garlic · Chili · Lemon · Cumin',
+    ar: 'الحليب ومشتقاته',
+    en: 'Milk & Dairy',
   },
   mod_sauce_spicy_chili: {
-    ar: 'فلفل حار · ليمون · مايونيز',
-    en: 'Hot chili · Lemon · Mayonnaise',
+    ar: 'البيض',
+    en: 'Eggs',
+  },
+};
+
+export const SAUCE_INGREDIENTS_META: Record<string, { ar: string; en: string }> = {
+  mod_sauce_chocolate: {
+    ar: 'صوص شوكولاتة غني وكريمي، مثالي للبان كيك والتشيز كيك',
+    en: 'Rich & creamy chocolate sauce, ideal for pancakes & cheesecake',
+  },
+  mod_sauce_strawberry: {
+    ar: 'صوص فراولة حلو بنكهة فاكهية منعشة',
+    en: 'Sweet fruity strawberry drizzle',
+  },
+  mod_sauce_cheese: {
+    ar: 'صوص جبن كريمي دافئ يناسب البطاطس واللحوح',
+    en: 'Warm creamy cheese sauce for fries & lahoh',
+  },
+  mod_sauce_garlic: {
+    ar: 'ثومية كريمية ناعمة محضّرة بطابعنا الخاص',
+    en: 'Smooth house-style creamy garlic dip',
+  },
+  mod_sauce_shatta: {
+    ar: 'صوص شطة كلاسيكي بنكهة حارة متوازنة',
+    en: 'Classic balanced hot sauce',
+  },
+  mod_sauce_ketchup: {
+    ar: 'كاتشب طماطم كلاسيكي',
+    en: 'Classic tomato ketchup',
+  },
+  mod_sauce_hilbah: {
+    ar: 'صوص حلبة تقليدي بقوام ناعم ولمسة ليمون',
+    en: 'Traditional smooth hilbah sauce with a zesty hint of lemon',
+  },
+  mod_sauce_humar: {
+    ar: 'صوص حُمر تمر هندي بنكهة حامضة وحرارة خفيفة',
+    en: 'Tangy tamarind humar sauce with mild heat',
+  },
+  mod_sauce_spicy_chili: {
+    ar: 'صوص فلفل حار منعش لعشّاق النكهة القوية',
+    en: 'Zesty fiery chili dip for heat lovers',
   },
   mod_sauce_green_cilantro: {
-    ar: 'كزبرة · ثوم · زيت · فلفل أسود · ليمون',
-    en: 'Cilantro · Garlic · Oil · Black pepper · Lemon',
+    ar: 'الصوص الأخضر المنعش بالأعشاب والليمون',
+    en: 'Fresh herby green sauce with zesty lemon',
   },
 };
 
 export const SIGNATURE_CHOICE_INGREDIENTS_META: Record<string, { ar: string; en: string }> = {
   mod_sig_cup_hibiscus: {
-    ar: 'كركدية · سكر · ليمون · سيروب رمان',
-    en: 'Hibiscus · Sugar · Lemon · Pomegranate syrup',
+    ar: 'كركدية بارد ومنعش بلمسة رمان وليمون',
+    en: 'Chilled refreshing hibiscus with a hint of pomegranate & lemon',
   },
   mod_sig_cup_mojito: {
-    ar: 'مشروب طاقة · ليمون · نعناع · مياه غازية (يحتوي على الكافيين)',
-    en: 'Energy drink · Lemon · Mint · Sparkling water (contains caffeine)',
+    ar: 'موهيتو منعش بمشروب الطاقة والليمون والنعناع (يحتوي على الكافيين)',
+    en: 'Refreshing energy drink mojito with lime & mint (contains caffeine)',
   },
   mod_sig_cup_iced_tea: {
-    ar: 'شاي مثلج · نكهة الخوخ · ليمون',
-    en: 'Iced tea · Peach flavor · Lemon',
+    ar: 'شاي مثلج بارد بنكهة الخوخ المنعشة',
+    en: 'Chilled iced tea with refreshing peach flavor',
   },
   mod_sig_cup_iced_tea_passion: {
-    ar: 'شاي مثلج · نكهة الباشن فروت · ليمون',
-    en: 'Iced tea · Passion fruit flavor · Lemon',
+    ar: 'شاي مثلج بارد بنكهة الباشن فروت الاستوائية',
+    en: 'Chilled iced tea with tropical passion fruit flavor',
   },
   mod_icetea_peach: {
     ar: 'شاي مثلج بارد بنكهة الخوخ المنعشة',
@@ -288,27 +319,41 @@ export const SIGNATURE_CHOICE_INGREDIENTS_META: Record<string, { ar: string; en:
     en: 'Chilled iced tea infused with tropical passion fruit flavor',
   },
   mod_sig_bowl_pancake: {
-    ar: 'حليب · دقيق · سكر · زيت',
-    en: 'Milk · Flour · Sugar · Oil',
+    ar: 'ميني بان كيك طازج وطري محضّر يومياً',
+    en: 'Freshly made fluffy mini pancakes',
   },
   mod_sig_bowl_lahoh: {
-    ar: 'دقيق كامل (أبيض + بر) · حلبة · بصل / ثوم',
-    en: 'Whole & white wheat flour · Fenugreek · Onion & garlic',
+    ar: 'لحوح طازج محضّر بالطريقة التقليدية',
+    en: 'Fresh traditional lahoh',
   },
   mod_sig_bowl_fries: {
-    ar: 'بطاطس · بهارات حارة · خضروات · زيت زيتون · زيت فول سوداني',
-    en: 'Fries · Spicy seasoning · Vegetables · Olive oil · Peanut oil',
+    ar: 'مكعبات بطاطس مقرمشة ومتبّلة',
+    en: 'Crispy seasoned potato cubes',
   },
 };
+
+export function buildDailySpecialCategory(ownerUid = 'system'): MenuCategory {
+  return {
+    id: 'cat_daily_special',
+    nameAr: 'طبخة قيشا اليوم',
+    nameEn: 'Geesha’s Daily Special',
+    subtitleAr: 'طبق اليوم المحضّر طازجاً بكمية محدودة',
+    subtitleEn: 'Freshly prepared today in limited quantities',
+    imageUrl: '',
+    sortOrder: 4,
+    visible: true,
+    ownerUid,
+  };
+}
 
 export function buildDefaultCategories(ownerUid = 'system'): MenuCategory[] {
   return [
     {
       id: 'cat_signature',
       nameAr: 'كوب قيشا',
-      nameEn: 'SIGNATURE',
-      subtitleAr: 'الكاسة 700 مل / الصحن 500 مل — السعر 24 ريال',
-      subtitleEn: '700 ml Cup / 500 ml Bowl — 24 SAR',
+      nameEn: 'Signature',
+      subtitleAr: 'كوب 700 مل + صحن من اختيارك — 24 ريال',
+      subtitleEn: '700 ml Cup + Bowl of your choice — 24 SAR',
       imageUrl: IMG.signature,
       sortOrder: 1,
       visible: true,
@@ -317,8 +362,8 @@ export function buildDefaultCategories(ownerUid = 'system'): MenuCategory[] {
     {
       id: 'cat_drinks',
       nameAr: 'المشروبات',
-      nameEn: 'BEVERAGES',
-      subtitleAr: 'الحجم 500 مل — كركدية · آيس تي · موهيتو انريجي',
+      nameEn: 'Beverages',
+      subtitleAr: 'الحجم 500 مل — كركدية · آيس تي · موهيتو إنرجي',
       subtitleEn: '500 ml — Hibiscus · Iced Tea · Energy Mojito',
       imageUrl: IMG.hibiscus,
       sortOrder: 2,
@@ -328,22 +373,23 @@ export function buildDefaultCategories(ownerUid = 'system'): MenuCategory[] {
     {
       id: 'cat_snacks',
       nameAr: 'لقمتنا',
-      nameEn: 'BITES',
-      subtitleAr: 'لحوح · بطاطس · بان كيك (صغير / كبير) · تشيز كيك (350 مل)',
-      subtitleEn: 'Lahoh · Fries · Pancake (Small / Large) · Cheesecake (350 ml)',
+      nameEn: 'Bites',
+      subtitleAr: 'لحوح · بطاطس · بان كيك (صغير / كبير) · تشيز كيك',
+      subtitleEn: 'Lahoh · Fries · Pancake (Small / Large) · Cheesecake',
       imageUrl: IMG.lahoh,
       sortOrder: 3,
       visible: true,
       ownerUid,
     },
+    buildDailySpecialCategory(ownerUid),
     {
       id: 'cat_toppings',
       nameAr: 'الإضافات',
-      nameEn: 'EXTRAS',
+      nameEn: 'Extras',
       subtitleAr: 'علب الصلصات (60 مل) — سعر العلبة 3 ريال',
       subtitleEn: 'Sauce Cups (60 ml) — 3 SAR per cup',
       imageUrl: '',
-      sortOrder: 4,
+      sortOrder: 5,
       visible: true,
       ownerUid,
     },
@@ -359,9 +405,9 @@ export function buildDefaultProducts(ownerUid = 'system'): MenuProduct[] {
       nameAr: 'كوب قيشا',
       nameEn: 'Signature Cup',
       descriptionAr:
-        'الكاسة 700 مل / الصحن 500 مل. الكوب: كركدية / موهيتو انريجي / آيس تي (خوخ أو باشن فروت) — الصحن: بان كيك / لحوح / بطاطس.',
+        'كوب 700 مل + صحن من اختيارك. المشروب: كركدية / موهيتو إنرجي / آيس تي (خوخ أو باشن فروت) — الصحن: بان كيك / لحوح / بطاطس.',
       descriptionEn:
-        '700 ml Cup / 500 ml Bowl. Cup: Hibiscus / Energy Mojito / Iced Tea (Peach or Passion Fruit) — Bowl: Pancake / Lahoh / Fries.',
+        '700 ml Cup + Bowl. Drink: Hibiscus / Energy Mojito / Iced Tea (Peach or Passion Fruit) — Bowl: Pancake / Lahoh / Fries.',
       price: 24,
       largePrice: null,
       volumeMl: null,
@@ -423,7 +469,7 @@ export function buildDefaultProducts(ownerUid = 'system'): MenuProduct[] {
     {
       id: 'prod_drink_mojito',
       categoryId: 'cat_drinks',
-      nameAr: 'موهيتو انريجي',
+      nameAr: 'موهيتو إنرجي',
       nameEn: 'Energy Mojito',
       descriptionAr: 'موهيتو بمشروب الطاقة والليمون والنعناع — حجم 500 مل · يحتوي على الكافيين',
       descriptionEn: 'Energy drink mojito with lime & mint — 500 ml · contains caffeine',
@@ -513,17 +559,18 @@ export function buildDefaultProducts(ownerUid = 'system'): MenuProduct[] {
       ownerUid,
     },
 
-    // التشيز كيك (Cheesecake — 350 ml) — 23 SAR under BITES / لقمتنا
+    // التشيز كيك (Cheesecake — 1 slice ~180 g) — 23 SAR under Bites / لقمتنا
     {
       id: 'prod_special_cheesecake',
       categoryId: 'cat_snacks',
       nameAr: 'التشيز كيك',
       nameEn: 'Cheesecake',
-      descriptionAr: 'تشيز كيك كريمي طازج — حجم 350 مل',
-      descriptionEn: 'Fresh creamy cheesecake cup — 350 ml',
+      descriptionAr: 'تشيز كيك كريمي طازج — قطعة (~180 جم)',
+      descriptionEn: 'Fresh creamy cheesecake — 1 slice (~180 g)',
       price: 23,
       largePrice: null,
-      volumeMl: 350,
+      smallSizeLabel: 'قطعة (~180 جم)',
+      volumeMl: null,
       volumeApprox: false,
       imageUrl: IMG.cheesecake,
       isPlaceholderImage: false,
@@ -549,7 +596,7 @@ export function buildDefaultModifiers(ownerUid = 'system'): MenuModifier[] {
   const savoryItems = ['prod_signature', 'prod_snack_lahoh', 'prod_snack_fries'];
 
   return [
-    // Signature Cup — Cup choices (700 ml, included in 24 SAR)
+    // Signature Cup — Drink choices (700 ml, included in 24 SAR)
     {
       id: 'mod_sig_cup_hibiscus',
       type: 'flavor',
@@ -565,7 +612,7 @@ export function buildDefaultModifiers(ownerUid = 'system'): MenuModifier[] {
     {
       id: 'mod_sig_cup_mojito',
       type: 'flavor',
-      nameAr: 'موهيتو انريجي',
+      nameAr: 'موهيتو إنرجي',
       nameEn: 'Energy Mojito',
       price: 0,
       productIds: ['prod_signature'],
@@ -663,11 +710,11 @@ export function buildDefaultModifiers(ownerUid = 'system'): MenuModifier[] {
       ownerUid,
     },
 
-    // 10 Official 60 ml Sauce Cups — 3 SAR each (exact PDF order 1–10)
+    // 10 Official 60 ml Sauce Cups — 3 SAR each
     {
       id: 'mod_sauce_chocolate',
       type: 'topping',
-      nameAr: 'صوص شوكولاته',
+      nameAr: 'صوص شوكولاتة',
       nameEn: 'Chocolate Sauce',
       price: 3,
       productIds: sweetItems,
@@ -727,7 +774,7 @@ export function buildDefaultModifiers(ownerUid = 'system'): MenuModifier[] {
     {
       id: 'mod_sauce_ketchup',
       type: 'topping',
-      nameAr: 'كاتشاب',
+      nameAr: 'كاتشب',
       nameEn: 'Ketchup',
       price: 3,
       productIds: savoryItems,
@@ -798,11 +845,11 @@ export function buildDefaultSettings(updatedBy = 'system'): MenuSettings {
     updatedBy,
     contactPhone: '',
     whatsappNumber: '',
-    locationAr: 'عربة قيشا بايتز — المملكة العربية السعودية',
-    locationEn: "Geesha's Bite Food Truck — Saudi Arabia",
+    locationAr: '',
+    locationEn: '',
     mapsUrl: '',
-    workingHoursAr: 'يومياً: 4:00 مساءً — 12:00 منتصف الليل',
-    workingHoursEn: 'Daily: 4:00 PM — 12:00 AM',
+    workingHoursAr: '',
+    workingHoursEn: '',
     instagramHandle: '',
     tiktokHandle: '',
     snapchatHandle: '',

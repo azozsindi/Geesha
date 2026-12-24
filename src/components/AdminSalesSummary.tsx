@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { CustomerOrder, Language } from '../types/menu';
 import { SaudiRiyalSymbol } from './SaudiRiyalSymbol';
+import { formatDisplayName, getRiyadhDayKey } from '../lib/formatters';
 
 type SalesPeriod = 'today' | 'yesterday' | 'week' | 'all';
 
@@ -29,12 +30,7 @@ interface TopItemStat {
   revenue: number;
 }
 
-function getLocalDayKey(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 function isOrderInPeriod(iso: string, period: SalesPeriod): boolean {
   if (period === 'all') return true;
@@ -42,20 +38,22 @@ function isOrderInPeriod(iso: string, period: SalesPeriod): boolean {
   if (Number.isNaN(orderDate.getTime())) return false;
 
   const now = new Date();
-  const todayKey = getLocalDayKey(now);
-  const orderKey = getLocalDayKey(orderDate);
+  const todayKey = getRiyadhDayKey(now);
+  const orderKey = getRiyadhDayKey(orderDate);
 
   if (period === 'today') {
     return orderKey === todayKey;
   }
   if (period === 'yesterday') {
-    const yesterday = new Date(now);
-    yesterday.setDate(now.getDate() - 1);
-    return orderKey === getLocalDayKey(yesterday);
+    const yesterdayKey = getRiyadhDayKey(new Date(now.getTime() - DAY_MS));
+    return orderKey === yesterdayKey;
   }
-  // Last 7 days inclusive of today
-  const sevenDaysAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
-  return orderDate.getTime() >= sevenDaysAgo.getTime();
+  // Last 7 Riyadh calendar days inclusive of today
+  const validKeys = new Set<string>();
+  for (let i = 0; i < 7; i += 1) {
+    validKeys.add(getRiyadhDayKey(new Date(now.getTime() - i * DAY_MS)));
+  }
+  return validKeys.has(orderKey);
 }
 
 function formatMoney(amount: number): string {
@@ -80,6 +78,7 @@ export function AdminSalesSummary({
   const stats = useMemo(() => {
     let totalRevenue = 0;
     let completedRevenue = 0;
+    let pendingRevenue = 0;
     let completedCount = 0;
     let activeCount = 0;
     let cancelledCount = 0;
@@ -99,17 +98,18 @@ export function AdminSalesSummary({
         completedRevenue += order.totalAmount;
       } else {
         activeCount += 1;
+        pendingRevenue += order.totalAmount;
       }
 
       for (const line of order.items) {
         totalItemsSold += line.quantity;
         const flavorSuffixAr =
           line.cupChoice && line.itemId !== 'prod_signature'
-            ? ` (${line.cupChoice.nameAr})`
+            ? ` (${formatDisplayName(line.cupChoice.nameAr)})`
             : '';
         const flavorSuffixEn =
           line.cupChoice && line.itemId !== 'prod_signature'
-            ? ` (${line.cupChoice.nameEn})`
+            ? ` (${formatDisplayName(line.cupChoice.nameEn)})`
             : '';
         const key = `${line.kind}:${line.itemId}:${flavorSuffixEn}`;
         const existing = itemMap.get(key);
@@ -119,8 +119,8 @@ export function AdminSalesSummary({
         } else {
           itemMap.set(key, {
             key,
-            nameAr: `${line.nameAr}${flavorSuffixAr}`,
-            nameEn: `${line.nameEn}${flavorSuffixEn}`,
+            nameAr: `${formatDisplayName(line.nameAr)}${flavorSuffixAr}`,
+            nameEn: `${formatDisplayName(line.nameEn)}${flavorSuffixEn}`,
             quantity: line.quantity,
             revenue: line.lineTotal,
           });
@@ -129,7 +129,7 @@ export function AdminSalesSummary({
     }
 
     const validOrderCount = completedCount + activeCount;
-    const avgOrderValue = validOrderCount > 0 ? totalRevenue / validOrderCount : 0;
+    const avgOrderValue = completedCount > 0 ? completedRevenue / completedCount : 0;
 
     const topItems = Array.from(itemMap.values()).sort((a, b) => {
       if (b.quantity !== a.quantity) return b.quantity - a.quantity;
@@ -139,6 +139,7 @@ export function AdminSalesSummary({
     return {
       totalRevenue,
       completedRevenue,
+      pendingRevenue,
       validOrderCount,
       completedCount,
       activeCount,
@@ -162,6 +163,7 @@ export function AdminSalesSummary({
   const handleCopySummary = async () => {
     const todayFormatted = new Intl.DateTimeFormat(lang === 'ar' ? 'ar-SA' : 'en-US', {
       dateStyle: 'medium',
+      timeZone: 'Asia/Riyadh',
     }).format(new Date());
 
     const topLines = stats.topItems
@@ -178,10 +180,13 @@ export function AdminSalesSummary({
         ? [
             `تقفيل مبيعات قيشا بايتز (${activePeriodLabel} · ${todayFormatted})`,
             `────────────────────`,
-            `إجمالي المبيعات: ${formatMoney(stats.totalRevenue)} ر.س`,
-            `الطلبات المحتسبة: ${stats.validOrderCount} (مكتمل: ${stats.completedCount} · نشط: ${stats.activeCount} · ملغي: ${stats.cancelledCount})`,
-            `متوسط الطلب: ${formatMoney(stats.avgOrderValue)} ر.س`,
-            `إجمالي الأصناف المباعة: ${stats.totalItemsSold}`,
+            `المبيعات المُسلّمة فعلياً: ${formatMoney(stats.completedRevenue)} ر.س`,
+            stats.pendingRevenue > 0
+              ? `طلبات نشطة/جاهزة غير مسلّمة بعد: ${formatMoney(stats.pendingRevenue)} ر.س`
+              : '',
+            `الطلبات: ${stats.validOrderCount} (مُسلّم: ${stats.completedCount} · نشط: ${stats.activeCount} · ملغي: ${stats.cancelledCount})`,
+            `متوسط الطلب المُسلّم: ${formatMoney(stats.avgOrderValue)} ر.س`,
+            `إجمالي الأصناف: ${stats.totalItemsSold}`,
             topLines ? `\nالأكثر مبيعاً:\n${topLines}` : '',
           ]
             .filter(Boolean)
@@ -189,10 +194,13 @@ export function AdminSalesSummary({
         : [
             `Geesha's Bite Sales Summary (${activePeriodLabel} · ${todayFormatted})`,
             `────────────────────`,
-            `Total Revenue: ${formatMoney(stats.totalRevenue)} SAR`,
-            `Orders: ${stats.validOrderCount} (Completed: ${stats.completedCount} · Active: ${stats.activeCount} · Cancelled: ${stats.cancelledCount})`,
-            `Avg Order Value: ${formatMoney(stats.avgOrderValue)} SAR`,
-            `Items Sold: ${stats.totalItemsSold}`,
+            `Delivered Revenue: ${formatMoney(stats.completedRevenue)} SAR`,
+            stats.pendingRevenue > 0
+              ? `Pending / Undelivered Orders: ${formatMoney(stats.pendingRevenue)} SAR`
+              : '',
+            `Orders: ${stats.validOrderCount} (Delivered: ${stats.completedCount} · Active: ${stats.activeCount} · Cancelled: ${stats.cancelledCount})`,
+            `Avg Delivered Order: ${formatMoney(stats.avgOrderValue)} SAR`,
+            `Items Ordered: ${stats.totalItemsSold}`,
             topLines ? `\nTop Selling Items:\n${topLines}` : '',
           ]
             .filter(Boolean)
@@ -284,21 +292,33 @@ export function AdminSalesSummary({
         <div className="bg-[#111113] text-white rounded-xl p-5 flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-white/75">
-              {lang === 'ar' ? `إجمالي المبيعات (${activePeriodLabel})` : `Total Revenue (${activePeriodLabel})`}
+              {lang === 'ar'
+                ? `المبيعات المُسلّمة (${activePeriodLabel})`
+                : `Delivered Revenue (${activePeriodLabel})`}
             </span>
             <TrendingUp className="w-4 h-4 text-white/70 shrink-0" />
           </div>
           <div className="font-mono-num text-3xl font-bold tracking-tight inline-flex items-center gap-2">
-            <span>{formatMoney(stats.totalRevenue)}</span>
+            <span>{formatMoney(stats.completedRevenue)}</span>
             <SaudiRiyalSymbol className="h-[0.72em] w-auto text-white/80" />
           </div>
-          <div className="text-[11px] text-white/70 tabular-nums inline-flex items-center gap-1">
-            <span>
-              {lang === 'ar'
-                ? `تم تسليمها: ${formatMoney(stats.completedRevenue)}`
-                : `Completed: ${formatMoney(stats.completedRevenue)}`}
-            </span>
-            <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
+          <div className="text-[11px] text-white/70 tabular-nums inline-flex items-center flex-wrap gap-1">
+            {stats.pendingRevenue > 0 ? (
+              <>
+                <span>
+                  {lang === 'ar'
+                    ? `غير مسلّمة بعد: ${formatMoney(stats.pendingRevenue)}`
+                    : `Pending pickup: ${formatMoney(stats.pendingRevenue)}`}
+                </span>
+                <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
+              </>
+            ) : (
+              <span>
+                {lang === 'ar'
+                  ? 'جميع الطلبات في هذه الفترة مُسلّمة'
+                  : 'All orders in this period delivered'}
+              </span>
+            )}
           </div>
         </div>
 
@@ -314,10 +334,10 @@ export function AdminSalesSummary({
           </div>
           <div className="text-[11px] text-[#5C5C62] tabular-nums">
             {lang === 'ar'
-              ? `مكتمل: ${stats.completedCount} · نشط: ${stats.activeCount}${
+              ? `مُسلّم: ${stats.completedCount} · نشط: ${stats.activeCount}${
                   stats.cancelledCount > 0 ? ` · ملغي: ${stats.cancelledCount}` : ''
                 }`
-              : `Done: ${stats.completedCount} · Active: ${stats.activeCount}${
+              : `Delivered: ${stats.completedCount} · Active: ${stats.activeCount}${
                   stats.cancelledCount > 0 ? ` · Cancelled: ${stats.cancelledCount}` : ''
                 }`}
           </div>
@@ -335,7 +355,7 @@ export function AdminSalesSummary({
             <SaudiRiyalSymbol className="h-[0.72em] w-auto text-[#5C5C62]" />
           </div>
           <div className="text-[11px] text-[#5C5C62]">
-            {lang === 'ar' ? 'لكل طلب غير ملغي' : 'Per valid order'}
+            {lang === 'ar' ? 'لكل طلب مُسلّم' : 'Per delivered order'}
           </div>
         </div>
 

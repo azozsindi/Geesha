@@ -96,8 +96,8 @@ export function AdminLoyaltyPanel({ lang }: AdminLoyaltyPanelProps) {
             </h2>
             <p className="text-xs text-[#5C5C62] mt-0.5 leading-relaxed">
               {lang === 'ar'
-                ? 'محصور على كوب قيشا فقط: كل 5 أكواب قيشا مُسلّمة تمنح العميل الكوب السادس مجاناً تلقائياً عند الطلب.'
-                : 'Exclusively for Signature Cups: every 5 delivered Signature Cups automatically unlocks the 6th Signature Cup free.'}
+                ? 'الأختام على كوب قيشا فقط: كل 5 أكواب قيشا مُسلّمة تمنح العميل الكوب السادس مجاناً تلقائياً عند الطلب.'
+                : 'Stamps on Signature Cup only: every 5 delivered Signature Cups automatically unlocks the 6th Signature Cup free.'}
             </p>
           </div>
 

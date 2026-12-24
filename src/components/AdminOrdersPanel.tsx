@@ -19,6 +19,11 @@ import {
 } from 'lucide-react';
 import type { CustomerOrder, Language, OrderStatus } from '../types/menu';
 import { SaudiRiyalSymbol } from './SaudiRiyalSymbol';
+import {
+  formatDisplayName,
+  formatFoodSizeLabel,
+  getRiyadhDayKey,
+} from '../lib/formatters';
 
 function buildWhatsAppReadyHref(order: CustomerOrder, lang: Language): string | null {
   const digits = (order.customerPhone || '').replace(/\D/g, '');
@@ -103,10 +108,7 @@ export function AdminOrdersPanel({
   const [filter, setFilter] = useState<OrderFilter>('active');
 
   const counts = useMemo(() => {
-    const now = new Date();
-    const todayY = now.getFullYear();
-    const todayM = now.getMonth();
-    const todayD = now.getDate();
+    const todayKey = getRiyadhDayKey(new Date());
 
     const newCount = orders.filter((o) => o.status === 'new').length;
     const prepCount = orders.filter((o) => o.status === 'preparing').length;
@@ -118,14 +120,9 @@ export function AdminOrdersPanel({
     let todayRevenue = 0;
     let todayOrdersCount = 0;
     for (const o of orders) {
-      if (o.status === 'cancelled') continue;
+      if (o.status !== 'completed') continue;
       const d = new Date(o.createdAt);
-      if (
-        !Number.isNaN(d.getTime()) &&
-        d.getFullYear() === todayY &&
-        d.getMonth() === todayM &&
-        d.getDate() === todayD
-      ) {
+      if (!Number.isNaN(d.getTime()) && getRiyadhDayKey(d) === todayKey) {
         todayRevenue += o.totalAmount;
         todayOrdersCount += 1;
       }
@@ -296,7 +293,7 @@ export function AdminOrdersPanel({
             className="text-start bg-[#111113] hover:bg-[#27272A] text-white rounded-lg p-3 transition-colors cursor-pointer"
           >
             <div className="flex items-center justify-between gap-1 text-[11px] text-white/75">
-              <span>{lang === 'ar' ? 'مبيعات اليوم' : "Today's Sales"}</span>
+              <span>{lang === 'ar' ? 'مبيعات اليوم (مُسلّمة)' : "Today's Delivered Sales"}</span>
               <BarChart3 className="w-3.5 h-3.5 shrink-0" />
             </div>
             <div className="font-mono-num text-2xl font-bold mt-0.5 truncate inline-flex items-center gap-1.5">
@@ -518,69 +515,83 @@ export function AdminOrdersPanel({
 
                   {/* Line Items */}
                   <div className="divide-y divide-[#F0F0F2]">
-                    {order.items.map((line) => (
-                      <div key={line.lineId} className="py-2 flex items-start justify-between gap-3">
-                        <div className="min-w-0 text-sm">
-                          <div className="font-semibold text-[#111113]">
-                            <span className="font-mono-num text-xs font-bold me-1.5">
-                              {line.quantity}×
-                            </span>
-                            {lang === 'ar' ? line.nameAr : line.nameEn}
-                            {line.size !== 'standard' && (
-                              <span className="text-xs font-medium text-[#5C5C62] ms-1.5">
-                                (
-                                {line.size === 'large'
-                                  ? lang === 'ar'
-                                    ? 'كبير'
-                                    : 'Large'
-                                  : lang === 'ar'
-                                  ? 'صغير'
-                                  : 'Small'}
-                                {line.sizeLabel ? ` · ${line.sizeLabel}` : ''})
+                    {order.items.map((line) => {
+                      const readableSize =
+                        line.size !== 'standard'
+                          ? formatFoodSizeLabel(line.itemId, line.size, line.sizeLabel, lang)
+                          : '';
+                      return (
+                        <div key={line.lineId} className="py-2 flex items-start justify-between gap-3">
+                          <div className="min-w-0 text-sm">
+                            <div className="font-semibold text-[#111113]">
+                              <span className="font-mono-num text-xs font-bold me-1.5">
+                                {line.quantity}×
                               </span>
+                              {formatDisplayName(lang === 'ar' ? line.nameAr : line.nameEn)}
+                              {line.size !== 'standard' && (
+                                <span className="text-xs font-medium text-[#5C5C62] ms-1.5">
+                                  (
+                                  {line.size === 'large'
+                                    ? lang === 'ar'
+                                      ? 'كبير'
+                                      : 'Large'
+                                    : lang === 'ar'
+                                    ? 'صغير'
+                                    : 'Small'}
+                                  {readableSize ? ` · ${readableSize}` : ''})
+                                </span>
+                              )}
+                            </div>
+
+                            {(line.cupChoice || line.bowlChoice) && (
+                              <div className="text-xs text-[#5C5C62] mt-0.5">
+                                {line.cupChoice && (
+                                  <span>
+                                    {line.bowlChoice || line.itemId === 'prod_signature'
+                                      ? lang === 'ar'
+                                        ? 'المشروب: '
+                                        : 'Drink: '
+                                      : lang === 'ar'
+                                      ? 'النكهة: '
+                                      : 'Flavor: '}
+                                    {formatDisplayName(
+                                      lang === 'ar' ? line.cupChoice.nameAr : line.cupChoice.nameEn
+                                    )}
+                                  </span>
+                                )}
+                                {line.cupChoice && line.bowlChoice && ' · '}
+                                {line.bowlChoice && (
+                                  <span>
+                                    {lang === 'ar' ? 'الصحن: ' : 'Bowl: '}
+                                    {formatDisplayName(
+                                      lang === 'ar'
+                                        ? line.bowlChoice.nameAr
+                                        : line.bowlChoice.nameEn
+                                    )}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+
+                            {line.extraSauces && line.extraSauces.length > 0 && (
+                              <div className="text-xs text-[#5C5C62] mt-0.5">
+                                {lang === 'ar' ? 'صلصات: ' : 'Sauces: '}
+                                {line.extraSauces
+                                  .map((s) =>
+                                    formatDisplayName(lang === 'ar' ? s.nameAr : s.nameEn)
+                                  )
+                                  .join(lang === 'ar' ? '، ' : ', ')}
+                              </div>
                             )}
                           </div>
 
-                          {(line.cupChoice || line.bowlChoice) && (
-                            <div className="text-xs text-[#5C5C62] mt-0.5">
-                              {line.cupChoice && (
-                                <span>
-                                  {line.bowlChoice || line.itemId === 'prod_signature'
-                                    ? lang === 'ar'
-                                      ? 'الكوب: '
-                                      : 'Cup: '
-                                    : lang === 'ar'
-                                    ? 'النكهة: '
-                                    : 'Flavor: '}
-                                  {lang === 'ar' ? line.cupChoice.nameAr : line.cupChoice.nameEn}
-                                </span>
-                              )}
-                              {line.cupChoice && line.bowlChoice && ' · '}
-                              {line.bowlChoice && (
-                                <span>
-                                  {lang === 'ar' ? 'الصحن: ' : 'Bowl: '}
-                                  {lang === 'ar' ? line.bowlChoice.nameAr : line.bowlChoice.nameEn}
-                                </span>
-                              )}
-                            </div>
-                          )}
-
-                          {line.extraSauces && line.extraSauces.length > 0 && (
-                            <div className="text-xs text-[#5C5C62] mt-0.5">
-                              {lang === 'ar' ? 'صلصات: ' : 'Sauces: '}
-                              {line.extraSauces
-                                .map((s) => (lang === 'ar' ? s.nameAr : s.nameEn))
-                                .join('، ')}
-                            </div>
-                          )}
+                          <div className="font-mono-num text-xs font-bold text-[#111113] shrink-0 mt-0.5 inline-flex items-center gap-1">
+                            <span>{line.lineTotal}</span>
+                            <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
+                          </div>
                         </div>
-
-                        <div className="font-mono-num text-xs font-bold text-[#111113] shrink-0 mt-0.5 inline-flex items-center gap-1">
-                          <span>{line.lineTotal}</span>
-                          <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
 

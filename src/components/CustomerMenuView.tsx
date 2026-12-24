@@ -39,6 +39,7 @@ import {
   DEFAULT_PRODUCT_IMAGES,
   OFFICIAL_ALLERGEN_LIST,
   PRODUCT_ALLERGENS_META,
+  SAUCE_ALLERGENS_META,
   SAUCE_INGREDIENTS_META,
   resolveSignatureComboImage,
 } from '../catalog/defaultMenu';
@@ -60,8 +61,12 @@ import { useBodyScrollLock } from '../lib/useBodyScrollLock';
 import { useEscapeKey } from '../lib/useEscapeKey';
 import {
   buildWhatsAppUrl,
+  formatDisplayName,
   formatFoodSizeLabel,
   formatMenuDescription,
+  formatProductPortion,
+  isPlaceholderLocation,
+  maskSaudiPhone,
 } from '../lib/formatters';
 
 interface CustomerMenuViewProps {
@@ -448,16 +453,14 @@ export function CustomerMenuView({
           ? formatFoodSizeLabel(product.id, 'large', product.largeSizeLabel, lang)
           : size === 'small'
           ? formatFoodSizeLabel(product.id, 'small', product.smallSizeLabel, lang)
-          : product.volumeMl !== null
-          ? `${product.volumeApprox ? '~' : ''}${product.volumeMl} ${t(lang, 'ml')}`
-          : undefined;
+          : formatProductPortion(product, lang) || undefined;
       const cartKey = `product|${product.id}|${size}|||`;
       handleAddToCart({
         cartKey,
         kind: 'product',
         itemId: product.id,
-        nameAr: product.nameAr,
-        nameEn: product.nameEn,
+        nameAr: formatDisplayName(product.nameAr),
+        nameEn: formatDisplayName(product.nameEn),
         size,
         sizeLabel,
         unitPrice,
@@ -471,8 +474,8 @@ export function CustomerMenuView({
     (sauce: MenuModifier) => {
       if (!orderingEnabled) return;
       const price = sauce.price ?? defaultToppingPrice;
-      const cleanAr = stripSizeParens(sauce.nameAr);
-      const cleanEn = stripSizeParens(sauce.nameEn);
+      const cleanAr = formatDisplayName(stripSizeParens(sauce.nameAr));
+      const cleanEn = formatDisplayName(stripSizeParens(sauce.nameEn));
       const cartKey = `sauce|${sauce.id}`;
       handleAddToCart({
         cartKey,
@@ -536,34 +539,54 @@ export function CustomerMenuView({
       .sort((a, b) => a.sortOrder - b.sortOrder);
   }, [modifiers]);
 
-  // Only show categories that have at least 1 approved visible product, OR the Sauce Cups section
+  // Show categories that have at least 1 approved visible product, plus Sauce Cups & Daily Special
   const activeMenuCategories = useMemo(() => {
     return visibleCategories.filter((cat) => {
-      if (cat.id === 'cat_toppings') return true;
+      if (cat.id === 'cat_toppings' || cat.id === 'cat_daily_special') return true;
       return approvedVisibleProducts.some((p) => p.categoryId === cat.id);
     });
   }, [visibleCategories, approvedVisibleProducts]);
 
+  const isSearching = searchQuery.trim().length > 0;
+
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return approvedVisibleProducts.filter((p) => {
-      if (activeCategoryId !== 'all' && p.categoryId !== activeCategoryId) return false;
+      // When searching, search across ALL categories even if a category tab is active
+      if (!q && activeCategoryId !== 'all' && p.categoryId !== activeCategoryId) return false;
       if (!q) return true;
+      const normAr = formatDisplayName(p.nameAr).toLowerCase();
+      const normEn = formatDisplayName(p.nameEn).toLowerCase();
+      const linkedMatches = modifiers.some(
+        (m) =>
+          m.active &&
+          m.isApproved &&
+          m.productIds.includes(p.id) &&
+          (formatDisplayName(m.nameAr).toLowerCase().includes(q) ||
+            formatDisplayName(m.nameEn).toLowerCase().includes(q))
+      );
       return (
+        normAr.includes(q) ||
+        normEn.includes(q) ||
         p.nameAr.toLowerCase().includes(q) ||
         p.nameEn.toLowerCase().includes(q) ||
         p.descriptionAr.toLowerCase().includes(q) ||
-        p.descriptionEn.toLowerCase().includes(q)
+        p.descriptionEn.toLowerCase().includes(q) ||
+        linkedMatches
       );
     });
-  }, [approvedVisibleProducts, activeCategoryId, searchQuery]);
+  }, [approvedVisibleProducts, activeCategoryId, searchQuery, modifiers]);
 
   const filteredSauces = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return approvedToppings;
     return approvedToppings.filter((m) => {
       const meta = SAUCE_INGREDIENTS_META[m.id];
+      const normAr = formatDisplayName(m.nameAr).toLowerCase();
+      const normEn = formatDisplayName(m.nameEn).toLowerCase();
       return (
+        normAr.includes(q) ||
+        normEn.includes(q) ||
         m.nameAr.toLowerCase().includes(q) ||
         m.nameEn.toLowerCase().includes(q) ||
         (meta?.ar.toLowerCase().includes(q) ?? false) ||
@@ -573,9 +596,9 @@ export function CustomerMenuView({
   }, [approvedToppings, searchQuery]);
 
   const categoriesToRender = useMemo(() => {
-    if (activeCategoryId === 'all') return activeMenuCategories;
+    if (isSearching || activeCategoryId === 'all') return activeMenuCategories;
     return activeMenuCategories.filter((c) => c.id === activeCategoryId);
-  }, [activeMenuCategories, activeCategoryId]);
+  }, [activeMenuCategories, activeCategoryId, isSearching]);
 
   const resolveProductPhoto = (product: MenuProduct) => {
     if (product.imageUrl && !product.isPlaceholderImage) {
@@ -588,7 +611,7 @@ export function CustomerMenuView({
     return { src: product.imageUrl, isPlaceholder: product.isPlaceholderImage };
   };
 
-  // Contact, location, hours & social settings
+  // Contact, location, hours & social settings (hide generic placeholders & empty fields)
   const contactPhone = storeSettings?.contactPhone?.trim() || '';
   const whatsappRaw = storeSettings?.whatsappNumber?.trim() || contactPhone;
   const whatsappHref = whatsappRaw
@@ -599,19 +622,23 @@ export function CustomerMenuView({
           : "Hello Geesha's Bite, I have a question about the menu / order."
       )
     : '';
-  const locationText =
-    lang === 'ar'
-      ? storeSettings?.locationAr?.trim() || 'عربة قيشا بايتز — المملكة العربية السعودية'
-      : storeSettings?.locationEn?.trim() || "Geesha's Bite Food Truck — Saudi Arabia";
+  const rawLocation =
+    lang === 'ar' ? storeSettings?.locationAr?.trim() || '' : storeSettings?.locationEn?.trim() || '';
+  const locationText = isPlaceholderLocation(rawLocation) ? '' : rawLocation;
   const mapsUrl = storeSettings?.mapsUrl?.trim() || '';
   const workingHoursText =
     lang === 'ar'
-      ? storeSettings?.workingHoursAr?.trim() || 'يومياً: 4:00 مساءً — 12:00 منتصف الليل'
-      : storeSettings?.workingHoursEn?.trim() || 'Daily: 4:00 PM — 12:00 AM';
+      ? storeSettings?.workingHoursAr?.trim() || ''
+      : storeSettings?.workingHoursEn?.trim() || '';
   const instagramHandle = storeSettings?.instagramHandle?.trim() || '';
   const tiktokHandle = storeSettings?.tiktokHandle?.trim() || '';
   const snapchatHandle = storeSettings?.snapchatHandle?.trim() || '';
   const hasSocialLinks = Boolean(instagramHandle || tiktokHandle || snapchatHandle);
+  const hasLocationCard = Boolean(locationText || mapsUrl);
+  const hasHoursCard = Boolean(workingHoursText);
+  const hasContactCard = Boolean(contactPhone || whatsappHref);
+  const infoCardCount = Number(hasLocationCard) + Number(hasHoursCard) + Number(hasContactCard);
+  const hasAnyContactInfo = infoCardCount > 0 || hasSocialLinks;
 
   const hasBothBottomBars = orderingEnabled && cartItemCount > 0 && Boolean(activeReceipt);
   const hasAnyBottomBar = orderingEnabled && (cartItemCount > 0 || Boolean(activeReceipt));
@@ -646,8 +673,8 @@ export function CustomerMenuView({
               <div className="text-sm sm:text-base font-bold text-[#111113] truncate">
                 {t(lang, 'brandFull')}
               </div>
-              <div className="text-[11px] sm:text-xs text-[#71717A] tracking-wide truncate">
-                {lang === 'ar' ? "GEESHA'S BITE MENU" : 'قائمة قيشا بايتز'}
+              <div className="text-[11px] sm:text-xs text-[#71717A] truncate">
+                {lang === 'ar' ? 'قائمة الطعام الإلكترونية' : 'Digital Menu'}
               </div>
             </div>
           </div>
@@ -832,13 +859,13 @@ export function CustomerMenuView({
                               dir="ltr"
                               className="font-mono-num text-[11px] font-semibold text-[#5C5C62] bg-[#F4F4F5] px-2 py-0.5 rounded-md"
                             >
-                              {loyaltyMember.phone}
+                              {maskSaudiPhone(loyaltyMember.phone)}
                             </bdi>
                           </div>
                           <p className="text-xs text-[#5C5C62] mt-0.5">
                             {lang === 'ar'
-                              ? 'نظام الولاء محصور على كوب قيشا فقط · كل 5 أكواب، الكوب السادس مجاناً'
-                              : 'Exclusive to Signature Cup · Buy 5 cups, get the 6th FREE'}
+                              ? 'الأختام على كوب قيشا فقط · كل 5 أكواب، الكوب السادس مجاناً'
+                              : 'Stamps on Signature Cup only · Buy 5 cups, get the 6th FREE'}
                           </p>
                         </div>
                       </div>
@@ -922,8 +949,8 @@ export function CustomerMenuView({
                         </span>
                         <span className="text-[11px] text-[#71717A]">
                           {lang === 'ar'
-                            ? 'تُضاف الأختام تلقائياً عند استلام الطلب'
-                            : 'Stamps credited automatically at pickup'}
+                            ? 'تُضاف الأختام تلقائياً عند تأكيد تسليم الطلب'
+                            : 'Stamps credited automatically when pickup is confirmed'}
                         </span>
                       </div>
                     )}
@@ -942,8 +969,8 @@ export function CustomerMenuView({
                         </div>
                         <p className="text-xs text-[#5C5C62] mt-0.5 leading-relaxed">
                           {lang === 'ar'
-                            ? 'نظام الولاء محصور على كوب قيشا فقط: كل 5 أكواب قيشا، الكوب السادس مجاناً.'
-                            : 'Exclusive to Signature Cup only: collect 5 cups and get the 6th cup FREE.'}
+                            ? 'الأختام على كوب قيشا فقط: كل 5 أكواب قيشا، الكوب السادس مجاناً.'
+                            : 'Stamps on Signature Cup only: collect 5 cups and get the 6th cup FREE.'}
                         </p>
                       </div>
                     </div>
@@ -965,12 +992,10 @@ export function CustomerMenuView({
               // 1. SAUCE CUPS SECTION — 10 Separate Individual Cards (60 ml · 3 SAR)
               if (category.id === 'cat_toppings') {
                 const catTitle = formatTabLabel(lang === 'ar' ? category.nameAr : category.nameEn);
-                const catSecondary = formatTabLabel(
-                  lang === 'ar' ? category.nameEn : category.nameAr
-                );
                 const catSub = formatMenuDescription(
                   lang === 'ar' ? category.subtitleAr : category.subtitleEn,
-                  lang
+                  lang,
+                  category.id
                 );
 
                 if (searchQuery.trim() && filteredSauces.length === 0) {
@@ -981,15 +1006,7 @@ export function CustomerMenuView({
                   <section key={category.id} className="space-y-4">
                     <div className="flex items-baseline justify-between gap-3 pb-2.5 border-b border-[#E6E6E8]">
                       <div>
-                        <div className="flex items-baseline gap-2 flex-wrap">
-                          <h2 className="text-lg sm:text-xl font-bold text-[#111113]">{catTitle}</h2>
-                          {catSecondary &&
-                            catSecondary.toLowerCase() !== catTitle.toLowerCase() && (
-                              <span className="text-xs font-display font-semibold tracking-wider text-[#71717A] uppercase">
-                                {catSecondary}
-                              </span>
-                            )}
-                        </div>
+                        <h2 className="text-lg sm:text-xl font-bold text-[#111113]">{catTitle}</h2>
                         {catSub && <p className="text-xs text-[#71717A] mt-0.5">{catSub}</p>}
                       </div>
                       <span className="font-mono-num text-sm font-bold text-[#111113] shrink-0 inline-flex items-center gap-1.5 whitespace-nowrap">
@@ -1007,12 +1024,12 @@ export function CustomerMenuView({
 
                     {filteredSauces.length > 0 ? (
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                        {filteredSauces.map((sauce, idx) => {
+                        {filteredSauces.map((sauce) => {
                           const meta = SAUCE_INGREDIENTS_META[sauce.id];
-                          const nameAr = stripSizeParens(sauce.nameAr);
-                          const nameEn = stripSizeParens(sauce.nameEn);
-                          const primary = lang === 'ar' ? nameAr : nameEn;
-                          const secondary = lang === 'ar' ? nameEn : nameAr;
+                          const sauceAllergen = SAUCE_ALLERGENS_META[sauce.id];
+                          const primary = formatDisplayName(
+                            stripSizeParens(lang === 'ar' ? sauce.nameAr : sauce.nameEn)
+                          );
 
                           return (
                             <article
@@ -1021,23 +1038,9 @@ export function CustomerMenuView({
                             >
                               <div>
                                 <div className="flex items-start justify-between gap-2">
-                                  <div className="min-w-0">
-                                    <h3 className="text-base font-bold text-[#111113] leading-snug flex items-center gap-2">
-                                      <bdi
-                                        dir="ltr"
-                                        className="inline-flex items-center justify-center min-w-[22px] h-5 px-1 rounded-md bg-[#F4F4F5] font-mono-num text-[11px] font-bold text-[#5C5C62] shrink-0"
-                                      >
-                                        {idx + 1}
-                                      </bdi>
-                                      <span className="truncate">{primary}</span>
-                                    </h3>
-                                    {secondary &&
-                                      secondary.toLowerCase() !== primary.toLowerCase() && (
-                                        <p className="text-xs font-display text-[#71717A] mt-0.5 ps-7">
-                                          {secondary}
-                                        </p>
-                                      )}
-                                  </div>
+                                  <h3 className="text-base font-bold text-[#111113] leading-snug min-w-0">
+                                    {primary}
+                                  </h3>
                                   <span className="font-mono-num text-[11px] text-[#71717A] whitespace-nowrap shrink-0 inline-flex items-center gap-1">
                                     <bdi dir="ltr">60</bdi>
                                     <span>{t(lang, 'ml')}</span>
@@ -1048,6 +1051,18 @@ export function CustomerMenuView({
                                   <p className="text-xs text-[#5C5C62] mt-2 leading-relaxed">
                                     {lang === 'ar' ? meta.ar : meta.en}
                                   </p>
+                                )}
+
+                                {sauceAllergen && (
+                                  <div className="mt-2 flex items-start gap-1.5 text-[11px] text-[#5C5C62]">
+                                    <AlertCircle className="w-3.5 h-3.5 text-[#111113] shrink-0 mt-0.5" />
+                                    <span>
+                                      <strong className="text-[#111113] font-semibold">
+                                        {lang === 'ar' ? 'الحساسية:' : 'Allergens:'}
+                                      </strong>{' '}
+                                      <span>{lang === 'ar' ? sauceAllergen.ar : sauceAllergen.en}</span>
+                                    </span>
+                                  </div>
                                 )}
                               </div>
 
@@ -1116,23 +1131,51 @@ export function CustomerMenuView({
               }
 
               const catProducts = filteredProducts.filter((p) => p.categoryId === category.id);
-              if (catProducts.length === 0) return null;
-
               const catTitle = formatTabLabel(lang === 'ar' ? category.nameAr : category.nameEn);
-              const catSecondary = formatTabLabel(
-                lang === 'ar' ? category.nameEn : category.nameAr
-              );
               const catSub = formatMenuDescription(
                 lang === 'ar' ? category.subtitleAr : category.subtitleEn,
-                lang
+                lang,
+                category.id
               );
+
+              if (catProducts.length === 0) {
+                if (
+                  category.id === 'cat_daily_special' &&
+                  !isSearching &&
+                  activeCategoryId === 'cat_daily_special'
+                ) {
+                  return (
+                    <section key={category.id} className="space-y-4">
+                      <div className="flex items-baseline justify-between gap-2 pb-2.5 border-b border-[#E6E6E8]">
+                        <div>
+                          <h2 className="text-lg sm:text-xl font-bold text-[#111113]">{catTitle}</h2>
+                          {catSub && <p className="text-xs text-[#71717A] mt-0.5">{catSub}</p>}
+                        </div>
+                      </div>
+                      <div className="bg-white border border-[#E6E6E8] rounded-2xl p-6 sm:p-8 text-center space-y-2">
+                        <p className="text-sm sm:text-base font-bold text-[#111113]">
+                          {lang === 'ar'
+                            ? 'ترقّبوا طبخة قيشا اليوم'
+                            : 'Stay tuned for Geesha’s Daily Special'}
+                        </p>
+                        <p className="text-xs sm:text-sm text-[#5C5C62] max-w-md mx-auto leading-relaxed">
+                          {lang === 'ar'
+                            ? 'يُحدّث هذا القسم يومياً بطبق خاص محضّر طازجاً بكمية محدودة — اسأل الشباك أو تابعنا لمعرفة طبق اليوم.'
+                            : 'This section is updated daily with a freshly prepared limited-quantity dish — check back soon or ask at the window.'}
+                        </p>
+                      </div>
+                    </section>
+                  );
+                }
+                return null;
+              }
 
               // 2. SIGNATURE CUP SECTION — Featured Official Photo + Live Interactive Choice Preview (24 SAR)
               if (category.id === 'cat_signature' && catProducts.length === 1) {
                 const sig = catProducts[0];
                 const sigPhoto = resolveProductPhoto(sig);
-                const sigTitle = lang === 'ar' ? sig.nameAr : sig.nameEn;
-                const sigSecondary = lang === 'ar' ? sig.nameEn : sig.nameAr;
+                const sigTitle = formatDisplayName(lang === 'ar' ? sig.nameAr : sig.nameEn);
+                const sigAllergen = PRODUCT_ALLERGENS_META[sig.id];
 
                 const sigCups = modifiers
                   .filter(
@@ -1164,14 +1207,14 @@ export function CustomerMenuView({
                 );
                 const comboCaption = [
                   activePreviewCup
-                    ? lang === 'ar'
-                      ? activePreviewCup.nameAr
-                      : activePreviewCup.nameEn
+                    ? formatDisplayName(
+                        lang === 'ar' ? activePreviewCup.nameAr : activePreviewCup.nameEn
+                      )
                     : '',
                   activePreviewBowl
-                    ? lang === 'ar'
-                      ? activePreviewBowl.nameAr
-                      : activePreviewBowl.nameEn
+                    ? formatDisplayName(
+                        lang === 'ar' ? activePreviewBowl.nameAr : activePreviewBowl.nameEn
+                      )
                     : '',
                 ]
                   .filter(Boolean)
@@ -1181,15 +1224,7 @@ export function CustomerMenuView({
                   <section key={category.id} className="space-y-4">
                     <div className="flex items-baseline justify-between gap-2 pb-2.5 border-b border-[#E6E6E8]">
                       <div>
-                        <div className="flex items-baseline gap-2 flex-wrap">
-                          <h2 className="text-lg sm:text-xl font-bold text-[#111113]">{catTitle}</h2>
-                          {catSecondary &&
-                            catSecondary.toLowerCase() !== catTitle.toLowerCase() && (
-                              <span className="text-xs font-display font-semibold tracking-wider text-[#71717A] uppercase">
-                                {catSecondary}
-                              </span>
-                            )}
-                        </div>
+                        <h2 className="text-lg sm:text-xl font-bold text-[#111113]">{catTitle}</h2>
                         {catSub && <p className="text-xs text-[#71717A] mt-0.5">{catSub}</p>}
                       </div>
                       {sig.price !== null && (
@@ -1206,16 +1241,18 @@ export function CustomerMenuView({
                         !sig.available ? 'opacity-65' : ''
                       }`}
                     >
-                      <div className="md:col-span-5 bg-[#F4F4F5] flex items-center justify-center px-4 pt-4 pb-12 min-h-[290px] md:min-h-[340px] relative overflow-hidden">
-                        <img
-                          src={activeCardPhotoSrc}
-                          alt={comboCaption ? `${sigTitle} — ${comboCaption}` : sigTitle}
-                          referrerPolicy="no-referrer"
-                          className="h-[265px] md:h-[310px] w-auto max-w-full object-contain rounded-xl transition-opacity duration-150"
-                        />
+                      <div className="md:col-span-5 bg-[#F4F4F5] flex flex-col items-center justify-center gap-3 p-4 relative">
+                        <div className="w-full flex items-center justify-center">
+                          <img
+                            src={activeCardPhotoSrc}
+                            alt={comboCaption ? `${sigTitle} — ${comboCaption}` : sigTitle}
+                            referrerPolicy="no-referrer"
+                            className="h-[270px] sm:h-[290px] md:h-[310px] w-auto max-w-full object-contain rounded-xl transition-opacity duration-150"
+                          />
+                        </div>
                         {comboCaption && (
-                          <div className="absolute inset-x-3 bottom-3 flex items-center justify-center pointer-events-none">
-                            <span className="px-3 py-1.5 rounded-lg bg-[#111113]/85 backdrop-blur-sm text-white text-[11px] font-semibold truncate max-w-full">
+                          <div className="w-full flex items-center justify-center">
+                            <span className="px-3 py-1.5 rounded-lg bg-[#111113] text-white text-[11px] font-semibold truncate max-w-full">
                               {comboCaption}
                             </span>
                           </div>
@@ -1236,12 +1273,6 @@ export function CustomerMenuView({
                               <h3 className="text-xl sm:text-2xl font-bold text-[#111113] leading-tight">
                                 {sigTitle}
                               </h3>
-                              {sigSecondary &&
-                                sigSecondary.toLowerCase() !== sigTitle.toLowerCase() && (
-                                  <p className="text-xs sm:text-sm font-display text-[#71717A] mt-0.5">
-                                    {sigSecondary}
-                                  </p>
-                                )}
                             </div>
                             {sig.price !== null && (
                               <div className="px-3.5 py-2 bg-[#111113] text-white rounded-xl font-mono-num text-xl font-bold shrink-0 leading-none inline-flex items-center gap-1.5">
@@ -1251,31 +1282,25 @@ export function CustomerMenuView({
                             )}
                           </div>
 
-                          <div className="text-xs sm:text-sm font-medium text-[#111113] tabular-nums flex items-center flex-wrap gap-2">
+                          <div className="text-xs sm:text-sm font-medium text-[#111113] tabular-nums flex items-center flex-wrap gap-1.5">
                             <span className="inline-flex items-center gap-1">
-                              <span>{lang === 'ar' ? 'الكاسة' : 'Cup'}</span>
+                              <span>{lang === 'ar' ? 'كوب' : 'Cup'}</span>
                               <bdi dir="ltr" className="font-mono-num">
                                 700
                               </bdi>
                               <span>{t(lang, 'ml')}</span>
                             </span>
                             <span aria-hidden="true" className="text-[#A1A1AA]">
-                              ·
+                              +
                             </span>
-                            <span className="inline-flex items-center gap-1">
-                              <span>{lang === 'ar' ? 'الصحن' : 'Bowl'}</span>
-                              <bdi dir="ltr" className="font-mono-num">
-                                500
-                              </bdi>
-                              <span>{t(lang, 'ml')}</span>
-                            </span>
+                            <span>{lang === 'ar' ? 'صحن' : 'Bowl'}</span>
                           </div>
 
-                          {/* Interactive Cup & Bowl Combo Selectors */}
+                          {/* Interactive Drink & Bowl Combo Selectors */}
                           <div className="pt-2.5 border-t border-[#F0F0F2] space-y-2.5 text-xs">
                             <div className="space-y-1.5">
                               <div className="font-semibold text-[#111113]">
-                                {lang === 'ar' ? 'اختر الكوب:' : 'Choose Cup:'}
+                                {lang === 'ar' ? 'اختر المشروب:' : 'Choose Drink:'}
                               </div>
                               <div className="flex flex-wrap gap-1.5">
                                 {sigCups.map((cup) => {
@@ -1294,7 +1319,7 @@ export function CustomerMenuView({
                                           : 'bg-[#FAFAFA] text-[#3F3F46] border-[#E6E6E8] hover:border-[#111113] hover:text-[#111113]'
                                       }`}
                                     >
-                                      {lang === 'ar' ? cup.nameAr : cup.nameEn}
+                                      {formatDisplayName(lang === 'ar' ? cup.nameAr : cup.nameEn)}
                                     </button>
                                   );
                                 })}
@@ -1322,17 +1347,29 @@ export function CustomerMenuView({
                                           : 'bg-[#FAFAFA] text-[#3F3F46] border-[#E6E6E8] hover:border-[#111113] hover:text-[#111113]'
                                       }`}
                                     >
-                                      {lang === 'ar' ? bowl.nameAr : bowl.nameEn}
+                                      {formatDisplayName(lang === 'ar' ? bowl.nameAr : bowl.nameEn)}
                                     </button>
                                   );
                                 })}
                               </div>
                             </div>
+
+                            {sigAllergen && (
+                              <div className="pt-1 flex items-start gap-1.5 text-[11px] text-[#5C5C62]">
+                                <AlertCircle className="w-3.5 h-3.5 text-[#111113] shrink-0 mt-0.5" />
+                                <span>
+                                  <strong className="text-[#111113] font-semibold">
+                                    {lang === 'ar' ? 'الحساسية:' : 'Allergens:'}
+                                  </strong>{' '}
+                                  <span>{lang === 'ar' ? sigAllergen.ar : sigAllergen.en}</span>
+                                </span>
+                              </div>
+                            )}
                           </div>
                         </div>
 
                         <div className="pt-3 border-t border-[#F0F0F2] flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-xs text-[#5C5C62] inline-flex items-center gap-1">
+                          <span className="text-xs text-[#5C5C62] inline-flex items-center flex-wrap gap-1">
                             <span>
                               {lang === 'ar' ? 'إضافة علبة صلصة (' : 'Extra sauce cup ('}
                             </span>
@@ -1371,15 +1408,7 @@ export function CustomerMenuView({
                 <section key={category.id} className="space-y-4">
                   <div className="flex items-baseline justify-between gap-2 pb-2.5 border-b border-[#E6E6E8]">
                     <div>
-                      <div className="flex items-baseline gap-2 flex-wrap">
-                        <h2 className="text-lg sm:text-xl font-bold text-[#111113]">{catTitle}</h2>
-                        {catSecondary &&
-                          catSecondary.toLowerCase() !== catTitle.toLowerCase() && (
-                            <span className="text-xs font-display font-semibold tracking-wider text-[#71717A] uppercase">
-                              {catSecondary}
-                            </span>
-                          )}
-                      </div>
+                      <h2 className="text-lg sm:text-xl font-bold text-[#111113]">{catTitle}</h2>
                       {catSub && <p className="text-xs text-[#71717A] mt-0.5">{catSub}</p>}
                     </div>
                     <span className="inline-flex items-center gap-1 text-xs text-[#71717A] tabular-nums shrink-0 whitespace-nowrap">
@@ -1401,8 +1430,9 @@ export function CustomerMenuView({
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
                     {catProducts.map((product) => {
                       const photo = resolveProductPhoto(product);
-                      const title = lang === 'ar' ? product.nameAr : product.nameEn;
-                      const secondary = lang === 'ar' ? product.nameEn : product.nameAr;
+                      const title = formatDisplayName(
+                        lang === 'ar' ? product.nameAr : product.nameEn
+                      );
                       const description = formatMenuDescription(
                         lang === 'ar' ? product.descriptionAr : product.descriptionEn,
                         lang,
@@ -1413,6 +1443,9 @@ export function CustomerMenuView({
                         product.price !== null &&
                         product.largePrice !== null &&
                         product.largePrice !== undefined;
+                      const singlePortion = !hasDualSize
+                        ? formatProductPortion(product, lang)
+                        : '';
                       const smallPortionLabel = hasDualSize
                         ? formatFoodSizeLabel(product.id, 'small', product.smallSizeLabel, lang)
                         : '';
@@ -1460,24 +1493,12 @@ export function CustomerMenuView({
                           <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-3.5">
                             <div>
                               <div className="flex items-start justify-between gap-2 mb-1">
-                                <div className="min-w-0">
-                                  <h3 className="text-lg font-bold text-[#111113] leading-snug">
-                                    {title}
-                                  </h3>
-                                  {secondary &&
-                                    secondary.toLowerCase() !== title.toLowerCase() && (
-                                      <p className="text-xs text-[#71717A] font-display mt-0.5">
-                                        {secondary}
-                                      </p>
-                                    )}
-                                </div>
-                                {product.volumeMl !== null && (
-                                  <span className="font-mono-num text-xs text-[#5C5C62] whitespace-nowrap shrink-0 mt-0.5 inline-flex items-center gap-1">
-                                    <bdi dir="ltr">
-                                      {product.volumeApprox ? '~' : ''}
-                                      {product.volumeMl}
-                                    </bdi>
-                                    <span>{t(lang, 'ml')}</span>
+                                <h3 className="text-lg font-bold text-[#111113] leading-snug min-w-0">
+                                  {title}
+                                </h3>
+                                {singlePortion && (
+                                  <span className="font-mono-num text-xs text-[#5C5C62] whitespace-nowrap shrink-0 mt-0.5">
+                                    {singlePortion}
                                   </span>
                                 )}
                               </div>
@@ -1491,11 +1512,13 @@ export function CustomerMenuView({
                               {hasFlavorChoice && (
                                 <p className="text-xs text-[#111113] font-medium mt-2">
                                   <span className="text-[#71717A] font-normal">
-                                    {lang === 'ar' ? 'النكهات:' : 'Flavors:'}
-                                  </span>{' '}
+                                    {lang === 'ar' ? 'النكهات: ' : 'Flavors: '}
+                                  </span>
                                   <span>
                                     {productFlavors
-                                      .map((f) => (lang === 'ar' ? f.nameAr : f.nameEn))
+                                      .map((f) =>
+                                        formatDisplayName(lang === 'ar' ? f.nameAr : f.nameEn)
+                                      )
                                       .join(' · ')}
                                   </span>
                                 </p>
@@ -1658,18 +1681,16 @@ export function CustomerMenuView({
 
                   {/* Official Caffeine / Energy Drinks Notice directly under Beverages */}
                   {isDrinksSection && (
-                    <div className="bg-white border border-[#111113] rounded-xl p-4 sm:p-5 flex items-start gap-3">
+                    <div className="w-full min-w-0 bg-white border border-[#111113] rounded-xl p-4 sm:p-5 flex items-start gap-3">
                       <AlertTriangle className="w-5 h-5 text-[#111113] shrink-0 mt-0.5" />
-                      <div className="space-y-1 text-xs sm:text-sm leading-relaxed">
+                      <div className="min-w-0 flex-1 space-y-1 text-xs sm:text-sm leading-relaxed break-words">
                         <div className="font-bold text-[#111113]">
-                          {lang === 'ar'
-                            ? 'تنبيه | IMPORTANT NOTICE'
-                            : 'IMPORTANT NOTICE | تنبيه'}
+                          {lang === 'ar' ? 'تنبيه مهم' : 'Important Notice'}
                         </div>
                         <p className="text-[#3F3F46]">
                           {lang === 'ar'
-                            ? 'بعض مشروباتنا تحتوي على الكافيين ومشروبات الطاقة (Energy Drinks). يرجى الانتباه عند الطلب، خاصّةً للأطفال والحوامل والأشخاص الحساسين للكافيين أو الذين يُنصحون بتجنب المنبهات.'
-                            : 'Some of our beverages contain caffeine and Energy Drinks. Please be mindful when ordering, especially for children, pregnant women, and individuals sensitive to caffeine or advised to avoid stimulants.'}
+                            ? 'بعض مشروباتنا تحتوي على الكافيين ومشروبات الطاقة. يرجى الانتباه عند الطلب، خاصّةً للأطفال والحوامل والأشخاص الحساسين للكافيين أو الذين يُنصحون بتجنب المنبهات.'
+                            : 'Some of our beverages contain caffeine and energy drinks. Please be mindful when ordering, especially for children, pregnant women, and individuals sensitive to caffeine or advised to avoid stimulants.'}
                         </p>
                       </div>
                     </div>
@@ -1679,7 +1700,10 @@ export function CustomerMenuView({
             })}
 
             {filteredProducts.length === 0 &&
-              (activeCategoryId !== 'cat_toppings' || filteredSauces.length === 0) && (
+              (isSearching
+                ? filteredSauces.length === 0
+                : activeCategoryId !== 'cat_daily_special' &&
+                  (activeCategoryId !== 'cat_toppings' || filteredSauces.length === 0)) && (
                 <div className="bg-white border border-[#E6E6E8] rounded-xl p-8 text-center">
                   <p className="text-sm text-[#5C5C62]">
                     {searchQuery.trim() ? t(lang, 'noSearchResults') : t(lang, 'emptyCategory')}
@@ -1687,15 +1711,13 @@ export function CustomerMenuView({
                 </div>
               )}
 
-            {/* Official Allergen Information Section (Verbatim from Geesha's Bite PDF) */}
+            {/* Official Allergen Information Section */}
             <section className="bg-white border border-[#E6E6E8] rounded-2xl p-5 sm:p-6 space-y-4">
               <div className="flex items-start gap-3 pb-3 border-b border-[#F0F0F2]">
                 <ShieldAlert className="w-5 h-5 text-[#111113] shrink-0 mt-0.5" />
-                <div>
+                <div className="min-w-0 flex-1">
                   <h2 className="text-base sm:text-lg font-bold text-[#111113]">
-                    {lang === 'ar'
-                      ? 'مسببات الحساسية | ALLERGEN INFORMATION'
-                      : 'ALLERGEN INFORMATION | مسببات الحساسية'}
+                    {lang === 'ar' ? 'مسببات الحساسية' : 'Allergen Information'}
                   </h2>
                   <p className="text-xs sm:text-sm text-[#5C5C62] mt-1">
                     {lang === 'ar'
@@ -1713,7 +1735,7 @@ export function CustomerMenuView({
                       aria-hidden="true"
                     />
                     <span className="font-medium">
-                      {lang === 'ar' ? `${item.ar} (${item.en})` : `${item.en} (${item.ar})`}
+                      {lang === 'ar' ? item.ar : item.en}
                     </span>
                   </li>
                 ))}
@@ -1722,160 +1744,178 @@ export function CustomerMenuView({
               <div className="pt-3 border-t border-[#F0F0F2] space-y-1 text-xs sm:text-sm text-[#5C5C62] leading-relaxed">
                 <p>
                   {lang === 'ar'
-                    ? 'قد تحتوي بعض المنتجات على آثار من مسببات الحساسية نتيجة التحضير في بيئة مشتركة. يرجى إبلاغنا مسبقاً في حال وجود أي حساسية غذائية قبل الطلب عبر الملاحظات أو التواصل المباشر أدناه.'
-                    : 'Some items may contain traces of allergens due to preparation in a shared kitchen environment. Please inform us in advance of any food allergies via order notes or our contact details below.'}
+                    ? hasAnyContactInfo
+                      ? 'قد تحتوي بعض المنتجات على آثار من مسببات الحساسية نتيجة التحضير في بيئة مشتركة. يرجى إبلاغنا مسبقاً في حال وجود أي حساسية غذائية قبل الطلب عبر الملاحظات أو التواصل المباشر أدناه.'
+                      : 'قد تحتوي بعض المنتجات على آثار من مسببات الحساسية نتيجة التحضير في بيئة مشتركة. يرجى إبلاغنا مسبقاً في حال وجود أي حساسية غذائية قبل الطلب عبر ملاحظات السلة أو عند الشباك.'
+                    : hasAnyContactInfo
+                    ? 'Some items may contain traces of allergens due to preparation in a shared kitchen environment. Please inform us in advance of any food allergies via order notes or our contact details below.'
+                    : 'Some items may contain traces of allergens due to preparation in a shared kitchen environment. Please inform us in advance of any food allergies via order notes or at the pickup window.'}
                 </p>
-                <p className="font-semibold text-[#111113] pt-0.5" dir="ltr">
-                  Your safety matters to us!
+                <p className="font-semibold text-[#111113] pt-0.5">
+                  {lang === 'ar' ? 'سلامتكم تهمّنا!' : 'Your safety matters to us!'}
                 </p>
               </div>
             </section>
 
-            {/* Contact, Location, Working Hours & Social Section */}
-            <section
-              id="contact-info"
-              className="bg-white border border-[#E6E6E8] rounded-2xl p-5 sm:p-6 space-y-4"
-            >
-              <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#F0F0F2]">
-                <div>
-                  <h2 className="text-base sm:text-lg font-bold text-[#111113]">
-                    {lang === 'ar'
-                      ? 'التواصل والموقع وساعات العمل'
-                      : 'Contact, Location & Hours'}
-                  </h2>
-                  <p className="text-xs text-[#5C5C62] mt-0.5">
-                    {lang === 'ar'
-                      ? 'نسعد بخدمتكم واستقبال ملاحظاتكم أو استفسارات الحساسية الغذائية.'
-                      : 'Happy to serve you and assist with orders or food allergy questions.'}
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs sm:text-sm">
-                {/* Location & Maps */}
-                <div className="rounded-xl bg-[#FAFAFA] border border-[#E6E6E8] p-4 space-y-2">
-                  <div className="flex items-center gap-2 font-bold text-[#111113]">
-                    <MapPin className="w-4 h-4 shrink-0" />
-                    <span>{lang === 'ar' ? 'موقع الفود ترك' : 'Food Truck Location'}</span>
-                  </div>
-                  <p className="text-[#3F3F46] leading-relaxed">{locationText}</p>
-                  {mapsUrl && (
-                    <a
-                      href={mapsUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 text-xs font-bold text-[#111113] underline underline-offset-4 hover:opacity-75 pt-0.5"
-                    >
-                      <span>{lang === 'ar' ? 'افتح في خرائط قوقل' : 'Open in Google Maps'}</span>
-                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                    </a>
-                  )}
-                </div>
-
-                {/* Working Hours */}
-                <div className="rounded-xl bg-[#FAFAFA] border border-[#E6E6E8] p-4 space-y-2">
-                  <div className="flex items-center gap-2 font-bold text-[#111113]">
-                    <Clock className="w-4 h-4 shrink-0" />
-                    <span>{lang === 'ar' ? 'ساعات العمل' : 'Working Hours'}</span>
-                  </div>
-                  <p className="text-[#3F3F46] leading-relaxed">{workingHoursText}</p>
-                </div>
-
-                {/* Phone & WhatsApp */}
-                <div className="rounded-xl bg-[#FAFAFA] border border-[#E6E6E8] p-4 space-y-2">
-                  <div className="flex items-center gap-2 font-bold text-[#111113]">
-                    <Phone className="w-4 h-4 shrink-0" />
-                    <span>{lang === 'ar' ? 'تواصل معنا' : 'Contact Us'}</span>
-                  </div>
-                  {contactPhone || whatsappHref ? (
-                    <div className="space-y-2">
-                      {contactPhone && (
-                        <div>
-                          <a
-                            href={`tel:${contactPhone.replace(/\s+/g, '')}`}
-                            className="inline-flex items-center gap-1.5 font-mono-num font-semibold text-[#111113] hover:underline"
-                          >
-                            <bdi dir="ltr">{contactPhone}</bdi>
-                          </a>
-                        </div>
-                      )}
-                      {whatsappHref && (
-                        <a
-                          href={whatsappHref}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg transition-colors"
-                        >
-                          <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-                          <span>{lang === 'ar' ? 'تواصل عبر واتساب' : 'Chat on WhatsApp'}</span>
-                        </a>
-                      )}
-                    </div>
-                  ) : (
-                    <p className="text-[#5C5C62] leading-relaxed">
+            {/* Contact, Location, Working Hours & Social Section — rendered ONLY with real data */}
+            {hasAnyContactInfo && (
+              <section
+                id="contact-info"
+                className="bg-white border border-[#E6E6E8] rounded-2xl p-5 sm:p-6 space-y-4"
+              >
+                <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#F0F0F2]">
+                  <div>
+                    <h2 className="text-base sm:text-lg font-bold text-[#111113]">
                       {lang === 'ar'
-                        ? 'يمكنك إبلاغنا مباشرة عند شباك الفود ترك أو كتابة ملاحظتك في السلة قبل إرسال الطلب.'
-                        : 'Speak with our team directly at the food truck window or add a note in your order bag.'}
+                        ? 'التواصل والموقع وساعات العمل'
+                        : 'Contact, Location & Hours'}
+                    </h2>
+                    <p className="text-xs text-[#5C5C62] mt-0.5">
+                      {lang === 'ar'
+                        ? 'نسعد بخدمتكم واستقبال ملاحظاتكم أو استفسارات الحساسية الغذائية.'
+                        : 'Happy to serve you and assist with orders or food allergy questions.'}
                     </p>
-                  )}
+                  </div>
                 </div>
-              </div>
 
-              {hasSocialLinks && (
-                <div className="pt-3 border-t border-[#F0F0F2] flex flex-wrap items-center gap-2 text-xs">
-                  <span className="font-semibold text-[#5C5C62] me-1">
-                    {lang === 'ar' ? 'تابعنا:' : 'Follow us:'}
-                  </span>
-                  {instagramHandle && (
-                    <a
-                      href={`https://instagram.com/${encodeURIComponent(instagramHandle)}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E6E6E8] bg-[#FAFAFA] hover:border-[#111113] font-semibold text-[#111113] transition-colors"
-                    >
-                      <span>Instagram</span>
-                      <bdi dir="ltr" className="text-[#5C5C62]">
-                        @{instagramHandle}
-                      </bdi>
-                    </a>
-                  )}
-                  {tiktokHandle && (
-                    <a
-                      href={`https://tiktok.com/@${encodeURIComponent(tiktokHandle)}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E6E6E8] bg-[#FAFAFA] hover:border-[#111113] font-semibold text-[#111113] transition-colors"
-                    >
-                      <span>TikTok</span>
-                      <bdi dir="ltr" className="text-[#5C5C62]">
-                        @{tiktokHandle}
-                      </bdi>
-                    </a>
-                  )}
-                  {snapchatHandle && (
-                    <a
-                      href={`https://www.snapchat.com/add/${encodeURIComponent(snapchatHandle)}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E6E6E8] bg-[#FAFAFA] hover:border-[#111113] font-semibold text-[#111113] transition-colors"
-                    >
-                      <span>Snapchat</span>
-                      <bdi dir="ltr" className="text-[#5C5C62]">
-                        @{snapchatHandle}
-                      </bdi>
-                    </a>
-                  )}
-                </div>
-              )}
-            </section>
+                {infoCardCount > 0 && (
+                  <div
+                    className={`grid grid-cols-1 gap-4 text-xs sm:text-sm ${
+                      infoCardCount === 3
+                        ? 'md:grid-cols-3'
+                        : infoCardCount === 2
+                        ? 'md:grid-cols-2'
+                        : ''
+                    }`}
+                  >
+                    {/* Location & Maps */}
+                    {hasLocationCard && (
+                      <div className="rounded-xl bg-[#FAFAFA] border border-[#E6E6E8] p-4 space-y-2">
+                        <div className="flex items-center gap-2 font-bold text-[#111113]">
+                          <MapPin className="w-4 h-4 shrink-0" />
+                          <span>{lang === 'ar' ? 'موقع الفود ترك' : 'Food Truck Location'}</span>
+                        </div>
+                        {locationText && (
+                          <p className="text-[#3F3F46] leading-relaxed">{locationText}</p>
+                        )}
+                        {mapsUrl && (
+                          <a
+                            href={mapsUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 text-xs font-bold text-[#111113] underline underline-offset-4 hover:opacity-75 pt-0.5"
+                          >
+                            <span>
+                              {lang === 'ar' ? 'افتح في خرائط قوقل' : 'Open in Google Maps'}
+                            </span>
+                            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                          </a>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Working Hours */}
+                    {hasHoursCard && (
+                      <div className="rounded-xl bg-[#FAFAFA] border border-[#E6E6E8] p-4 space-y-2">
+                        <div className="flex items-center gap-2 font-bold text-[#111113]">
+                          <Clock className="w-4 h-4 shrink-0" />
+                          <span>{lang === 'ar' ? 'ساعات العمل' : 'Working Hours'}</span>
+                        </div>
+                        <p className="text-[#3F3F46] leading-relaxed">{workingHoursText}</p>
+                      </div>
+                    )}
+
+                    {/* Phone & WhatsApp */}
+                    {hasContactCard && (
+                      <div className="rounded-xl bg-[#FAFAFA] border border-[#E6E6E8] p-4 space-y-2">
+                        <div className="flex items-center gap-2 font-bold text-[#111113]">
+                          <Phone className="w-4 h-4 shrink-0" />
+                          <span>{lang === 'ar' ? 'تواصل معنا' : 'Contact Us'}</span>
+                        </div>
+                        <div className="space-y-2">
+                          {contactPhone && (
+                            <div>
+                              <a
+                                href={`tel:${contactPhone.replace(/\s+/g, '')}`}
+                                className="inline-flex items-center gap-1.5 font-mono-num font-semibold text-[#111113] hover:underline"
+                              >
+                                <bdi dir="ltr">{contactPhone}</bdi>
+                              </a>
+                            </div>
+                          )}
+                          {whatsappHref && (
+                            <a
+                              href={whatsappHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg transition-colors"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                              <span>{lang === 'ar' ? 'تواصل عبر واتساب' : 'Chat on WhatsApp'}</span>
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {hasSocialLinks && (
+                  <div className="pt-3 border-t border-[#F0F0F2] flex flex-wrap items-center gap-2 text-xs">
+                    <span className="font-semibold text-[#5C5C62] me-1">
+                      {lang === 'ar' ? 'تابعنا:' : 'Follow us:'}
+                    </span>
+                    {instagramHandle && (
+                      <a
+                        href={`https://instagram.com/${encodeURIComponent(instagramHandle)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E6E6E8] bg-[#FAFAFA] hover:border-[#111113] font-semibold text-[#111113] transition-colors"
+                      >
+                        <span>{lang === 'ar' ? 'إنستغرام' : 'Instagram'}</span>
+                        <bdi dir="ltr" className="text-[#5C5C62]">
+                          @{instagramHandle}
+                        </bdi>
+                      </a>
+                    )}
+                    {tiktokHandle && (
+                      <a
+                        href={`https://tiktok.com/@${encodeURIComponent(tiktokHandle)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E6E6E8] bg-[#FAFAFA] hover:border-[#111113] font-semibold text-[#111113] transition-colors"
+                      >
+                        <span>{lang === 'ar' ? 'تيك توك' : 'TikTok'}</span>
+                        <bdi dir="ltr" className="text-[#5C5C62]">
+                          @{tiktokHandle}
+                        </bdi>
+                      </a>
+                    )}
+                    {snapchatHandle && (
+                      <a
+                        href={`https://www.snapchat.com/add/${encodeURIComponent(snapchatHandle)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E6E6E8] bg-[#FAFAFA] hover:border-[#111113] font-semibold text-[#111113] transition-colors"
+                      >
+                        <span>{lang === 'ar' ? 'سناب شات' : 'Snapchat'}</span>
+                        <bdi dir="ltr" className="text-[#5C5C62]">
+                          @{snapchatHandle}
+                        </bdi>
+                      </a>
+                    )}
+                  </div>
+                )}
+              </section>
+            )}
           </>
         )}
       </main>
 
       {/* Clean Menu Footer */}
       <footer
-        className={`py-6 px-4 text-center text-xs text-[#71717A] border-t border-[#ECECEE] bg-white space-y-1.5 ${
-          hasBothBottomBars ? 'pb-36' : hasAnyBottomBar ? 'pb-24' : ''
+        className={`pt-6 px-4 text-center text-xs text-[#71717A] border-t border-[#ECECEE] bg-white space-y-1.5 ${
+          hasBothBottomBars ? 'pb-44' : hasAnyBottomBar ? 'pb-28' : 'pb-10'
         }`}
       >
         <div className="font-semibold text-[#111113]">{t(lang, 'brandFull')}</div>
@@ -1928,7 +1968,7 @@ export function CustomerMenuView({
 
       {/* Persistent Sticky Bottom Bar: Active Order Tracking NEVER disappears when adding a new cart */}
       {hasAnyBottomBar && (
-        <div className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-[#E6E6E8] px-4 py-2.5">
+        <div className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-[#E6E6E8] px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
           <div className="max-w-5xl mx-auto space-y-2">
             {/* Live Order Tracker Strip (Always visible while customer has an active order) */}
             {activeReceipt && (

@@ -94,6 +94,11 @@ import { PrintableMenuModal } from './PrintableMenuModal';
 import { AdminOrdersPanel } from './AdminOrdersPanel';
 import { AdminSalesSummary } from './AdminSalesSummary';
 import { AdminLoyaltyPanel } from './AdminLoyaltyPanel';
+import {
+  formatDisplayName,
+  formatFoodSizeLabel,
+  formatProductPortion,
+} from '../lib/formatters';
 
 type AdminTab =
   | 'orders'
@@ -417,7 +422,9 @@ export function AdminDashboard({
         if (!q) return true;
         return (
           p.nameAr.toLowerCase().includes(q) ||
-          p.nameEn.toLowerCase().includes(q)
+          p.nameEn.toLowerCase().includes(q) ||
+          formatDisplayName(p.nameAr).toLowerCase().includes(q) ||
+          formatDisplayName(p.nameEn).toLowerCase().includes(q)
         );
       })
       .sort((a, b) => {
@@ -1372,7 +1379,7 @@ export function AdminDashboard({
             </button>
             <button
               type="button"
-              onClick={() => onNavigate('qr')}
+              onClick={() => onNavigate('menu')}
               className="w-full inline-flex items-center gap-2.5 px-3.5 py-2 rounded-lg text-sm font-medium text-[#5C5C62] hover:bg-[#F3F3F5] hover:text-[#111113] transition-colors cursor-pointer"
             >
               <QrCode className="w-4 h-4 shrink-0" />
@@ -1686,6 +1693,11 @@ export function AdminDashboard({
                     </option>
                   ))}
                 </select>
+                <span className="text-xs text-[#5C5C62] font-medium tabular-nums px-1">
+                  {lang === 'ar'
+                    ? `عرض ${filteredProducts.length} من أصل ${products.length} منتج`
+                    : `Showing ${filteredProducts.length} of ${products.length} items`}
+                </span>
               </div>
 
               <button
@@ -1711,73 +1723,111 @@ export function AdminDashboard({
                           <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
                         </span>
                       </th>
-                      <th className="py-3 px-3 text-start font-semibold">{t(lang, 'ml')}</th>
+                      <th className="py-3 px-3 text-start font-semibold">
+                        {lang === 'ar' ? 'الحجم / الكمية' : 'Size / Portion'}
+                      </th>
                       <th className="py-3 px-3 text-start font-semibold">{t(lang, 'available')}</th>
                       <th className="py-3 px-3 text-start font-semibold">{t(lang, 'approved')}</th>
                       <th className="py-3 px-4 text-end font-semibold"> </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#F0F0F2]">
-                    {filteredProducts.map((prod) => {
-                      const cat = categories.find((c) => c.id === prod.categoryId);
-                      const sameCatProds = products
-                        .filter((p) => p.categoryId === prod.categoryId)
-                        .sort((a, b) => a.sortOrder - b.sortOrder);
-                      const idxInCat = sameCatProds.findIndex((p) => p.id === prod.id);
+                    {filteredProducts.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="py-10 px-4 text-center space-y-2">
+                          <div className="text-sm font-semibold text-[#111113]">
+                            {lang === 'ar'
+                              ? 'لا توجد منتجات مطابقة للبحث أو القسم المحدد'
+                              : 'No products match the selected filter or search'}
+                          </div>
+                          {(productSearch.trim() || productCatFilter !== 'all') && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setProductSearch('');
+                                setProductCatFilter('all');
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold bg-[#FAFAFA] hover:bg-[#111113] hover:text-white text-[#111113] border border-[#E6E6E8] hover:border-[#111113] rounded-lg transition-colors cursor-pointer"
+                            >
+                              {lang === 'ar' ? 'عرض جميع المنتجات' : 'Show All Products'}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredProducts.map((prod) => {
+                        const cat = categories.find((c) => c.id === prod.categoryId);
+                        const sameCatProds = products
+                          .filter((p) => p.categoryId === prod.categoryId)
+                          .sort((a, b) => a.sortOrder - b.sortOrder);
+                        const idxInCat = sameCatProds.findIndex((p) => p.id === prod.id);
+                        const hasDualSize =
+                          prod.price !== null &&
+                          prod.largePrice !== null &&
+                          prod.largePrice !== undefined;
+                        const portionText = hasDualSize
+                          ? `${formatFoodSizeLabel(
+                              prod.id,
+                              'small',
+                              prod.smallSizeLabel,
+                              lang
+                            )} / ${formatFoodSizeLabel(
+                              prod.id,
+                              'large',
+                              prod.largeSizeLabel,
+                              lang
+                            )}`
+                          : formatProductPortion(prod, lang) || '—';
 
-                      return (
-                        <tr key={prod.id} className="hover:bg-[#FAFAFA] transition-colors">
-                          <td className="py-3 px-4">
-                            <div className="flex items-center gap-3">
-                              <div className="w-12 h-10 rounded-md overflow-hidden border border-[#E6E6E8] shrink-0">
-                                <ProductImage
-                                  src={prod.imageUrl}
-                                  alt={prod.nameAr}
-                                  isPlaceholder={prod.isPlaceholderImage}
-                                  lang={lang}
-                                  compact
-                                  className="w-full h-full"
-                                />
-                              </div>
-                              <div className="min-w-0">
-                                <div className="font-semibold text-[#111113] truncate">
-                                  {lang === 'ar' ? prod.nameAr : prod.nameEn}
+                        return (
+                          <tr key={prod.id} className="hover:bg-[#FAFAFA] transition-colors">
+                            <td className="py-3 px-4">
+                              <div className="flex items-center gap-3">
+                                <div className="w-12 h-10 rounded-md overflow-hidden border border-[#E6E6E8] shrink-0">
+                                  <ProductImage
+                                    src={prod.imageUrl}
+                                    alt={formatDisplayName(prod.nameAr)}
+                                    isPlaceholder={prod.isPlaceholderImage}
+                                    lang={lang}
+                                    compact
+                                    className="w-full h-full"
+                                  />
                                 </div>
-                                <div className="text-xs text-[#71717A] truncate">
-                                  {lang === 'ar' ? prod.nameEn : prod.nameAr}
-                                  {prod.needsNameReview && (
-                                    <span className="text-[#111113] font-medium ms-1.5">
-                                      · {t(lang, 'fieldNeedsNameReview')}
-                                    </span>
-                                  )}
+                                <div className="min-w-0">
+                                  <div className="font-semibold text-[#111113] truncate">
+                                    {formatDisplayName(lang === 'ar' ? prod.nameAr : prod.nameEn)}
+                                  </div>
+                                  <div className="text-xs text-[#71717A] truncate">
+                                    {formatDisplayName(lang === 'ar' ? prod.nameEn : prod.nameAr)}
+                                    {prod.needsNameReview && (
+                                      <span className="text-[#111113] font-medium ms-1.5">
+                                        · {t(lang, 'fieldNeedsNameReview')}
+                                      </span>
+                                    )}
+                                  </div>
                                 </div>
                               </div>
-                            </div>
-                          </td>
-                          <td className="py-3 px-3 text-xs text-[#5C5C62] whitespace-nowrap">
-                            {cat ? (lang === 'ar' ? cat.nameAr : cat.nameEn) : '—'}
-                          </td>
-                          <td className="py-3 px-3 font-mono-num font-semibold text-[#111113] whitespace-nowrap">
-                            {prod.price !== null ? (
-                              <span className="inline-flex items-center gap-1">
-                                <span>
-                                  {prod.largePrice !== null && prod.largePrice !== undefined
-                                    ? `${prod.price} / ${prod.largePrice}`
-                                    : prod.price}
+                            </td>
+                            <td className="py-3 px-3 text-xs text-[#5C5C62] whitespace-nowrap">
+                              {cat ? (lang === 'ar' ? cat.nameAr : cat.nameEn) : '—'}
+                            </td>
+                            <td className="py-3 px-3 font-mono-num font-semibold text-[#111113] whitespace-nowrap">
+                              {prod.price !== null ? (
+                                <span className="inline-flex items-center gap-1">
+                                  <span>
+                                    {prod.largePrice !== null && prod.largePrice !== undefined
+                                      ? `${prod.price} / ${prod.largePrice}`
+                                      : prod.price}
+                                  </span>
+                                  <SaudiRiyalSymbol className="h-[0.9em] w-auto text-[#5C5C62]" />
                                 </span>
-                                <SaudiRiyalSymbol className="h-[0.9em] w-auto text-[#5C5C62]" />
-                              </span>
-                            ) : (
-                              t(lang, 'priceUnspecified')
-                            )}
-                          </td>
-                          <td className="py-3 px-3 font-mono-num text-xs text-[#5C5C62] whitespace-nowrap">
-                            {prod.smallSizeLabel && prod.largeSizeLabel
-                              ? `${prod.smallSizeLabel} / ${prod.largeSizeLabel}`
-                              : prod.volumeMl !== null
-                              ? `${prod.volumeApprox ? '~' : ''}${prod.volumeMl} ml`
-                              : '—'}
-                          </td>
+                              ) : (
+                                t(lang, 'priceUnspecified')
+                              )}
+                            </td>
+                            <td className="py-3 px-3 font-mono-num text-xs text-[#5C5C62] whitespace-nowrap">
+                              {portionText}
+                            </td>
                           <td className="py-3 px-3 whitespace-nowrap">
                             <button
                               type="button"
@@ -1878,7 +1928,7 @@ export function AdminDashboard({
                           </td>
                         </tr>
                       );
-                    })}
+                    }))}
                   </tbody>
                 </table>
               </div>
@@ -1905,7 +1955,25 @@ export function AdminDashboard({
 
             <div className="bg-white border border-[#E6E6E8] rounded-xl divide-y divide-[#F0F0F2]">
               {categories.map((cat, idx) => {
-                const count = products.filter((p) => p.categoryId === cat.id).length;
+                const isToppingsCat = cat.id === 'cat_toppings';
+                const count = isToppingsCat
+                  ? modifiers.filter((m) => m.type === 'topping').length
+                  : products.filter((p) => p.categoryId === cat.id).length;
+                const countUnit = isToppingsCat
+                  ? lang === 'ar'
+                    ? count >= 3 && count <= 10
+                      ? 'صلصات'
+                      : 'صلصة'
+                    : count === 1
+                    ? 'sauce'
+                    : 'sauces'
+                  : lang === 'ar'
+                  ? count >= 3 && count <= 10
+                    ? 'منتجات'
+                    : 'منتج'
+                  : count === 1
+                  ? 'item'
+                  : 'items';
                 return (
                   <div
                     key={cat.id}
@@ -1924,7 +1992,7 @@ export function AdminDashboard({
                         </div>
                         <div className="text-xs text-[#5C5C62] mt-0.5">
                           <span className="tabular-nums">
-                            {count} {lang === 'ar' ? 'منتج' : 'items'}
+                            {count} {countUnit}
                           </span>
                           {' · '}
                           <span className={cat.visible ? 'text-[#111113] font-medium' : 'text-[#71717A]'}>
@@ -2183,7 +2251,7 @@ export function AdminDashboard({
         {/* TAB 4: QR MENU & PRINT STUDIO */}
         {/* ================================================================= */}
         {activeTab === 'qr' && (
-          <QrStudioPanel lang={lang} onOpenQrMenu={() => onNavigate('qr')} />
+          <QrStudioPanel lang={lang} onOpenQrMenu={() => onNavigate('menu')} />
         )}
 
         {/* ================================================================= */}

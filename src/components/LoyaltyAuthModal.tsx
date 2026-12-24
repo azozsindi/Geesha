@@ -209,14 +209,14 @@ export function LoyaltyAuthModal({
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>
                 {lang === 'ar'
-                  ? 'محصور على «كوب قيشا» فقط (5 أكواب + السادس مجاناً)'
-                  : 'Exclusive to Signature Cup (5 cups + 6th free)'}
+                  ? 'الأختام على «كوب قيشا» فقط (5 أكواب + السادس مجاناً)'
+                  : 'Stamps on Signature Cup only (5 cups + 6th free)'}
               </span>
             </div>
             <p className="text-[#5C5C62]">
               {lang === 'ar'
-                ? 'سجّل دخولك برقم جوالك عبر رسالة تحقق سريعة (SMS) ليتم احتساب أختام كوب قيشا تلقائياً بعد استلام كل طلب.'
-                : 'Sign in with a quick SMS code to automatically earn stamps on every Signature Cup you pick up.'}
+                ? 'سجّل دخولك برقم جوالك عبر رسالة تحقق سريعة (SMS) لتُضاف أختام كوب قيشا تلقائياً عند تأكيد تسليم كل طلب.'
+                : 'Sign in with a quick SMS code so Signature Cup stamps are credited automatically when pickup is confirmed.'}
             </p>
           </div>
 

@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import {
+  buildDailySpecialCategory,
   buildDefaultCategories,
   buildDefaultModifiers,
   buildDefaultProducts,
@@ -67,6 +68,7 @@ interface MenuStore {
   publishedProducts: MenuProduct[];
   publishedModifiers: MenuModifier[];
   settings: MenuSettings;
+  dailySpecialSeeded?: boolean;
 }
 
 interface AuthedRequest extends Request {
@@ -677,7 +679,49 @@ function buildInitialMenuStore(): MenuStore {
     publishedProducts: structuredClone(products),
     publishedModifiers: structuredClone(modifiers),
     settings,
+    dailySpecialSeeded: true,
   };
+}
+
+function ensureDailySpecialCategory(store: MenuStore): boolean {
+  if (store.dailySpecialSeeded) return false;
+  const now = new Date().toISOString();
+
+  const injectInto = (list: MenuCategory[]): void => {
+    if (!Array.isArray(list)) return;
+    const exists = list.some(
+      (c) => c.id === 'cat_daily_special' || c.nameAr.includes('طبخة قيشا')
+    );
+    if (exists) return;
+
+    const snacksCat = list.find((c) => c.id === 'cat_snacks');
+    const toppingsIdx = list.findIndex((c) => c.id === 'cat_toppings');
+    const targetOrder = snacksCat ? snacksCat.sortOrder + 1 : 4;
+
+    for (const c of list) {
+      if (c.sortOrder >= targetOrder) {
+        c.sortOrder += 1;
+      }
+    }
+
+    const dailyCat: MenuCategory = {
+      ...buildDailySpecialCategory('admin'),
+      sortOrder: targetOrder,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    if (toppingsIdx !== -1) {
+      list.splice(toppingsIdx, 0, dailyCat);
+    } else {
+      list.push(dailyCat);
+    }
+  };
+
+  injectInto(store.categories);
+  injectInto(store.publishedCategories);
+  store.dailySpecialSeeded = true;
+  return true;
 }
 
 let cachedStore: MenuStore | null = null;
@@ -713,18 +757,29 @@ function readMenuStoreFromDisk(): MenuStore {
 }
 
 async function loadMenuStore(): Promise<MenuStore> {
+  let store: MenuStore | null = null;
   if (isRemoteStoreConfigured()) {
     try {
       const remote = await remoteStoreGetJson<MenuStore>(MENU_KV_KEY);
       if (remote && Array.isArray(remote.categories) && Array.isArray(remote.products) && remote.settings) {
         cachedStore = remote;
-        return remote;
+        store = remote;
       }
     } catch {
       // Fall back to local store if remote store transiently fails
     }
   }
-  return readMenuStoreFromDisk();
+  if (!store) {
+    store = readMenuStoreFromDisk();
+  }
+  if (ensureDailySpecialCategory(store)) {
+    try {
+      await persistMenuStore(store);
+    } catch {
+      // Non-fatal if persistence transiently fails
+    }
+  }
+  return store;
 }
 
 async function persistMenuStore(store: MenuStore): Promise<void> {
@@ -1963,16 +2018,33 @@ export function createApiApp(): Express {
       let sizeLabel: string | undefined;
       let basePrice = product.price ?? 0;
 
+      const resolveFoodDefaultSize = (pid: string, sz: 'small' | 'large'): string => {
+        if (pid === 'prod_snack_pancake') return sz === 'large' ? '12 قطعة' : '8 قطع';
+        if (pid === 'prod_snack_fries') return sz === 'large' ? '~220 جم' : '~150 جم';
+        if (pid === 'prod_snack_lahoh') return sz === 'large' ? '~250 جم' : '~180 جم';
+        return sz === 'large' ? '~250 جم' : '~180 جم';
+      };
+
+      const cleanSizeLabel = (raw: string | undefined, pid: string, sz: 'small' | 'large'): string => {
+        const trimmed = (raw || '').trim();
+        if (!trimmed || /oz/i.test(trimmed)) {
+          return resolveFoodDefaultSize(pid, sz);
+        }
+        return trimmed;
+      };
+
       if (hasDualSize) {
         if (entry.size === 'large') {
           resolvedSize = 'large';
-          sizeLabel = product.largeSizeLabel || '26 oz';
+          sizeLabel = cleanSizeLabel(product.largeSizeLabel, product.id, 'large');
           basePrice = product.largePrice ?? basePrice;
         } else {
           resolvedSize = 'small';
-          sizeLabel = product.smallSizeLabel || '20 oz';
+          sizeLabel = cleanSizeLabel(product.smallSizeLabel, product.id, 'small');
           basePrice = product.price ?? 0;
         }
+      } else if (product.id === 'prod_special_cheesecake') {
+        sizeLabel = 'قطعة (~180 جم)';
       } else if (product.volumeMl !== null) {
         sizeLabel = `${product.volumeApprox ? '~' : ''}${product.volumeMl} ml`;
       }
