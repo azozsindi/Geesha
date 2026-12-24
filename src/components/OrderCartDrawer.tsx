@@ -34,6 +34,7 @@ import { useEscapeKey } from '../lib/useEscapeKey';
 import {
   formatDisplayName,
   formatFoodSizeLabel,
+  maskSaudiPhone,
   normalizeSaudiPhone,
 } from '../lib/formatters';
 
@@ -651,13 +652,13 @@ export function OrderCartDrawer({
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[#5C5C62]">{lang === 'ar' ? 'الجوال' : 'Phone'}</span>
                   <bdi className="font-mono-num font-medium text-[#111113]" dir="ltr">
-                    {activeReceipt.order.customerPhone}
+                    {maskSaudiPhone(activeReceipt.order.customerPhone)}
                   </bdi>
                 </div>
               )}
               {activeReceipt.order.notes && (
                 <div className="pt-1 text-xs text-[#5C5C62]">
-                  <span className="font-semibold text-[#111113]">
+                  <span className="font-semibold text-[#111113] me-1">
                     {lang === 'ar' ? 'ملاحظات:' : 'Notes:'}
                   </span>{' '}
                   <span>{activeReceipt.order.notes}</span>
@@ -707,7 +708,7 @@ export function OrderCartDrawer({
                                   : lang === 'ar'
                                   ? 'النكهة:'
                                   : 'Flavor:'}
-                              </span>
+                              </span>{' '}
                               <span className="font-medium text-[#3F3F46]">
                                 {formatDisplayName(
                                   lang === 'ar' ? line.cupChoice.nameAr : line.cupChoice.nameEn
@@ -718,7 +719,7 @@ export function OrderCartDrawer({
                           {line.cupChoice && line.bowlChoice && <span aria-hidden="true">·</span>}
                           {line.bowlChoice && (
                             <span className="inline-flex items-center gap-1">
-                              <span>{lang === 'ar' ? 'الصحن:' : 'Bowl:'}</span>
+                              <span>{lang === 'ar' ? 'الصحن:' : 'Bowl:'}</span>{' '}
                               <span className="font-medium text-[#3F3F46]">
                                 {formatDisplayName(
                                   lang === 'ar' ? line.bowlChoice.nameAr : line.bowlChoice.nameEn
@@ -730,7 +731,7 @@ export function OrderCartDrawer({
                       )}
                       {line.extraSauces && line.extraSauces.length > 0 && (
                         <div className="text-xs text-[#5C5C62] mt-0.5">
-                          <span>{lang === 'ar' ? 'صلصات:' : 'Sauces:'}</span>{' '}
+                          <span className="me-1">{lang === 'ar' ? 'صلصات:' : 'Sauces:'}</span>{' '}
                           <span>
                             {line.extraSauces
                               .map((s) =>
@@ -888,7 +889,7 @@ export function OrderCartDrawer({
                                     : lang === 'ar'
                                     ? 'النكهة:'
                                     : 'Flavor:'}
-                                </span>
+                                </span>{' '}
                                 <span className="font-medium text-[#3F3F46]">
                                   {formatDisplayName(
                                     lang === 'ar' ? item.cupChoice.nameAr : item.cupChoice.nameEn
@@ -899,7 +900,7 @@ export function OrderCartDrawer({
                             {item.cupChoice && item.bowlChoice && <span aria-hidden="true">·</span>}
                             {item.bowlChoice && (
                               <span className="inline-flex items-center gap-1">
-                                <span>{lang === 'ar' ? 'الصحن:' : 'Bowl:'}</span>
+                                <span>{lang === 'ar' ? 'الصحن:' : 'Bowl:'}</span>{' '}
                                 <span className="font-medium text-[#3F3F46]">
                                   {formatDisplayName(
                                     lang === 'ar' ? item.bowlChoice.nameAr : item.bowlChoice.nameEn
@@ -912,7 +913,7 @@ export function OrderCartDrawer({
 
                         {item.extraSauces && item.extraSauces.length > 0 && (
                           <div className="text-xs text-[#5C5C62] mt-0.5">
-                            <span>{lang === 'ar' ? 'إضافات:' : 'Extras:'}</span>{' '}
+                            <span className="me-1">{lang === 'ar' ? 'إضافات:' : 'Extras:'}</span>{' '}
                             <span>
                               {item.extraSauces
                                 .map((s) =>
@@ -1096,7 +1097,7 @@ export function OrderCartDrawer({
                     readOnly={Boolean(loyaltyMember)}
                     autoComplete="tel"
                     maxLength={20}
-                    value={loyaltyMember ? loyaltyMember.phone : customerPhone}
+                    value={loyaltyMember ? maskSaudiPhone(loyaltyMember.phone) : customerPhone}
                     onChange={(e) => {
                       if (loyaltyMember) return;
                       setCustomerPhone(e.target.value);
@@ -1143,9 +1144,9 @@ export function OrderCartDrawer({
                   <div className="rounded-xl border border-[#E6E6E8] bg-[#FAFAFA] px-3.5 py-2.5 flex items-start gap-2.5 text-[11px] text-[#3F3F46] leading-relaxed">
                     <Share className="w-4 h-4 text-[#111113] shrink-0 mt-0.5" />
                     <div>
-                      <span className="font-bold text-[#111113]">
-                        {lang === 'ar' ? 'تلميح لمستخدمي آيفون: ' : 'iPhone Tip: '}
-                      </span>
+                      <span className="font-bold text-[#111113] me-1">
+                        {lang === 'ar' ? 'تلميح لمستخدمي آيفون:' : 'iPhone Tip:'}
+                      </span>{' '}
                       {lang === 'ar'
                         ? 'أضف الموقع للشاشة الرئيسية (مشاركة ← إضافة إلى الشاشة الرئيسية) لتصلك إشعارات جاهزية طلبك حتى بعد إغلاق سفاري.'
                         : 'Add this menu to your Home Screen (Share → Add to Home Screen) to get pickup notifications even after closing Safari.'}

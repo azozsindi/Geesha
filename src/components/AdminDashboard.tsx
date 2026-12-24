@@ -95,6 +95,7 @@ import { AdminOrdersPanel } from './AdminOrdersPanel';
 import { AdminSalesSummary } from './AdminSalesSummary';
 import { AdminLoyaltyPanel } from './AdminLoyaltyPanel';
 import {
+  formatCategoryName,
   formatDisplayName,
   formatFoodSizeLabel,
   formatProductPortion,
@@ -1060,8 +1061,8 @@ export function AdminDashboard({
   const openEditCategoryModal = (cat: MenuCategory) => {
     setEditingCategory(cat);
     setCategoryForm({
-      nameAr: cat.nameAr,
-      nameEn: cat.nameEn,
+      nameAr: formatCategoryName(cat.nameAr, 'ar'),
+      nameEn: formatCategoryName(cat.nameEn, 'en'),
       subtitleAr: cat.subtitleAr,
       subtitleEn: cat.subtitleEn,
       imageUrl: cat.imageUrl,
@@ -1150,8 +1151,8 @@ export function AdminDashboard({
     setEditingModifier(mod);
     setModifierForm({
       type: mod.type,
-      nameAr: mod.nameAr,
-      nameEn: mod.nameEn,
+      nameAr: formatDisplayName(mod.nameAr),
+      nameEn: formatDisplayName(mod.nameEn),
       price: mod.price !== null ? String(mod.price) : '',
       imageUrl: mod.imageUrl ?? '',
       productIds: mod.productIds,
@@ -1689,7 +1690,7 @@ export function AdminDashboard({
                   <option value="all">{t(lang, 'allCategories')}</option>
                   {categories.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {lang === 'ar' ? c.nameAr : c.nameEn}
+                      {formatCategoryName(lang === 'ar' ? c.nameAr : c.nameEn, lang)}
                     </option>
                   ))}
                 </select>
@@ -1809,7 +1810,9 @@ export function AdminDashboard({
                               </div>
                             </td>
                             <td className="py-3 px-3 text-xs text-[#5C5C62] whitespace-nowrap">
-                              {cat ? (lang === 'ar' ? cat.nameAr : cat.nameEn) : '—'}
+                              {cat
+                                ? formatCategoryName(lang === 'ar' ? cat.nameAr : cat.nameEn, lang)
+                                : '—'}
                             </td>
                             <td className="py-3 px-3 font-mono-num font-semibold text-[#111113] whitespace-nowrap">
                               {prod.price !== null ? (
@@ -1985,9 +1988,9 @@ export function AdminDashboard({
                       </span>
                       <div className="min-w-0">
                         <div className="font-semibold text-[#111113]">
-                          {cat.nameAr}{' '}
+                          {formatCategoryName(cat.nameAr, 'ar')}{' '}
                           <span className="text-[#71717A] font-display font-normal">
-                            / {cat.nameEn}
+                            / {formatCategoryName(cat.nameEn, 'en')}
                           </span>
                         </div>
                         <div className="text-xs text-[#5C5C62] mt-0.5">
@@ -2144,7 +2147,9 @@ export function AdminDashboard({
                   const linkedNames = mod.productIds
                     .map((pid) => {
                       const p = products.find((item) => item.id === pid);
-                      return p ? (lang === 'ar' ? p.nameAr : p.nameEn) : null;
+                      return p
+                        ? formatDisplayName(lang === 'ar' ? p.nameAr : p.nameEn)
+                        : null;
                     })
                     .filter(Boolean)
                     .join(' · ');
@@ -2156,9 +2161,9 @@ export function AdminDashboard({
                     >
                       <div className="min-w-0">
                         <div className="font-semibold text-[#111113]">
-                          {mod.nameAr}{' '}
+                          {formatDisplayName(mod.nameAr)}{' '}
                           <span className="text-[#71717A] font-display font-normal">
-                            / {mod.nameEn}
+                            / {formatDisplayName(mod.nameEn)}
                           </span>
                         </div>
                         <div className="flex flex-wrap items-center gap-2 text-xs text-[#5C5C62] mt-1">

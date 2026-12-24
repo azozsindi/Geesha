@@ -15,6 +15,7 @@ import { BrandLogo } from './BrandLogo';
 import { SaudiRiyalSymbol } from './SaudiRiyalSymbol';
 import { useEscapeKey } from '../lib/useEscapeKey';
 import {
+  formatCategoryName,
   formatDisplayName,
   formatFoodSizeLabel,
   formatProductPortion,
@@ -245,9 +246,9 @@ export function PrintableMenuModal({
 
               <div className="pt-1.5 border-t border-[#F0F0F2] grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-xs text-[#3F3F46]">
                 <div>
-                  <span className="font-bold text-[#111113]">
-                    {lang === 'ar' ? 'المشروب: ' : 'Drink: '}
-                  </span>
+                  <span className="font-bold text-[#111113] me-1">
+                    {lang === 'ar' ? 'المشروب:' : 'Drink:'}
+                  </span>{' '}
                   {sigCups.length > 0
                     ? sigCups
                         .map((c) => formatDisplayName(lang === 'ar' ? c.nameAr : c.nameEn))
@@ -257,9 +258,9 @@ export function PrintableMenuModal({
                     : 'Hibiscus / Energy Mojito / Iced Tea'}
                 </div>
                 <div>
-                  <span className="font-bold text-[#111113]">
-                    {lang === 'ar' ? 'الصحن: ' : 'Bowl: '}
-                  </span>
+                  <span className="font-bold text-[#111113] me-1">
+                    {lang === 'ar' ? 'الصحن:' : 'Bowl:'}
+                  </span>{' '}
                   {sigBowls.length > 0
                     ? sigBowls
                         .map((b) => formatDisplayName(lang === 'ar' ? b.nameAr : b.nameEn))
@@ -281,7 +282,7 @@ export function PrintableMenuModal({
               <section className="space-y-2.5 break-inside-avoid">
                 <div className="flex items-baseline justify-between pb-1.5 border-b border-[#111113]">
                   <h2 className="text-base font-bold text-[#111113]">
-                    {lang === 'ar' ? drinksCat.nameAr : drinksCat.nameEn}
+                    {formatCategoryName(lang === 'ar' ? drinksCat.nameAr : drinksCat.nameEn, lang)}
                   </h2>
                   <span className="font-mono-num text-xs font-semibold text-[#5C5C62]">
                     500 {lang === 'ar' ? 'مل' : 'ml'}
@@ -382,7 +383,7 @@ export function PrintableMenuModal({
                 <section key={cat.id} className="space-y-2 break-inside-avoid">
                   <div className="pb-1.5 border-b border-[#111113]">
                     <h2 className="text-base font-bold text-[#111113]">
-                      {lang === 'ar' ? cat.nameAr : cat.nameEn}
+                      {formatCategoryName(lang === 'ar' ? cat.nameAr : cat.nameEn, lang)}
                     </h2>
                   </div>
                   <div className="divide-y divide-[#F0F0F2]">
@@ -418,7 +419,7 @@ export function PrintableMenuModal({
               <section className="space-y-2 break-inside-avoid">
                 <div className="flex items-baseline justify-between pb-1.5 border-b border-[#111113]">
                   <h2 className="text-base font-bold text-[#111113]">
-                    {lang === 'ar' ? snacksCat.nameAr : snacksCat.nameEn}
+                    {formatCategoryName(lang === 'ar' ? snacksCat.nameAr : snacksCat.nameEn, lang)}
                   </h2>
                   <span className="text-[11px] font-semibold text-[#5C5C62]">
                     {lang === 'ar' ? 'صغير / كبير' : 'Small / Large'}
@@ -513,7 +514,7 @@ export function PrintableMenuModal({
               <section className="space-y-2.5 break-inside-avoid">
                 <div className="flex items-baseline justify-between pb-1.5 border-b border-[#111113]">
                   <h2 className="text-base font-bold text-[#111113]">
-                    {lang === 'ar' ? saucesCat.nameAr : saucesCat.nameEn}
+                    {formatCategoryName(lang === 'ar' ? saucesCat.nameAr : saucesCat.nameEn, lang)}
                   </h2>
                   <span className="font-mono-num text-xs font-bold text-[#111113] inline-flex items-center gap-1">
                     <span>

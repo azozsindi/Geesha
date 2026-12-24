@@ -61,6 +61,7 @@ import { useBodyScrollLock } from '../lib/useBodyScrollLock';
 import { useEscapeKey } from '../lib/useEscapeKey';
 import {
   buildWhatsAppUrl,
+  formatCategoryName,
   formatDisplayName,
   formatFoodSizeLabel,
   formatMenuDescription,
@@ -83,12 +84,13 @@ interface CustomerMenuViewProps {
   onExitPreview?: () => void;
 }
 
-function formatTabLabel(label: string): string {
-  return label
+function formatTabLabel(label: string, lang: Language): string {
+  const cleaned = label
     .replace(/\s*[–—\-·|]\s*~?\d+\s*(?:مل|ml)(?=\s|$)/gi, '')
     .replace(/\s*\(\s*~?\d+\s*(?:مل|ml)\s*\)/gi, '')
     .replace(/\s+~?\d+\s*(?:مل|ml)(?=\s|$)/gi, '')
     .trim();
+  return formatCategoryName(cleaned, lang);
 }
 
 function stripSizeParens(label: string): string {
@@ -750,7 +752,10 @@ export function CustomerMenuView({
             </button>
             {activeMenuCategories.map((cat) => {
               const isSelected = activeCategoryId === cat.id;
-              const cleanTabLabel = formatTabLabel(lang === 'ar' ? cat.nameAr : cat.nameEn);
+              const cleanTabLabel = formatTabLabel(
+                lang === 'ar' ? cat.nameAr : cat.nameEn,
+                lang
+              );
               return (
                 <button
                   key={cat.id}
@@ -991,7 +996,10 @@ export function CustomerMenuView({
             {categoriesToRender.map((category) => {
               // 1. SAUCE CUPS SECTION — 10 Separate Individual Cards (60 ml · 3 SAR)
               if (category.id === 'cat_toppings') {
-                const catTitle = formatTabLabel(lang === 'ar' ? category.nameAr : category.nameEn);
+                const catTitle = formatTabLabel(
+                  lang === 'ar' ? category.nameAr : category.nameEn,
+                  lang
+                );
                 const catSub = formatMenuDescription(
                   lang === 'ar' ? category.subtitleAr : category.subtitleEn,
                   lang,
@@ -1057,7 +1065,7 @@ export function CustomerMenuView({
                                   <div className="mt-2 flex items-start gap-1.5 text-[11px] text-[#5C5C62]">
                                     <AlertCircle className="w-3.5 h-3.5 text-[#111113] shrink-0 mt-0.5" />
                                     <span>
-                                      <strong className="text-[#111113] font-semibold">
+                                      <strong className="text-[#111113] font-semibold me-1">
                                         {lang === 'ar' ? 'الحساسية:' : 'Allergens:'}
                                       </strong>{' '}
                                       <span>{lang === 'ar' ? sauceAllergen.ar : sauceAllergen.en}</span>
@@ -1131,7 +1139,10 @@ export function CustomerMenuView({
               }
 
               const catProducts = filteredProducts.filter((p) => p.categoryId === category.id);
-              const catTitle = formatTabLabel(lang === 'ar' ? category.nameAr : category.nameEn);
+              const catTitle = formatTabLabel(
+                lang === 'ar' ? category.nameAr : category.nameEn,
+                lang
+              );
               const catSub = formatMenuDescription(
                 lang === 'ar' ? category.subtitleAr : category.subtitleEn,
                 lang,
@@ -1160,8 +1171,8 @@ export function CustomerMenuView({
                         </p>
                         <p className="text-xs sm:text-sm text-[#5C5C62] max-w-md mx-auto leading-relaxed">
                           {lang === 'ar'
-                            ? 'يُحدّث هذا القسم يومياً بطبق خاص محضّر طازجاً بكمية محدودة — اسأل الشباك أو تابعنا لمعرفة طبق اليوم.'
-                            : 'This section is updated daily with a freshly prepared limited-quantity dish — check back soon or ask at the window.'}
+                            ? 'يُحدّث هذا القسم يومياً بطبق خاص محضّر طازجاً بكمية محدودة — يُعرض طبق اليوم هنا فور تجهيزه أو يمكنك السؤال عند الشباك.'
+                            : 'This section is updated daily with a freshly prepared limited-quantity dish — today’s dish will appear here once ready, or ask at the window.'}
                         </p>
                       </div>
                     </section>
@@ -1358,7 +1369,7 @@ export function CustomerMenuView({
                               <div className="pt-1 flex items-start gap-1.5 text-[11px] text-[#5C5C62]">
                                 <AlertCircle className="w-3.5 h-3.5 text-[#111113] shrink-0 mt-0.5" />
                                 <span>
-                                  <strong className="text-[#111113] font-semibold">
+                                  <strong className="text-[#111113] font-semibold me-1">
                                     {lang === 'ar' ? 'الحساسية:' : 'Allergens:'}
                                   </strong>{' '}
                                   <span>{lang === 'ar' ? sigAllergen.ar : sigAllergen.en}</span>
@@ -1376,7 +1387,7 @@ export function CustomerMenuView({
                             <bdi dir="ltr" className="font-mono-num">
                               60
                             </bdi>
-                            <span>{t(lang, 'ml')}):</span>
+                            <span>{t(lang, 'ml')}):</span>{' '}
                             <bdi dir="ltr" className="font-mono-num font-semibold text-[#111113]">
                               {defaultToppingPrice}
                             </bdi>
@@ -1511,9 +1522,9 @@ export function CustomerMenuView({
 
                               {hasFlavorChoice && (
                                 <p className="text-xs text-[#111113] font-medium mt-2">
-                                  <span className="text-[#71717A] font-normal">
-                                    {lang === 'ar' ? 'النكهات: ' : 'Flavors: '}
-                                  </span>
+                                  <span className="text-[#71717A] font-normal me-1">
+                                    {lang === 'ar' ? 'النكهات:' : 'Flavors:'}
+                                  </span>{' '}
                                   <span>
                                     {productFlavors
                                       .map((f) =>
@@ -1528,7 +1539,7 @@ export function CustomerMenuView({
                                 <div className="mt-2.5 flex items-start gap-1.5 text-[11px] text-[#5C5C62]">
                                   <AlertCircle className="w-3.5 h-3.5 text-[#111113] shrink-0 mt-0.5" />
                                   <span>
-                                    <strong className="text-[#111113] font-semibold">
+                                    <strong className="text-[#111113] font-semibold me-1">
                                       {lang === 'ar' ? 'الحساسية:' : 'Allergens:'}
                                     </strong>{' '}
                                     <span>{lang === 'ar' ? allergen.ar : allergen.en}</span>

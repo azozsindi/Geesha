@@ -435,7 +435,7 @@ export function ProductDetailModal({
             <div className="flex items-start gap-2.5 p-3.5 bg-[#FAFAFA] border border-[#E6E6E8] rounded-xl text-xs text-[#3F3F46]">
               <AlertCircle className="w-4 h-4 text-[#111113] shrink-0 mt-0.5" />
               <div>
-                <span className="font-bold text-[#111113]">
+                <span className="font-bold text-[#111113] me-1">
                   {lang === 'ar' ? 'مسببات الحساسية:' : 'Allergens:'}
                 </span>{' '}
                 <span>{lang === 'ar' ? allergen.ar : allergen.en}</span>
@@ -637,7 +637,7 @@ export function ProductDetailModal({
                               active ? 'text-white/80' : 'text-[#5C5C62]'
                             }`}
                           >
-                            <span className="font-semibold">
+                            <span className="font-semibold me-1">
                               {lang === 'ar' ? 'الحساسية:' : 'Allergens:'}
                             </span>{' '}
                             {lang === 'ar' ? sauceAllergen.ar : sauceAllergen.en}

@@ -453,13 +453,17 @@ export async function getLoyaltyMemberByPhone(
 export async function updateLoyaltyMemberProfileName(
   dataDir: string,
   phone05: string,
-  name: string
+  name: string,
+  onlyIfEmpty = false
 ): Promise<LoyaltyMemberProfile | null> {
   const cleanName = name.trim().slice(0, 60);
   if (!cleanName) return getLoyaltyMemberByPhone(dataDir, phone05);
   const store = await loadLoyaltyStore(dataDir);
   const member = store.members[phone05];
   if (!member) return null;
+  if (onlyIfEmpty && member.name && member.name.trim().length > 0) {
+    return { ...member, stampsRequired: LOYALTY_STAMPS_REQUIRED };
+  }
   member.name = cleanName;
   member.updatedAt = new Date().toISOString();
   await persistLoyaltyStore(dataDir, store);

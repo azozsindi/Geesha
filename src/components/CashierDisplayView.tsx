@@ -12,6 +12,7 @@ import { SAUCE_INGREDIENTS_META } from '../catalog/defaultMenu';
 import { BrandLogo } from './BrandLogo';
 import { ProductImage } from './ProductImage';
 import { SaudiRiyalSymbol } from './SaudiRiyalSymbol';
+import { formatCategoryName, formatDisplayName } from '../lib/formatters';
 
 interface CashierDisplayViewProps {
   lang: Language;
@@ -179,7 +180,10 @@ export function CashierDisplayView({
             } gap-6 items-start`}
           >
             {displayCategories.map((category) => {
-              const catTitle = lang === 'ar' ? category.nameAr : category.nameEn;
+              const catTitle = formatCategoryName(
+                lang === 'ar' ? category.nameAr : category.nameEn,
+                lang
+              );
               const catSub = lang === 'ar' ? category.subtitleAr : category.subtitleEn;
 
               if (category.id === 'cat_toppings') {
@@ -210,7 +214,7 @@ export function CashierDisplayView({
                               >
                                 <div className="min-w-0">
                                   <div className="text-sm lg:text-base font-semibold text-white">
-                                    {lang === 'ar' ? top.nameAr : top.nameEn}
+                                    {formatDisplayName(lang === 'ar' ? top.nameAr : top.nameEn)}
                                   </div>
                                   {meta && (
                                     <div className="text-[11px] text-[#A1A1AA] mt-0.5">

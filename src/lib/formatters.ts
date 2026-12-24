@@ -90,6 +90,32 @@ export function formatDisplayName(raw: string): string {
 }
 
 /**
+ * Unifies English category title casing so legacy ALL-CAPS names (SIGNATURE, BEVERAGES,
+ * BITES, EXTRAS) match Title Case ("Geesha’s Daily Special") consistently across the app.
+ */
+export function normalizeEnglishCategoryName(raw: string): string {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return '';
+  if (/^[A-Z0-9\s&'’\-/]+$/.test(trimmed) && /[A-Z]{2,}/.test(trimmed)) {
+    return trimmed
+      .toLowerCase()
+      .replace(/(^|[\s\-/])([a-z])/g, (_, sep: string, ch: string) => `${sep}${ch.toUpperCase()}`);
+  }
+  return trimmed;
+}
+
+/**
+ * Formats category titles cleanly for the active UI language.
+ */
+export function formatCategoryName(raw: string, lang: Language): string {
+  if (!raw) return '';
+  if (lang === 'en') {
+    return normalizeEnglishCategoryName(raw);
+  }
+  return normalizeMenuText(raw).trim();
+}
+
+/**
  * Cleans legacy `20 oz / 26 oz` food labels into customer-friendly weights or piece counts,
  * while preserving any custom admin-entered size label.
  */

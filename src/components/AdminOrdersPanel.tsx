@@ -508,8 +508,10 @@ export function AdminOrdersPanel({
                   {/* Customer Notes */}
                   {order.notes && (
                     <div className="p-3 bg-[#FAFAFA] border border-[#E6E6E8] rounded-lg text-xs text-[#111113] leading-relaxed">
-                      <span className="font-bold">{lang === 'ar' ? 'ملاحظة العميل: ' : 'Note: '}</span>
-                      {order.notes}
+                      <span className="font-bold me-1">
+                        {lang === 'ar' ? 'ملاحظة العميل:' : 'Note:'}
+                      </span>{' '}
+                      <span>{order.notes}</span>
                     </div>
                   )}
 
@@ -547,27 +549,35 @@ export function AdminOrdersPanel({
                               <div className="text-xs text-[#5C5C62] mt-0.5">
                                 {line.cupChoice && (
                                   <span>
-                                    {line.bowlChoice || line.itemId === 'prod_signature'
-                                      ? lang === 'ar'
-                                        ? 'المشروب: '
-                                        : 'Drink: '
-                                      : lang === 'ar'
-                                      ? 'النكهة: '
-                                      : 'Flavor: '}
-                                    {formatDisplayName(
-                                      lang === 'ar' ? line.cupChoice.nameAr : line.cupChoice.nameEn
-                                    )}
+                                    <span className="me-1">
+                                      {line.bowlChoice || line.itemId === 'prod_signature'
+                                        ? lang === 'ar'
+                                          ? 'المشروب:'
+                                          : 'Drink:'
+                                        : lang === 'ar'
+                                        ? 'النكهة:'
+                                        : 'Flavor:'}
+                                    </span>{' '}
+                                    <span>
+                                      {formatDisplayName(
+                                        lang === 'ar' ? line.cupChoice.nameAr : line.cupChoice.nameEn
+                                      )}
+                                    </span>
                                   </span>
                                 )}
                                 {line.cupChoice && line.bowlChoice && ' · '}
                                 {line.bowlChoice && (
                                   <span>
-                                    {lang === 'ar' ? 'الصحن: ' : 'Bowl: '}
-                                    {formatDisplayName(
-                                      lang === 'ar'
-                                        ? line.bowlChoice.nameAr
-                                        : line.bowlChoice.nameEn
-                                    )}
+                                    <span className="me-1">
+                                      {lang === 'ar' ? 'الصحن:' : 'Bowl:'}
+                                    </span>{' '}
+                                    <span>
+                                      {formatDisplayName(
+                                        lang === 'ar'
+                                          ? line.bowlChoice.nameAr
+                                          : line.bowlChoice.nameEn
+                                      )}
+                                    </span>
                                   </span>
                                 )}
                               </div>
@@ -575,12 +585,16 @@ export function AdminOrdersPanel({
 
                             {line.extraSauces && line.extraSauces.length > 0 && (
                               <div className="text-xs text-[#5C5C62] mt-0.5">
-                                {lang === 'ar' ? 'صلصات: ' : 'Sauces: '}
-                                {line.extraSauces
-                                  .map((s) =>
-                                    formatDisplayName(lang === 'ar' ? s.nameAr : s.nameEn)
-                                  )
-                                  .join(lang === 'ar' ? '، ' : ', ')}
+                                <span className="me-1">
+                                  {lang === 'ar' ? 'صلصات:' : 'Sauces:'}
+                                </span>{' '}
+                                <span>
+                                  {line.extraSauces
+                                    .map((s) =>
+                                      formatDisplayName(lang === 'ar' ? s.nameAr : s.nameEn)
+                                    )
+                                    .join(lang === 'ar' ? '، ' : ', ')}
+                                </span>
                               </div>
                             )}
                           </div>

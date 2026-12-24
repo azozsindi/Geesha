@@ -756,6 +756,101 @@ function readMenuStoreFromDisk(): MenuStore {
   return cachedStore;
 }
 
+function normalizeCatalogText(raw: string): string {
+  if (!raw) return raw;
+  return raw
+    .replace(/موهيتو\s+انريجي/g, 'موهيتو إنرجي')
+    .replace(/انريجي/g, 'إنرجي')
+    .replace(/شوكولاته/g, 'شوكولاتة')
+    .replace(/كاتشاب/g, 'كاتشب');
+}
+
+function normalizeAllCapsEnglish(raw: string): string {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return raw;
+  if (/^[A-Z0-9\s&'’\-/]+$/.test(trimmed) && /[A-Z]{2,}/.test(trimmed)) {
+    return trimmed
+      .toLowerCase()
+      .replace(/(^|[\s\-/])([a-z])/g, (_, sep: string, ch: string) => `${sep}${ch.toUpperCase()}`);
+  }
+  return raw;
+}
+
+function normalizeCatalogStore(store: MenuStore): boolean {
+  let changed = false;
+
+  const cleanCategories = (list: MenuCategory[]) => {
+    if (!Array.isArray(list)) return;
+    for (const cat of list) {
+      const nextAr = normalizeCatalogText(cat.nameAr);
+      if (nextAr !== cat.nameAr) {
+        cat.nameAr = nextAr;
+        changed = true;
+      }
+      const nextEn = normalizeAllCapsEnglish(cat.nameEn);
+      if (nextEn !== cat.nameEn) {
+        cat.nameEn = nextEn;
+        changed = true;
+      }
+      const nextSubAr = normalizeCatalogText(cat.subtitleAr);
+      if (nextSubAr !== cat.subtitleAr) {
+        cat.subtitleAr = nextSubAr;
+        changed = true;
+      }
+    }
+  };
+
+  const cleanProducts = (list: MenuProduct[]) => {
+    if (!Array.isArray(list)) return;
+    for (const prod of list) {
+      const nextAr = normalizeCatalogText(prod.nameAr);
+      if (nextAr !== prod.nameAr) {
+        prod.nameAr = nextAr;
+        changed = true;
+      }
+      const nextDescAr = normalizeCatalogText(prod.descriptionAr);
+      if (nextDescAr !== prod.descriptionAr) {
+        prod.descriptionAr = nextDescAr;
+        changed = true;
+      }
+    }
+  };
+
+  const cleanModifiers = (list: MenuModifier[]) => {
+    if (!Array.isArray(list)) return;
+    for (const mod of list) {
+      let nextAr = normalizeCatalogText(mod.nameAr);
+      let nextEn = mod.nameEn;
+      if (mod.type === 'topping') {
+        nextAr = nextAr
+          .replace(/^\s*\d+\s*[\-–—.)]?\s+/, '')
+          .replace(/\s*\(\s*~?\d+\s*(?:مل|ml)\s*\)/gi, '')
+          .trim();
+        nextEn = nextEn
+          .replace(/^\s*\d+\s*[\-–—.)]?\s+/, '')
+          .replace(/\s*\(\s*~?\d+\s*(?:مل|ml)\s*\)/gi, '')
+          .trim();
+      }
+      if (nextAr !== mod.nameAr) {
+        mod.nameAr = nextAr;
+        changed = true;
+      }
+      if (nextEn !== mod.nameEn) {
+        mod.nameEn = nextEn;
+        changed = true;
+      }
+    }
+  };
+
+  cleanCategories(store.categories);
+  cleanCategories(store.publishedCategories);
+  cleanProducts(store.products);
+  cleanProducts(store.publishedProducts);
+  cleanModifiers(store.modifiers);
+  cleanModifiers(store.publishedModifiers);
+  return changed;
+}
+
 async function loadMenuStore(): Promise<MenuStore> {
   let store: MenuStore | null = null;
   if (isRemoteStoreConfigured()) {
@@ -772,7 +867,9 @@ async function loadMenuStore(): Promise<MenuStore> {
   if (!store) {
     store = readMenuStoreFromDisk();
   }
-  if (ensureDailySpecialCategory(store)) {
+  const seededDaily = ensureDailySpecialCategory(store);
+  const normalizedData = normalizeCatalogStore(store);
+  if (seededDaily || normalizedData) {
     try {
       await persistMenuStore(store);
     } catch {
@@ -2176,7 +2273,8 @@ export function createApiApp(): Express {
       updatedLoyaltyMember = await updateLoyaltyMemberProfileName(
         DATA_DIR,
         verifiedLoyaltyPhone,
-        customerName
+        customerName,
+        true
       );
     }
 

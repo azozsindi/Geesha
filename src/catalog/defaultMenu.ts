@@ -205,6 +205,18 @@ export const PRODUCT_ALLERGENS_META: Record<string, { ar: string; en: string }> 
     ar: 'قد يحتوي حسب اختيار الصحن على القمح والجلوتين، الحليب ومشتقاته، البيض، أو الفول السوداني',
     en: 'Depending on bowl choice, may contain Wheat & Gluten, Milk & Dairy, Eggs, or Peanuts',
   },
+  prod_drink_hibiscus: {
+    ar: 'خالٍ من مسببات الحساسية الرئيسية (قد يحتوي على آثار بسبب التحضير المشترك)',
+    en: 'Free of major allergens (may contain traces from shared preparation)',
+  },
+  prod_drink_ice_tea: {
+    ar: 'خالٍ من مسببات الحساسية الرئيسية · يحتوي على الكافيين (قد يحتوي على آثار بسبب التحضير المشترك)',
+    en: 'Free of major allergens · Contains caffeine (may contain traces from shared preparation)',
+  },
+  prod_drink_mojito: {
+    ar: 'خالٍ من مسببات الحساسية الرئيسية · يحتوي على الكافيين ومكونات مشروب الطاقة',
+    en: 'Free of major allergens · Contains caffeine & energy drink ingredients',
+  },
   prod_special_cheesecake: {
     ar: 'البيض، الحليب ومشتقاته، القمح والجلوتين',
     en: 'Eggs, Milk & Dairy, Wheat & Gluten',
@@ -228,6 +240,10 @@ export const SAUCE_ALLERGENS_META: Record<string, { ar: string; en: string }> = 
     ar: 'الحليب ومشتقاته، الصويا',
     en: 'Milk & Dairy, Soy',
   },
+  mod_sauce_strawberry: {
+    ar: 'خالٍ من مسببات الحساسية الرئيسية (قد يحتوي على آثار بسبب التحضير المشترك)',
+    en: 'Free of major allergens (may contain traces from shared preparation)',
+  },
   mod_sauce_cheese: {
     ar: 'الحليب ومشتقاته، القمح والجلوتين',
     en: 'Milk & Dairy, Wheat & Gluten',
@@ -235,6 +251,14 @@ export const SAUCE_ALLERGENS_META: Record<string, { ar: string; en: string }> = 
   mod_sauce_garlic: {
     ar: 'البيض',
     en: 'Eggs',
+  },
+  mod_sauce_shatta: {
+    ar: 'خالٍ من مسببات الحساسية الرئيسية · يحتوي على فلفل حار (قد يحتوي على آثار الكبريتيت)',
+    en: 'Free of major allergens · Contains chili pepper (may contain traces of sulfites)',
+  },
+  mod_sauce_ketchup: {
+    ar: 'خالٍ من مسببات الحساسية الرئيسية (قد يحتوي على آثار الكرفس أو الكبريتيت)',
+    en: 'Free of major allergens (may contain traces of celery or sulfites)',
   },
   mod_sauce_hilbah: {
     ar: 'الحليب ومشتقاته',
@@ -247,6 +271,10 @@ export const SAUCE_ALLERGENS_META: Record<string, { ar: string; en: string }> = 
   mod_sauce_spicy_chili: {
     ar: 'البيض',
     en: 'Eggs',
+  },
+  mod_sauce_green_cilantro: {
+    ar: 'خالٍ من مسببات الحساسية الرئيسية (قد يحتوي على آثار بسبب التحضير المشترك)',
+    en: 'Free of major allergens (may contain traces from shared preparation)',
   },
 };
 

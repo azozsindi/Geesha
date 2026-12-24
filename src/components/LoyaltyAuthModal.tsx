@@ -6,7 +6,7 @@ import {
   startLoyaltyOtp,
   verifyLoyaltyOtp,
 } from '../lib/loyaltyClient';
-import { normalizeSaudiPhone, toWesternDigits } from '../lib/formatters';
+import { maskSaudiPhone, normalizeSaudiPhone, toWesternDigits } from '../lib/formatters';
 import { useBodyScrollLock } from '../lib/useBodyScrollLock';
 import { useEscapeKey } from '../lib/useEscapeKey';
 
@@ -287,7 +287,7 @@ export function LoyaltyAuthModal({
                 <div className="text-[#5C5C62]">
                   <span>{lang === 'ar' ? 'تم إرسال الرمز إلى ' : 'Code sent to '}</span>
                   <bdi dir="ltr" className="font-mono-num font-bold text-[#111113]">
-                    {verifiedPhone}
+                    {maskSaudiPhone(verifiedPhone)}
                   </bdi>
                 </div>
                 <button
