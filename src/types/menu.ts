@@ -208,9 +208,18 @@ export interface LoyaltyConfigStatus {
   mode: 'live' | 'test' | 'unconfigured';
 }
 
+export type OrderSource = 'menu' | 'cashier';
+
+export type OrderPaymentMethod = 'cash' | 'card';
+
+export type OrderPaymentStatus = 'paid' | 'on_pickup';
+
 export interface CustomerOrder {
   id: string;
   orderNumber: number;
+  orderSource?: OrderSource;
+  paymentMethod?: OrderPaymentMethod;
+  paymentStatus?: OrderPaymentStatus;
   customerName: string;
   customerPhone: string;
   notes: string;
@@ -264,6 +273,16 @@ export interface CreateOrderPayload {
   customerName: string;
   customerPhone: string;
   notes?: string;
+  items: CreateOrderItemInput[];
+  redeemFreeSignatureCup?: boolean;
+}
+
+export interface CreateManualOrderPayload {
+  customerName?: string;
+  customerPhone?: string;
+  notes?: string;
+  paymentMethod: OrderPaymentMethod;
+  paymentStatus: OrderPaymentStatus;
   items: CreateOrderItemInput[];
   redeemFreeSignatureCup?: boolean;
 }

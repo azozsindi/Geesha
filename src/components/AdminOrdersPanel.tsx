@@ -2,16 +2,20 @@ import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Award,
+  Banknote,
   BarChart3,
   BellRing,
   CheckCircle2,
   ChefHat,
   Clock,
+  CreditCard,
   Gift,
   MessageCircle,
   Phone,
+  Plus,
   RefreshCw,
   ShoppingBag,
+  Store,
   Trash2,
   Volume2,
   VolumeX,
@@ -57,6 +61,7 @@ interface AdminOrdersPanelProps {
   onToggleSound: () => void;
   onTestBell?: () => void;
   onOpenSales?: () => void;
+  onOpenManualOrder?: () => void;
   onRefresh: () => void;
   onChangeStatus: (orderId: string, status: OrderStatus) => Promise<void>;
   onDeleteOrder: (orderId: string) => Promise<void>;
@@ -101,12 +106,14 @@ export function AdminOrdersPanel({
   onToggleSound,
   onTestBell,
   onOpenSales,
+  onOpenManualOrder,
   onRefresh,
   onChangeStatus,
   onDeleteOrder,
   onClearCompleted,
 }: AdminOrdersPanelProps) {
   const [filter, setFilter] = useState<OrderFilter>('active');
+  const [cancelConfirmOrder, setCancelConfirmOrder] = useState<CustomerOrder | null>(null);
 
   const counts = useMemo(() => {
     const todayKey = getRiyadhDayKey(new Date());
@@ -211,6 +218,17 @@ export function AdminOrdersPanel({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {onOpenManualOrder && (
+              <button
+                type="button"
+                onClick={onOpenManualOrder}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs sm:text-sm font-bold bg-[#111113] hover:bg-[#27272A] text-white rounded-xl transition-colors cursor-pointer whitespace-nowrap shadow-sm"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{lang === 'ar' ? 'طلب يدوي جديد' : 'New Manual Order'}</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onToggleSound}
@@ -390,7 +408,7 @@ export function AdminOrdersPanel({
                   {/* Top Row: Order Number + Time + Status */}
                   <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#F0F0F2]">
                     <div>
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex items-center flex-wrap gap-2">
                         <bdi
                           dir="ltr"
                           className="font-mono-num text-2xl font-bold text-[#111113] leading-none"
@@ -408,6 +426,12 @@ export function AdminOrdersPanel({
                         >
                           {getStatusLabel(order.status, lang)}
                         </span>
+                        {order.orderSource === 'cashier' && (
+                          <span className="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-md bg-amber-50 text-amber-900 border border-amber-200">
+                            <Store className="w-3.5 h-3.5 shrink-0" />
+                            <span>{lang === 'ar' ? 'طلب كاشير يدوي' : 'Manual Cashier Order'}</span>
+                          </span>
+                        )}
                       </div>
                       <div className="flex items-center flex-wrap gap-2 text-xs text-[#5C5C62] mt-2">
                         <span className="font-semibold text-[#111113]">{order.customerName}</span>
@@ -429,6 +453,44 @@ export function AdminOrdersPanel({
                           <Clock className="w-3 h-3" />
                           {formatOrderTime(order.createdAt, lang)}
                         </span>
+                        {order.paymentMethod && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="inline-flex items-center gap-1 font-semibold text-[#111113]">
+                              {order.paymentMethod === 'cash' ? (
+                                <Banknote className="w-3.5 h-3.5" />
+                              ) : (
+                                <CreditCard className="w-3.5 h-3.5" />
+                              )}
+                              <span>
+                                {order.paymentMethod === 'cash'
+                                  ? lang === 'ar'
+                                    ? 'كاش'
+                                    : 'Cash'
+                                  : lang === 'ar'
+                                  ? 'شبكة'
+                                  : 'Card'}
+                              </span>
+                            </span>
+                          </>
+                        )}
+                        {order.paymentStatus && (
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold border ${
+                              order.paymentStatus === 'paid'
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                : 'bg-[#FAFAFA] text-[#5C5C62] border-[#E6E6E8]'
+                            }`}
+                          >
+                            {order.paymentStatus === 'paid'
+                              ? lang === 'ar'
+                                ? 'مدفوع'
+                                : 'Paid'
+                              : lang === 'ar'
+                              ? 'عند الاستلام'
+                              : 'Pay on Pickup'}
+                          </span>
+                        )}
                         {order.hasPushSubscription && (
                           <>
                             <span aria-hidden="true">·</span>
@@ -654,29 +716,60 @@ export function AdminOrdersPanel({
                         <button
                           type="button"
                           disabled={isBusy}
-                          onClick={() => void onChangeStatus(order.id, 'cancelled')}
+                          onClick={() => {
+                            if (order.orderSource === 'cashier') {
+                              setCancelConfirmOrder(order);
+                            } else {
+                              void onChangeStatus(order.id, 'cancelled');
+                            }
+                          }}
                           className="inline-flex items-center gap-1 px-3 py-2 bg-white hover:bg-[#F4F4F5] text-[#5C5C62] border border-[#E6E6E8] text-xs font-semibold rounded-lg transition-colors cursor-pointer"
                         >
                           <XCircle className="w-3.5 h-3.5" />
-                          <span>{lang === 'ar' ? 'إلغاء' : 'Cancel'}</span>
+                          <span>
+                            {order.orderSource === 'cashier'
+                              ? lang === 'ar'
+                                ? 'إلغاء الطلب'
+                                : 'Cancel Order'
+                              : lang === 'ar'
+                              ? 'إلغاء'
+                              : 'Cancel'}
+                          </span>
                         </button>
                       </>
                     )}
 
                     {order.status === 'preparing' && (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => void onChangeStatus(order.id, 'ready')}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
-                      >
-                        <BellRing className="w-3.5 h-3.5" />
-                        <span>
-                          {lang === 'ar'
-                            ? 'جاهز · تنبيه العميل'
-                            : 'Mark Ready · Buzz Customer'}
-                        </span>
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void onChangeStatus(order.id, 'ready')}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+                        >
+                          <BellRing className="w-3.5 h-3.5" />
+                          <span>
+                            {order.orderSource === 'cashier'
+                              ? lang === 'ar'
+                                ? 'جاهز للاستلام'
+                                : 'Mark Ready'
+                              : lang === 'ar'
+                              ? 'جاهز · تنبيه العميل'
+                              : 'Mark Ready · Buzz Customer'}
+                          </span>
+                        </button>
+                        {order.orderSource === 'cashier' && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => setCancelConfirmOrder(order)}
+                            className="inline-flex items-center gap-1 px-3 py-2 bg-white hover:bg-[#F4F4F5] text-[#5C5C62] border border-[#E6E6E8] text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                            <span>{lang === 'ar' ? 'إلغاء الطلب' : 'Cancel Order'}</span>
+                          </button>
+                        )}
+                      </>
                     )}
 
                     {order.status === 'ready' && (
@@ -705,6 +798,17 @@ export function AdminOrdersPanel({
                             </a>
                           );
                         })()}
+                        {order.orderSource === 'cashier' && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => setCancelConfirmOrder(order)}
+                            className="inline-flex items-center gap-1 px-3 py-2 bg-white hover:bg-[#F4F4F5] text-[#5C5C62] border border-[#E6E6E8] text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                            <span>{lang === 'ar' ? 'إلغاء الطلب' : 'Cancel Order'}</span>
+                          </button>
+                        )}
                       </>
                     )}
                   </div>
@@ -724,6 +828,68 @@ export function AdminOrdersPanel({
               </article>
             );
           })}
+        </div>
+      )}
+
+      {/* Confirmation Dialog for Cancelling a Manual Cashier Order */}
+      {cancelConfirmOrder && (
+        <div
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => setCancelConfirmOrder(null)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="max-w-md w-full bg-white border border-[#E6E6E8] rounded-2xl p-5 sm:p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#FAFAFA] border border-[#E6E6E8] flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5 text-[#111113]" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-base font-bold text-[#111113]">
+                  {lang === 'ar'
+                    ? `تأكيد إلغاء الطلب #${cancelConfirmOrder.orderNumber}`
+                    : `Confirm Cancel Order #${cancelConfirmOrder.orderNumber}`}
+                </h3>
+                <p className="text-xs text-[#5C5C62] leading-relaxed">
+                  {lang === 'ar'
+                    ? 'سيتم إلغاء هذا الطلب اليدوي واستبعاده من المبيعات ولن تُضاف أي أختام ولاء.'
+                    : 'This manual order will be cancelled, excluded from sales, and no loyalty stamps will be credited.'}
+                </p>
+                {(cancelConfirmOrder.loyaltyRedeemedFreeCups ?? 0) > 0 && (
+                  <p className="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-2 mt-2">
+                    {lang === 'ar'
+                      ? 'سيتم استرجاع الكوب المجاني تلقائياً إلى رصيد ولاء العميل.'
+                      : "The redeemed free Signature Cup will be refunded to the customer's loyalty balance."}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#F0F0F2]">
+              <button
+                type="button"
+                onClick={() => setCancelConfirmOrder(null)}
+                className="px-4 py-2.5 text-xs font-semibold text-[#5C5C62] hover:text-[#111113] bg-white border border-[#E6E6E8] rounded-xl cursor-pointer"
+              >
+                {lang === 'ar' ? 'تراجع' : 'Keep Order'}
+              </button>
+              <button
+                type="button"
+                disabled={busyOrderId === cancelConfirmOrder.id}
+                onClick={async () => {
+                  const target = cancelConfirmOrder;
+                  setCancelConfirmOrder(null);
+                  await onChangeStatus(target.id, 'cancelled');
+                }}
+                className="px-4 py-2.5 text-xs font-bold text-white bg-[#111113] hover:bg-[#27272A] disabled:opacity-60 rounded-xl cursor-pointer"
+              >
+                {lang === 'ar' ? 'تأكيد إلغاء الطلب' : 'Confirm Cancel'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

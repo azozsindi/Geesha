@@ -93,6 +93,7 @@ import { QrStudioPanel } from './QrStudioPanel';
 import { CustomerMenuView } from './CustomerMenuView';
 import { PrintableMenuModal } from './PrintableMenuModal';
 import { AdminOrdersPanel } from './AdminOrdersPanel';
+import { AdminManualOrderModal } from './AdminManualOrderModal';
 import { AdminSalesSummary } from './AdminSalesSummary';
 import { AdminLoyaltyPanel } from './AdminLoyaltyPanel';
 import { AdminPromoPanel } from './AdminPromoPanel';
@@ -125,6 +126,10 @@ interface AdminDashboardProps {
   products: MenuProduct[];
   modifiers: MenuModifier[];
   settings: MenuSettings | null;
+  publishedCategories?: MenuCategory[];
+  publishedProducts?: MenuProduct[];
+  publishedModifiers?: MenuModifier[];
+  publishedSettings?: MenuSettings | null;
   publishedProductsCount?: number;
   onToggleLanguage: () => void;
   onNavigate: (view: AppView) => void;
@@ -142,6 +147,10 @@ export function AdminDashboard({
   products,
   modifiers,
   settings,
+  publishedCategories,
+  publishedProducts,
+  publishedModifiers,
+  publishedSettings,
   publishedProductsCount,
   onToggleLanguage,
   onNavigate,
@@ -150,6 +159,7 @@ export function AdminDashboard({
   const [activeTab, setActiveTab] = useState<AdminTab>('orders');
   const [previewOpen, setPreviewOpen] = useState(false);
   const [printMenuOpen, setPrintMenuOpen] = useState(false);
+  const [manualOrderOpen, setManualOrderOpen] = useState(false);
 
   // Incoming Orders live state (auto-refreshed every 4s while signed in)
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
@@ -1621,32 +1631,79 @@ export function AdminDashboard({
 
         {/* TAB 0: INCOMING ORDERS */}
         {activeTab === 'orders' && (
-          <AdminOrdersPanel
-            lang={lang}
-            orders={orders}
-            loading={ordersLoading}
-            errorMessage={ordersError}
-            ephemeralStorage={ephemeralStorage}
-            soundEnabled={soundEnabled}
-            busyOrderId={busyOrderId}
-            onToggleSound={() => {
-              unlockAudioAlerts();
-              setSoundEnabled((prev) => {
-                const next = !prev;
-                if (next) playAdminNewOrderBell();
-                return next;
-              });
-            }}
-            onTestBell={() => {
-              unlockAudioAlerts();
-              playAdminNewOrderBell();
-            }}
-            onOpenSales={() => setActiveTab('sales')}
-            onRefresh={() => void loadOrders(false)}
-            onChangeStatus={handleOrderStatusChange}
-            onDeleteOrder={handleDeleteOrder}
-            onClearCompleted={handleClearCompletedOrders}
-          />
+          <>
+            <AdminOrdersPanel
+              lang={lang}
+              orders={orders}
+              loading={ordersLoading}
+              errorMessage={ordersError}
+              ephemeralStorage={ephemeralStorage}
+              soundEnabled={soundEnabled}
+              busyOrderId={busyOrderId}
+              onToggleSound={() => {
+                unlockAudioAlerts();
+                setSoundEnabled((prev) => {
+                  const next = !prev;
+                  if (next) playAdminNewOrderBell();
+                  return next;
+                });
+              }}
+              onTestBell={() => {
+                unlockAudioAlerts();
+                playAdminNewOrderBell();
+              }}
+              onOpenSales={() => setActiveTab('sales')}
+              onOpenManualOrder={() => setManualOrderOpen(true)}
+              onRefresh={() => void loadOrders(false)}
+              onChangeStatus={handleOrderStatusChange}
+              onDeleteOrder={handleDeleteOrder}
+              onClearCompleted={handleClearCompletedOrders}
+            />
+
+            <AdminManualOrderModal
+              open={manualOrderOpen}
+              lang={lang}
+              categories={
+                publishedCategories && publishedCategories.length > 0
+                  ? publishedCategories
+                  : categories
+              }
+              products={
+                publishedProducts && publishedProducts.length > 0 ? publishedProducts : products
+              }
+              modifiers={
+                publishedModifiers && publishedModifiers.length > 0 ? publishedModifiers : modifiers
+              }
+              defaultToppingPrice={
+                publishedSettings?.defaultToppingPrice ?? settings?.defaultToppingPrice ?? 3
+              }
+              promoBoard={publishedSettings?.promoBoard ?? settings?.promoBoard}
+              onClose={() => setManualOrderOpen(false)}
+              onOrderCreated={({ order, loyaltyMemberCreated }) => {
+                if (seenOrderIdsRef.current) {
+                  seenOrderIdsRef.current.add(order.id);
+                } else {
+                  seenOrderIdsRef.current = new Set([order.id]);
+                }
+                setOrders((prev) => [order, ...prev.filter((o) => o.id !== order.id)]);
+                const loyaltyNote = loyaltyMemberCreated
+                  ? lang === 'ar'
+                    ? ' · تم إنشاء عضو ولاء جديد تلقائياً'
+                    : ' · New loyalty member created'
+                  : (order.loyaltyRedeemedFreeCups ?? 0) > 0
+                  ? lang === 'ar'
+                    ? ' · تم تطبيق الكوب المجاني'
+                    : ' · Free Signature Cup applied'
+                  : '';
+                showNotice(
+                  'success',
+                  lang === 'ar'
+                    ? `تم تسجيل الطلب اليدوي #${order.orderNumber} بنجاح${loyaltyNote}.`
+                    : `Manual order #${order.orderNumber} created${loyaltyNote}.`
+                );
+              }}
+            />
+          </>
         )}
 
         {/* TAB 0.5: DAILY SALES SUMMARY */}

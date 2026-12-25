@@ -209,3 +209,36 @@ export async function updateAdminLoyaltyMemberName(
   }
   return data.member;
 }
+
+export interface AdminLoyaltyLookupResult {
+  phone: string;
+  exists: boolean;
+  member: LoyaltyMemberProfile | null;
+  stampsRequired: number;
+}
+
+export async function lookupAdminLoyaltyMember(
+  phone: string
+): Promise<AdminLoyaltyLookupResult> {
+  const token = getAuthToken();
+  if (!token && !getCurrentAdminUser()) throw new Error('UNAUTHORIZED');
+  const headers = new Headers();
+  headers.set('X-Requested-With', 'XMLHttpRequest');
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+  const res = await fetch(`/api/admin/loyalty/lookup?phone=${encodeURIComponent(phone)}`, {
+    headers,
+    credentials: 'same-origin',
+    cache: 'no-store',
+  });
+  if (res.status === 401) {
+    signOutAdmin();
+    throw new Error('SESSION_EXPIRED');
+  }
+  const data = await parseJson<AdminLoyaltyLookupResult & { error?: string }>(res);
+  if (!res.ok) {
+    throw new Error(data.error || `HTTP_${res.status}`);
+  }
+  return data;
+}

@@ -83,6 +83,9 @@ export function AdminSalesSummary({
     let activeCount = 0;
     let cancelledCount = 0;
     let totalItemsSold = 0;
+    let cashierCompletedCount = 0;
+    let cashierCashRevenue = 0;
+    let cashierCardRevenue = 0;
 
     const itemMap = new Map<string, TopItemStat>();
 
@@ -101,6 +104,14 @@ export function AdminSalesSummary({
 
       completedCount += 1;
       completedRevenue += order.totalAmount;
+      if (order.orderSource === 'cashier') {
+        cashierCompletedCount += 1;
+        if (order.paymentMethod === 'cash') {
+          cashierCashRevenue = Number((cashierCashRevenue + order.totalAmount).toFixed(2));
+        } else if (order.paymentMethod === 'card') {
+          cashierCardRevenue = Number((cashierCardRevenue + order.totalAmount).toFixed(2));
+        }
+      }
 
       let remainingFreeCups = Math.max(0, Math.floor(Number(order.loyaltyRedeemedFreeCups) || 0));
       let remainingLoyaltyDiscount = Math.max(0, Number(order.loyaltyDiscountAmount) || 0);
@@ -212,6 +223,9 @@ export function AdminSalesSummary({
       completedCount,
       activeCount,
       cancelledCount,
+      cashierCompletedCount,
+      cashierCashRevenue,
+      cashierCardRevenue,
       totalItemsSold,
       avgOrderValue,
       topItems,
@@ -253,6 +267,9 @@ export function AdminSalesSummary({
               ? `طلبات نشطة/جاهزة غير مسلّمة بعد: ${formatMoney(stats.pendingRevenue)} ر.س`
               : '',
             `الطلبات: ${stats.validOrderCount} (مُسلّم: ${stats.completedCount} · نشط: ${stats.activeCount} · ملغي: ${stats.cancelledCount})`,
+            stats.cashierCompletedCount > 0
+              ? `طلبات الكاشير المُسلّمة: ${stats.cashierCompletedCount} (شبكة: ${formatMoney(stats.cashierCardRevenue)} ر.س · كاش: ${formatMoney(stats.cashierCashRevenue)} ر.س)`
+              : '',
             `متوسط الطلب المُسلّم: ${formatMoney(stats.avgOrderValue)} ر.س`,
             `إجمالي الأصناف: ${stats.totalItemsSold}`,
             topLines ? `\nالأكثر مبيعاً:\n${topLines}` : '',
@@ -267,6 +284,9 @@ export function AdminSalesSummary({
               ? `Pending / Undelivered Orders: ${formatMoney(stats.pendingRevenue)} SAR`
               : '',
             `Orders: ${stats.validOrderCount} (Delivered: ${stats.completedCount} · Active: ${stats.activeCount} · Cancelled: ${stats.cancelledCount})`,
+            stats.cashierCompletedCount > 0
+              ? `Delivered Cashier Orders: ${stats.cashierCompletedCount} (Card: ${formatMoney(stats.cashierCardRevenue)} SAR · Cash: ${formatMoney(stats.cashierCashRevenue)} SAR)`
+              : '',
             `Avg Delivered Order: ${formatMoney(stats.avgOrderValue)} SAR`,
             `Items Ordered: ${stats.totalItemsSold}`,
             topLines ? `\nTop Selling Items:\n${topLines}` : '',
@@ -400,14 +420,23 @@ export function AdminSalesSummary({
           <div className="font-mono-num text-3xl font-bold text-[#111113]">
             {stats.validOrderCount}
           </div>
-          <div className="text-[11px] text-[#5C5C62] tabular-nums">
-            {lang === 'ar'
-              ? `مُسلّم: ${stats.completedCount} · نشط: ${stats.activeCount}${
-                  stats.cancelledCount > 0 ? ` · ملغي: ${stats.cancelledCount}` : ''
-                }`
-              : `Delivered: ${stats.completedCount} · Active: ${stats.activeCount}${
-                  stats.cancelledCount > 0 ? ` · Cancelled: ${stats.cancelledCount}` : ''
-                }`}
+          <div className="text-[11px] text-[#5C5C62] tabular-nums space-y-0.5">
+            <div>
+              {lang === 'ar'
+                ? `مُسلّم: ${stats.completedCount} · نشط: ${stats.activeCount}${
+                    stats.cancelledCount > 0 ? ` · ملغي: ${stats.cancelledCount}` : ''
+                  }`
+                : `Delivered: ${stats.completedCount} · Active: ${stats.activeCount}${
+                    stats.cancelledCount > 0 ? ` · Cancelled: ${stats.cancelledCount}` : ''
+                  }`}
+            </div>
+            {stats.cashierCompletedCount > 0 && (
+              <div className="text-[#111113] font-medium">
+                {lang === 'ar'
+                  ? `يدوي كاشير: ${stats.cashierCompletedCount} (شبكة ${formatMoney(stats.cashierCardRevenue)} · كاش ${formatMoney(stats.cashierCashRevenue)})`
+                  : `Manual POS: ${stats.cashierCompletedCount} (Card ${formatMoney(stats.cashierCardRevenue)} · Cash ${formatMoney(stats.cashierCashRevenue)})`}
+              </div>
+            )}
           </div>
         </div>
 

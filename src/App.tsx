@@ -382,6 +382,10 @@ function AppContent() {
         products={draftProducts}
         modifiers={draftModifiers}
         settings={draftSettings}
+        publishedCategories={effectivePubCategories}
+        publishedProducts={effectivePubProducts}
+        publishedModifiers={effectivePubModifiers}
+        publishedSettings={effectivePubSettings}
         publishedProductsCount={
           effectivePubProducts.filter((p) => p.visible && p.isApproved).length
         }

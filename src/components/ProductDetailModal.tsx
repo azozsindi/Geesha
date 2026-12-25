@@ -48,6 +48,7 @@ interface ProductDetailModalProps {
   orderingEnabled?: boolean;
   initialCupId?: string;
   initialBowlId?: string;
+  zIndexClass?: string;
   onAddToCart?: (item: CartItem) => void;
   onClose: () => void;
 }
@@ -63,6 +64,7 @@ export function ProductDetailModal({
   orderingEnabled = true,
   initialCupId,
   initialBowlId,
+  zIndexClass = 'z-50',
   onAddToCart,
   onClose,
 }: ProductDetailModalProps) {
@@ -277,7 +279,7 @@ export function ProductDetailModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-[2px] p-0 sm:p-4 overscroll-none"
+      className={`fixed inset-0 ${zIndexClass} flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-[2px] p-0 sm:p-4 overscroll-none`}
       onClick={onClose}
       role="dialog"
       aria-modal="true"

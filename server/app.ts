@@ -22,6 +22,8 @@ import {
   type MenuSettings,
   type OrderItemSize,
   type OrderLineItem,
+  type OrderPaymentMethod,
+  type OrderPaymentStatus,
   type OrderSauceRef,
   type OrderStatus,
   type PromoBoardConfig,
@@ -55,6 +57,7 @@ import {
   LOYALTY_STAMPS_REQUIRED,
   LoyaltyApiError,
   creditSignatureCupStamps,
+  ensureLoyaltyMemberForCashier,
   getLoyaltyMemberByPhone,
   getTawkedConfigStatus,
   listLoyaltyMembersForAdmin,
@@ -2402,6 +2405,212 @@ export function createApiApp(): Express {
     }
   );
 
+  // Admin-only loyalty lookup by Saudi mobile (used by Cashier Manual Order screen)
+  app.get(
+    '/api/admin/loyalty/lookup',
+    requireAdmin,
+    async (req: AuthedRequest, res: Response, next: NextFunction) => {
+      try {
+        const rawPhone = typeof req.query.phone === 'string' ? req.query.phone : '';
+        const phone05 = normalizeSaudiMobile05(rawPhone);
+        if (!phone05) {
+          res.status(400).json({ error: 'INVALID_SAUDI_PHONE' });
+          return;
+        }
+        const member = await getLoyaltyMemberByPhone(DATA_DIR, phone05);
+        res.json({
+          phone: phone05,
+          exists: Boolean(member),
+          member,
+          stampsRequired: LOYALTY_STAMPS_REQUIRED,
+        });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  // Shared server-authoritative order line validation & pricing builder
+  function buildValidatedOrderLines(
+    rawItems: unknown[],
+    publishedProducts: MenuProduct[],
+    publishedModifiers: MenuModifier[],
+    defaultToppingPrice: number,
+    activePromoBoard: PromoBoardConfig | undefined
+  ): { lines: OrderLineItem[]; error?: string } {
+    const validatedLines: OrderLineItem[] = [];
+
+    const resolveFoodDefaultSize = (pid: string, sz: 'small' | 'large'): string => {
+      if (pid === 'prod_snack_pancake') return sz === 'large' ? '12 قطعة' : '8 قطع';
+      if (pid === 'prod_snack_fries') return sz === 'large' ? '~220 جم' : '~150 جم';
+      if (pid === 'prod_snack_lahoh') return sz === 'large' ? '~250 جم' : '~180 جم';
+      return sz === 'large' ? '~250 جم' : '~180 جم';
+    };
+
+    const cleanSizeLabel = (raw: string | undefined, pid: string, sz: 'small' | 'large'): string => {
+      const trimmed = (raw || '').trim();
+      if (!trimmed || /oz/i.test(trimmed)) {
+        return resolveFoodDefaultSize(pid, sz);
+      }
+      return trimmed;
+    };
+
+    for (let i = 0; i < rawItems.length; i += 1) {
+      const entry = rawItems[i] as Record<string, unknown> | null;
+      if (!entry || typeof entry !== 'object') {
+        return { lines: [], error: 'INVALID_ITEM' };
+      }
+
+      const kind = entry.kind === 'sauce' ? 'sauce' : 'product';
+      const itemId = typeof entry.itemId === 'string' ? entry.itemId.trim() : '';
+      const rawQty = Number(entry.quantity);
+      if (!itemId || !Number.isInteger(rawQty) || rawQty < 1 || rawQty > 20) {
+        return { lines: [], error: 'INVALID_QUANTITY' };
+      }
+
+      if (kind === 'sauce') {
+        const sauce = publishedModifiers.find((m) => m.id === itemId && m.type === 'topping');
+        if (!sauce) {
+          return { lines: [], error: 'ITEM_UNAVAILABLE' };
+        }
+        const rawUnitPrice = sauce.price ?? defaultToppingPrice;
+        const priced = resolveItemPricing(rawUnitPrice, activePromoBoard);
+        validatedLines.push({
+          lineId: generateSafeId('line'),
+          kind: 'sauce',
+          itemId: sauce.id,
+          nameAr: sauce.nameAr,
+          nameEn: sauce.nameEn,
+          size: 'standard',
+          sizeLabel: '60 ml',
+          unitPrice: priced.finalPrice,
+          originalUnitPrice: priced.originalPrice,
+          quantity: rawQty,
+          lineTotal: roundSar(priced.finalPrice * rawQty),
+          originalLineTotal: roundSar(priced.originalPrice * rawQty),
+        });
+        continue;
+      }
+
+      const product = publishedProducts.find((p) => p.id === itemId);
+      if (!product) {
+        return { lines: [], error: 'ITEM_UNAVAILABLE' };
+      }
+
+      const hasDualSize =
+        product.price !== null &&
+        product.largePrice !== null &&
+        product.largePrice !== undefined;
+
+      let resolvedSize: OrderItemSize = 'standard';
+      let sizeLabel: string | undefined;
+      let basePrice = product.price ?? 0;
+
+      if (hasDualSize) {
+        if (entry.size === 'large') {
+          resolvedSize = 'large';
+          sizeLabel = cleanSizeLabel(product.largeSizeLabel, product.id, 'large');
+          basePrice = product.largePrice ?? basePrice;
+        } else {
+          resolvedSize = 'small';
+          sizeLabel = cleanSizeLabel(product.smallSizeLabel, product.id, 'small');
+          basePrice = product.price ?? 0;
+        }
+      } else if (product.id === 'prod_special_cheesecake') {
+        sizeLabel = 'قطعة (~180 جم)';
+      } else if (product.volumeMl !== null) {
+        sizeLabel = `${product.volumeApprox ? '~' : ''}${product.volumeMl} ml`;
+      }
+
+      let cupChoice: { id: string; nameAr: string; nameEn: string } | null = null;
+      let bowlChoice: { id: string; nameAr: string; nameEn: string } | null = null;
+      let extraFinalPrice = 0;
+      let extraOriginalPrice = 0;
+
+      if (typeof entry.cupModifierId === 'string' && entry.cupModifierId.trim()) {
+        const cupMod = publishedModifiers.find(
+          (m) =>
+            m.id === entry.cupModifierId &&
+            m.type === 'flavor' &&
+            m.productIds.includes(product.id)
+        );
+        if (cupMod) {
+          cupChoice = { id: cupMod.id, nameAr: cupMod.nameAr, nameEn: cupMod.nameEn };
+          const modPriced = resolveItemPricing(cupMod.price ?? 0, activePromoBoard);
+          extraFinalPrice += modPriced.finalPrice;
+          extraOriginalPrice += modPriced.originalPrice;
+        }
+      }
+
+      if (typeof entry.bowlModifierId === 'string' && entry.bowlModifierId.trim()) {
+        const bowlMod = publishedModifiers.find(
+          (m) =>
+            m.id === entry.bowlModifierId &&
+            m.type === 'option' &&
+            m.productIds.includes(product.id)
+        );
+        if (bowlMod) {
+          bowlChoice = { id: bowlMod.id, nameAr: bowlMod.nameAr, nameEn: bowlMod.nameEn };
+          const modPriced = resolveItemPricing(bowlMod.price ?? 0, activePromoBoard);
+          extraFinalPrice += modPriced.finalPrice;
+          extraOriginalPrice += modPriced.originalPrice;
+        }
+      }
+
+      const extraSauces: OrderSauceRef[] = [];
+      if (Array.isArray(entry.sauceIds)) {
+        const uniqueIds = Array.from(
+          new Set(
+            (entry.sauceIds as unknown[]).filter(
+              (s): s is string => typeof s === 'string' && SCHEMA_LIMITS.ID_REGEX.test(s)
+            )
+          )
+        ).slice(0, 10);
+        for (const sId of uniqueIds) {
+          const sauceMod = publishedModifiers.find((m) => m.id === sId && m.type === 'topping');
+          if (sauceMod) {
+            const rawSPrice = sauceMod.price ?? defaultToppingPrice;
+            const sPriced = resolveItemPricing(rawSPrice, activePromoBoard);
+            extraSauces.push({
+              id: sauceMod.id,
+              nameAr: sauceMod.nameAr,
+              nameEn: sauceMod.nameEn,
+              price: sPriced.finalPrice,
+              originalPrice: sPriced.originalPrice,
+            });
+            extraFinalPrice += sPriced.finalPrice;
+            extraOriginalPrice += sPriced.originalPrice;
+          }
+        }
+      }
+
+      const basePriced = resolveItemPricing(basePrice, activePromoBoard, {
+        isSignatureCup: product.id === LOYALTY_SIGNATURE_PRODUCT_ID,
+      });
+      const unitPrice = roundSar(basePriced.finalPrice + extraFinalPrice);
+      const originalUnitPrice = roundSar(basePriced.originalPrice + extraOriginalPrice);
+      validatedLines.push({
+        lineId: generateSafeId('line'),
+        kind: 'product',
+        itemId: product.id,
+        nameAr: product.nameAr,
+        nameEn: product.nameEn,
+        size: resolvedSize,
+        sizeLabel,
+        cupChoice,
+        bowlChoice,
+        extraSauces: extraSauces.length > 0 ? extraSauces : undefined,
+        unitPrice,
+        originalUnitPrice,
+        quantity: rawQty,
+        lineTotal: roundSar(unitPrice * rawQty),
+        originalLineTotal: roundSar(originalUnitPrice * rawQty),
+      });
+    }
+
+    return { lines: validatedLines };
+  }
+
   // ==========================================================================
   // Public Customer Ordering & Status Tracking Routes
   // ==========================================================================
@@ -2460,181 +2669,18 @@ export function createApiApp(): Express {
     const activePromoBoard = menuStore.settings.promoBoard;
     const activeLaunchPct = getActiveLaunchDiscountPercent(activePromoBoard);
 
-    const validatedLines: OrderLineItem[] = [];
-
-    for (let i = 0; i < rawItems.length; i += 1) {
-      const entry = rawItems[i] as Record<string, unknown> | null;
-      if (!entry || typeof entry !== 'object') {
-        res.status(400).json({ error: 'INVALID_ITEM' });
-        return;
-      }
-
-      const kind = entry.kind === 'sauce' ? 'sauce' : 'product';
-      const itemId = typeof entry.itemId === 'string' ? entry.itemId.trim() : '';
-      const rawQty = Number(entry.quantity);
-      if (!itemId || !Number.isInteger(rawQty) || rawQty < 1 || rawQty > 20) {
-        res.status(400).json({ error: 'INVALID_QUANTITY' });
-        return;
-      }
-
-      if (kind === 'sauce') {
-        const sauce = publishedModifiers.find((m) => m.id === itemId && m.type === 'topping');
-        if (!sauce) {
-          res.status(400).json({ error: 'ITEM_UNAVAILABLE' });
-          return;
-        }
-        const rawUnitPrice = sauce.price ?? defaultToppingPrice;
-        const priced = resolveItemPricing(rawUnitPrice, activePromoBoard);
-        validatedLines.push({
-          lineId: generateSafeId('line'),
-          kind: 'sauce',
-          itemId: sauce.id,
-          nameAr: sauce.nameAr,
-          nameEn: sauce.nameEn,
-          size: 'standard',
-          sizeLabel: '60 ml',
-          unitPrice: priced.finalPrice,
-          originalUnitPrice: priced.originalPrice,
-          quantity: rawQty,
-          lineTotal: roundSar(priced.finalPrice * rawQty),
-          originalLineTotal: roundSar(priced.originalPrice * rawQty),
-        });
-        continue;
-      }
-
-      const product = publishedProducts.find((p) => p.id === itemId);
-      if (!product) {
-        res.status(400).json({ error: 'ITEM_UNAVAILABLE' });
-        return;
-      }
-
-      const hasDualSize =
-        product.price !== null &&
-        product.largePrice !== null &&
-        product.largePrice !== undefined;
-
-      let resolvedSize: OrderItemSize = 'standard';
-      let sizeLabel: string | undefined;
-      let basePrice = product.price ?? 0;
-
-      const resolveFoodDefaultSize = (pid: string, sz: 'small' | 'large'): string => {
-        if (pid === 'prod_snack_pancake') return sz === 'large' ? '12 قطعة' : '8 قطع';
-        if (pid === 'prod_snack_fries') return sz === 'large' ? '~220 جم' : '~150 جم';
-        if (pid === 'prod_snack_lahoh') return sz === 'large' ? '~250 جم' : '~180 جم';
-        return sz === 'large' ? '~250 جم' : '~180 جم';
-      };
-
-      const cleanSizeLabel = (raw: string | undefined, pid: string, sz: 'small' | 'large'): string => {
-        const trimmed = (raw || '').trim();
-        if (!trimmed || /oz/i.test(trimmed)) {
-          return resolveFoodDefaultSize(pid, sz);
-        }
-        return trimmed;
-      };
-
-      if (hasDualSize) {
-        if (entry.size === 'large') {
-          resolvedSize = 'large';
-          sizeLabel = cleanSizeLabel(product.largeSizeLabel, product.id, 'large');
-          basePrice = product.largePrice ?? basePrice;
-        } else {
-          resolvedSize = 'small';
-          sizeLabel = cleanSizeLabel(product.smallSizeLabel, product.id, 'small');
-          basePrice = product.price ?? 0;
-        }
-      } else if (product.id === 'prod_special_cheesecake') {
-        sizeLabel = 'قطعة (~180 جم)';
-      } else if (product.volumeMl !== null) {
-        sizeLabel = `${product.volumeApprox ? '~' : ''}${product.volumeMl} ml`;
-      }
-
-      // Resolve optional cup/bowl choices (e.g. Signature Cup) strictly from published modifiers
-      let cupChoice: { id: string; nameAr: string; nameEn: string } | null = null;
-      let bowlChoice: { id: string; nameAr: string; nameEn: string } | null = null;
-      let extraFinalPrice = 0;
-      let extraOriginalPrice = 0;
-
-      if (typeof entry.cupModifierId === 'string' && entry.cupModifierId.trim()) {
-        const cupMod = publishedModifiers.find(
-          (m) =>
-            m.id === entry.cupModifierId &&
-            m.type === 'flavor' &&
-            m.productIds.includes(product.id)
-        );
-        if (cupMod) {
-          cupChoice = { id: cupMod.id, nameAr: cupMod.nameAr, nameEn: cupMod.nameEn };
-          const modPriced = resolveItemPricing(cupMod.price ?? 0, activePromoBoard);
-          extraFinalPrice += modPriced.finalPrice;
-          extraOriginalPrice += modPriced.originalPrice;
-        }
-      }
-
-      if (typeof entry.bowlModifierId === 'string' && entry.bowlModifierId.trim()) {
-        const bowlMod = publishedModifiers.find(
-          (m) =>
-            m.id === entry.bowlModifierId &&
-            m.type === 'option' &&
-            m.productIds.includes(product.id)
-        );
-        if (bowlMod) {
-          bowlChoice = { id: bowlMod.id, nameAr: bowlMod.nameAr, nameEn: bowlMod.nameEn };
-          const modPriced = resolveItemPricing(bowlMod.price ?? 0, activePromoBoard);
-          extraFinalPrice += modPriced.finalPrice;
-          extraOriginalPrice += modPriced.originalPrice;
-        }
-      }
-
-      // Resolve optional extra sauces strictly from published topping modifiers
-      const extraSauces: OrderSauceRef[] = [];
-      if (Array.isArray(entry.sauceIds)) {
-        const uniqueIds = Array.from(
-          new Set(
-            (entry.sauceIds as unknown[]).filter(
-              (s): s is string => typeof s === 'string' && SCHEMA_LIMITS.ID_REGEX.test(s)
-            )
-          )
-        ).slice(0, 10);
-        for (const sId of uniqueIds) {
-          const sauceMod = publishedModifiers.find((m) => m.id === sId && m.type === 'topping');
-          if (sauceMod) {
-            const rawSPrice = sauceMod.price ?? defaultToppingPrice;
-            const sPriced = resolveItemPricing(rawSPrice, activePromoBoard);
-            extraSauces.push({
-              id: sauceMod.id,
-              nameAr: sauceMod.nameAr,
-              nameEn: sauceMod.nameEn,
-              price: sPriced.finalPrice,
-              originalPrice: sPriced.originalPrice,
-            });
-            extraFinalPrice += sPriced.finalPrice;
-            extraOriginalPrice += sPriced.originalPrice;
-          }
-        }
-      }
-
-      const basePriced = resolveItemPricing(basePrice, activePromoBoard, {
-        isSignatureCup: product.id === LOYALTY_SIGNATURE_PRODUCT_ID,
-      });
-      const unitPrice = roundSar(basePriced.finalPrice + extraFinalPrice);
-      const originalUnitPrice = roundSar(basePriced.originalPrice + extraOriginalPrice);
-      validatedLines.push({
-        lineId: generateSafeId('line'),
-        kind: 'product',
-        itemId: product.id,
-        nameAr: product.nameAr,
-        nameEn: product.nameEn,
-        size: resolvedSize,
-        sizeLabel,
-        cupChoice,
-        bowlChoice,
-        extraSauces: extraSauces.length > 0 ? extraSauces : undefined,
-        unitPrice,
-        originalUnitPrice,
-        quantity: rawQty,
-        lineTotal: roundSar(unitPrice * rawQty),
-        originalLineTotal: roundSar(originalUnitPrice * rawQty),
-      });
+    const lineResult = buildValidatedOrderLines(
+      rawItems,
+      publishedProducts,
+      publishedModifiers,
+      defaultToppingPrice,
+      activePromoBoard
+    );
+    if (lineResult.error) {
+      res.status(400).json({ error: lineResult.error });
+      return;
     }
+    const validatedLines = lineResult.lines;
 
     const subtotalBeforeDiscount = roundSar(
       validatedLines.reduce((sum, line) => sum + (line.originalLineTotal ?? line.lineTotal), 0)
@@ -2853,6 +2899,202 @@ export function createApiApp(): Express {
     }
   );
 
+  // Admin-only Cashier Manual Order Creation (isolated from device loyalty cookies)
+  app.post(
+    '/api/admin/orders/manual',
+    requireAdmin,
+    async (req: AuthedRequest, res: Response, next: NextFunction) => {
+      try {
+        const enteredName = clampString(req.body?.customerName, 60);
+        const rawCustomerPhone = clampString(req.body?.customerPhone, 30);
+        const notes = clampString(req.body?.notes, 250);
+        const rawItems: unknown[] = Array.isArray(req.body?.items) ? req.body.items : [];
+        const rawPaymentMethod = typeof req.body?.paymentMethod === 'string' ? req.body.paymentMethod : 'card';
+        const rawPaymentStatus = typeof req.body?.paymentStatus === 'string' ? req.body.paymentStatus : 'paid';
+
+        if (rawPaymentMethod !== 'cash' && rawPaymentMethod !== 'card') {
+          res.status(400).json({ error: 'INVALID_PAYMENT_METHOD' });
+          return;
+        }
+        if (rawPaymentStatus !== 'paid' && rawPaymentStatus !== 'on_pickup') {
+          res.status(400).json({ error: 'INVALID_PAYMENT_STATUS' });
+          return;
+        }
+
+        const paymentMethod: OrderPaymentMethod = rawPaymentMethod;
+        const paymentStatus: OrderPaymentStatus = rawPaymentStatus;
+
+        let customerPhone = '';
+        if (rawCustomerPhone) {
+          const normalized = normalizeSaudiMobile05(rawCustomerPhone);
+          if (!normalized) {
+            res.status(400).json({ error: 'INVALID_SAUDI_PHONE' });
+            return;
+          }
+          customerPhone = normalized;
+        }
+
+        if (rawItems.length === 0 || rawItems.length > 30) {
+          res.status(400).json({ error: 'INVALID_ITEMS' });
+          return;
+        }
+
+        const menuStore = await loadMenuStore();
+        const publishedProducts = menuStore.publishedProducts.filter(
+          (p) => p.visible && p.isApproved && p.available
+        );
+        const publishedModifiers = menuStore.publishedModifiers.filter(
+          (m) => m.active && m.isApproved
+        );
+        const defaultToppingPrice = menuStore.settings.defaultToppingPrice ?? 3;
+        const activePromoBoard = menuStore.settings.promoBoard;
+        const activeLaunchPct = getActiveLaunchDiscountPercent(activePromoBoard);
+
+        const lineResult = buildValidatedOrderLines(
+          rawItems,
+          publishedProducts,
+          publishedModifiers,
+          defaultToppingPrice,
+          activePromoBoard
+        );
+        if (lineResult.error) {
+          res.status(400).json({ error: lineResult.error });
+          return;
+        }
+        const validatedLines = lineResult.lines;
+
+        const subtotalBeforeDiscount = roundSar(
+          validatedLines.reduce((sum, line) => sum + (line.originalLineTotal ?? line.lineTotal), 0)
+        );
+        let totalAmount = roundSar(
+          validatedLines.reduce((sum, line) => sum + line.lineTotal, 0)
+        );
+        const launchDiscountAmount = roundSar(Math.max(0, subtotalBeforeDiscount - totalAmount));
+
+        // Face-to-face Cashier Loyalty Integration — driven strictly by entered customerPhone (never device cookie)
+        const wantsRedeemFreeCup = req.body?.redeemFreeSignatureCup === true;
+        const signatureLines = validatedLines.filter(
+          (line) => line.kind === 'product' && line.itemId === LOYALTY_SIGNATURE_PRODUCT_ID
+        );
+        const totalSignatureCups = signatureLines.reduce((sum, line) => sum + line.quantity, 0);
+
+        let loyaltyRedeemedFreeCups = 0;
+        let loyaltyDiscountAmount = 0;
+        let loyaltyMember = null;
+        let loyaltyMemberCreated = false;
+        let resolvedCustomerName = enteredName;
+
+        if (wantsRedeemFreeCup && !customerPhone) {
+          res.status(400).json({ error: 'CUSTOMER_PHONE_REQUIRED' });
+          return;
+        }
+
+        if (customerPhone) {
+          const ensured = await ensureLoyaltyMemberForCashier(
+            DATA_DIR,
+            customerPhone,
+            enteredName || undefined
+          );
+          loyaltyMember = ensured.member;
+          loyaltyMemberCreated = ensured.created;
+
+          if (!resolvedCustomerName && ensured.member.name && ensured.member.name.trim()) {
+            resolvedCustomerName = ensured.member.name.trim();
+          }
+
+          if (wantsRedeemFreeCup) {
+            if (totalSignatureCups < 1) {
+              res.status(400).json({ error: 'LOYALTY_SIGNATURE_CUP_REQUIRED' });
+              return;
+            }
+            const redeemedMember = await redeemOneFreeSignatureCup(
+              DATA_DIR,
+              customerPhone,
+              resolvedCustomerName || undefined
+            );
+            if (!redeemedMember) {
+              res.status(400).json({ error: 'NO_FREE_CUP_AVAILABLE' });
+              return;
+            }
+
+            const sigProduct = publishedProducts.find((p) => p.id === LOYALTY_SIGNATURE_PRODUCT_ID);
+            const effectiveSigPrice = resolveItemPricing(sigProduct?.price ?? 30, activePromoBoard, {
+              isSignatureCup: true,
+            }).finalPrice;
+            const firstSigLine = signatureLines[0];
+            loyaltyDiscountAmount = roundSar(
+              Math.min(effectiveSigPrice, firstSigLine.unitPrice, totalAmount)
+            );
+            loyaltyRedeemedFreeCups = 1;
+            totalAmount = roundSar(Math.max(0, totalAmount - loyaltyDiscountAmount));
+            loyaltyMember = redeemedMember;
+          }
+        }
+
+        const finalCustomerName = resolvedCustomerName || 'عميل كاشير';
+        const paidSignatureCups = Math.max(0, totalSignatureCups - loyaltyRedeemedFreeCups);
+
+        const now = new Date().toISOString();
+        const ordersStore = await loadOrdersStore();
+        const orderNumber = ordersStore.nextOrderNumber;
+        ordersStore.nextOrderNumber = orderNumber + 1;
+
+        const trackingToken = crypto.randomBytes(16).toString('hex');
+        const record: StoredOrderRecord = {
+          id: generateSafeId('ord'),
+          orderNumber,
+          orderSource: 'cashier',
+          paymentMethod,
+          paymentStatus,
+          customerName: finalCustomerName,
+          customerPhone,
+          notes,
+          items: validatedLines,
+          ...(launchDiscountAmount > 0 && activeLaunchPct > 0
+            ? {
+                subtotalBeforeDiscount,
+                launchDiscountPercent: activeLaunchPct,
+                launchDiscountAmount,
+                launchCampaignLabelAr: LAUNCH_CAMPAIGN_LABEL.ar,
+                launchCampaignLabelEn: LAUNCH_CAMPAIGN_LABEL.en,
+              }
+            : {}),
+          totalAmount,
+          currency: 'SAR',
+          status: 'new',
+          createdAt: now,
+          updatedAt: now,
+          trackingToken,
+          ...(customerPhone
+            ? {
+                loyaltyMemberPhone: customerPhone,
+                loyaltyPendingStamps: paidSignatureCups,
+                loyaltyStampsCredited: false,
+                ...(loyaltyRedeemedFreeCups > 0
+                  ? {
+                      loyaltyRedeemedFreeCups,
+                      loyaltyDiscountAmount,
+                      loyaltyFreeCupRefunded: false,
+                    }
+                  : {}),
+              }
+            : {}),
+        };
+
+        ordersStore.orders.unshift(record);
+        await persistOrdersStore(ordersStore);
+
+        res.status(201).json({
+          order: toPublicOrder(record),
+          loyaltyMember,
+          loyaltyMemberCreated,
+        });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
   app.patch(
     '/api/admin/orders/:id/status',
     requireAdmin,
@@ -2871,6 +3113,10 @@ export function createApiApp(): Express {
           return;
         }
         const prevStatus = target.status;
+        if (prevStatus === 'completed' && nextStatus === 'cancelled') {
+          res.status(400).json({ error: 'CANNOT_CANCEL_COMPLETED' });
+          return;
+        }
         target.status = nextStatus;
         target.updatedAt = new Date().toISOString();
 

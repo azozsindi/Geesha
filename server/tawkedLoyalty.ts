@@ -450,6 +450,53 @@ export async function getLoyaltyMemberByPhone(
   };
 }
 
+/**
+ * Ensures a loyalty member record exists for a walk-in cashier order without SMS OTP.
+ * If the member already exists, keeps their existing name unless empty and a non-empty name is provided.
+ */
+export async function ensureLoyaltyMemberForCashier(
+  dataDir: string,
+  phone05: string,
+  rawName?: string
+): Promise<{ member: LoyaltyMemberProfile; created: boolean }> {
+  const store = await loadLoyaltyStore(dataDir);
+  const nowIso = new Date().toISOString();
+  const cleanName = (rawName || '').trim().slice(0, 60);
+  const existing = store.members[phone05];
+
+  if (existing) {
+    let changed = false;
+    if (cleanName && (!existing.name || !existing.name.trim())) {
+      existing.name = cleanName;
+      existing.updatedAt = nowIso;
+      changed = true;
+    }
+    if (changed) {
+      await persistLoyaltyStore(dataDir, store);
+    }
+    return {
+      member: { ...existing, stampsRequired: LOYALTY_STAMPS_REQUIRED },
+      created: false,
+    };
+  }
+
+  const createdMember: LoyaltyMemberProfile = {
+    phone: phone05,
+    name: cleanName,
+    stamps: 0,
+    stampsRequired: LOYALTY_STAMPS_REQUIRED,
+    freeCupsAvailable: 0,
+    totalSignatureCupsEarned: 0,
+    totalFreeCupsRedeemed: 0,
+    joinedAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  store.members[phone05] = createdMember;
+  await persistLoyaltyStore(dataDir, store);
+  return { member: createdMember, created: true };
+}
+
 export async function updateLoyaltyMemberProfileName(
   dataDir: string,
   phone05: string,

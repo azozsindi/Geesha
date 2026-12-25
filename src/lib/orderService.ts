@@ -1,6 +1,8 @@
 import type {
+  CreateManualOrderPayload,
   CreateOrderPayload,
   CustomerOrder,
+  LoyaltyMemberProfile,
   OrderStatus,
   SubmittedOrderReceipt,
 } from '../types/menu';
@@ -100,6 +102,24 @@ export async function fetchAdminOrders(): Promise<{
     activeCount: number;
     newCount: number;
     ephemeralStorage?: boolean;
+  }>(res);
+}
+
+export async function createAdminManualOrder(
+  payload: CreateManualOrderPayload
+): Promise<{
+  order: CustomerOrder;
+  loyaltyMember: LoyaltyMemberProfile | null;
+  loyaltyMemberCreated: boolean;
+}> {
+  const res = await adminOrderFetch('/api/admin/orders/manual', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  return parseJson<{
+    order: CustomerOrder;
+    loyaltyMember: LoyaltyMemberProfile | null;
+    loyaltyMemberCreated: boolean;
   }>(res);
 }
 
