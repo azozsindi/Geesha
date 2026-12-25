@@ -587,19 +587,19 @@ export function OrderCartDrawer({
                             >
                               {pushState === 'subscribed'
                                 ? lang === 'ar'
-                                  ? 'سننبّهك هنا فور جاهزية طلبك، ويصلك إشعار المتصفح عند السماح به.'
-                                  : "We'll alert you here as soon as your order is ready, plus a browser notification when permitted."
+                                  ? 'سننبّهك هنا فور جاهزية طلبك، ويصلك إشعار المتصفح عند تفعيل الإشعارات في جهازك.'
+                                  : "We'll alert you here once your order is ready, plus a browser notification when permitted on your device."
                                 : pushState === 'ios-install-required'
                                 ? lang === 'ar'
-                                  ? 'على الآيفون: لإشعارات الخلفية اضغط (مشاركة ← إضافة إلى الشاشة الرئيسية). وبإبقاء الصفحة مفتوحة سننبّهك هنا فور جاهزية طلبك.'
-                                  : "On iPhone: tap Share → Add to Home Screen for background alerts. Keep this page open and we'll alert you here once ready."
+                                  ? 'على آيفون: تتطلب إشعارات الخلفية إضافة الموقع للشاشة الرئيسية أولاً (مشاركة ← إضافة إلى الشاشة الرئيسية). وبإبقاء الصفحة مفتوحة سننبّهك هنا.'
+                                  : "On iPhone: background alerts require adding this site to your Home Screen first (Share → Add to Home Screen). Keep this page open for in-page alerts."
                                 : pushState === 'denied'
                                 ? lang === 'ar'
-                                  ? 'تم حظر إشعارات المتصفح من إعدادات جهازك. أبقِ الصفحة مفتوحة وسننبّهك هنا فور جاهزية طلبك.'
-                                  : "Browser notifications are blocked in your settings. Keep this page open and we'll alert you here once ready."
+                                  ? 'إذن إشعارات المتصفح محظور في إعدادات جهازك. أبقِ الصفحة مفتوحة وسننبّهك هنا فور جاهزية طلبك.'
+                                  : "Browser notification permission is blocked in your device settings. Keep this page open for in-page alerts."
                                 : lang === 'ar'
-                                ? 'اسمح بالإشعارات لتنبيهك فور جاهزية طلبك، أو أبقِ الصفحة مفتوحة وسننبّهك هنا.'
-                                : "Allow notifications for instant pickup alerts, or keep this page open and we'll alert you here."}
+                                ? 'يتطلب موافقتك على إذن الإشعارات في المتصفح (وعلى آيفون يتطلب إضافة الموقع للشاشة الرئيسية أولاً). أو أبقِ الصفحة مفتوحة.'
+                                : 'Requires browser notification permission (on iPhone, Add to Home Screen first). Or keep this page open.'}
                             </div>
                           </div>
                         </div>

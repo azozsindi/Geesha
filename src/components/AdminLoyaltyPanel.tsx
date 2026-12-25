@@ -2,18 +2,22 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Award,
+  Check,
   CheckCircle2,
   Coffee,
   Gift,
+  Pencil,
   Phone,
   RefreshCw,
   Search,
   ShieldCheck,
   Users,
+  X,
 } from 'lucide-react';
 import type { Language } from '../types/menu';
 import {
   fetchAdminLoyaltyOverview,
+  updateAdminLoyaltyMemberName,
   type AdminLoyaltyOverview,
 } from '../lib/loyaltyClient';
 
@@ -41,6 +45,67 @@ export function AdminLoyaltyPanel({ lang }: AdminLoyaltyPanelProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [editingPhone, setEditingPhone] = useState<string | null>(null);
+  const [editNameValue, setEditNameValue] = useState('');
+  const [savingPhone, setSavingPhone] = useState<string | null>(null);
+  const [renameFeedback, setRenameFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  const handleStartEditName = (phone: string, currentName: string) => {
+    setEditingPhone(phone);
+    setEditNameValue(currentName || '');
+    setRenameFeedback(null);
+  };
+
+  const handleCancelEditName = () => {
+    setEditingPhone(null);
+    setEditNameValue('');
+  };
+
+  const handleSaveMemberName = async (phone: string) => {
+    const clean = editNameValue.trim();
+    if (!clean) {
+      setRenameFeedback({
+        type: 'error',
+        text: lang === 'ar' ? 'يرجى إدخال اسم صحيح للعضو.' : 'Please enter a valid member name.',
+      });
+      return;
+    }
+    setSavingPhone(phone);
+    setRenameFeedback(null);
+    try {
+      const updated = await updateAdminLoyaltyMemberName(phone, clean);
+      setOverview((prev) =>
+        prev
+          ? {
+              ...prev,
+              members: prev.members.map((m) => (m.phone === updated.phone ? updated : m)),
+            }
+          : prev
+      );
+      setEditingPhone(null);
+      setEditNameValue('');
+      setRenameFeedback({
+        type: 'success',
+        text: lang === 'ar' ? 'تم تحديث اسم العضو وحفظه.' : 'Member name updated and saved.',
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg !== 'SESSION_EXPIRED') {
+        setRenameFeedback({
+          type: 'error',
+          text:
+            lang === 'ar'
+              ? 'تعذّر حفظ الاسم حالياً. حاول مرة أخرى.'
+              : 'Could not save member name right now. Please try again.',
+        });
+      }
+    } finally {
+      setSavingPhone(null);
+    }
+  };
 
   const loadOverview = useCallback(async () => {
     setLoading(true);
@@ -248,6 +313,26 @@ export function AdminLoyaltyPanel({ lang }: AdminLoyaltyPanelProps) {
           </div>
         </div>
 
+        {renameFeedback && (
+          <div
+            className={`px-4 py-2.5 text-xs font-semibold border-b flex items-center justify-between gap-2 ${
+              renameFeedback.type === 'success'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                : 'bg-[#111113] border-[#111113] text-white'
+            }`}
+          >
+            <span>{renameFeedback.text}</span>
+            <button
+              type="button"
+              onClick={() => setRenameFeedback(null)}
+              className="opacity-75 hover:opacity-100 cursor-pointer"
+              aria-label={lang === 'ar' ? 'إغلاق' : 'Dismiss'}
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {loading && !overview ? (
           <div className="p-10 text-center text-xs text-[#71717A]">
             {lang === 'ar' ? 'جاري تحميل بيانات الأعضاء...' : 'Loading members...'}
@@ -296,9 +381,60 @@ export function AdminLoyaltyPanel({ lang }: AdminLoyaltyPanelProps) {
                 {filteredMembers.map((member) => (
                   <tr key={member.phone} className="hover:bg-[#FAFAFA]/70">
                     <td className="py-3.5 px-4">
-                      <div className="font-semibold text-[#111113]">
-                        {member.name || (lang === 'ar' ? 'عميل قيشا' : 'Geesha Member')}
-                      </div>
+                      {editingPhone === member.phone ? (
+                        <div className="flex items-center gap-1.5 max-w-xs">
+                          <input
+                            type="text"
+                            maxLength={60}
+                            autoFocus
+                            value={editNameValue}
+                            onChange={(e) => setEditNameValue(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                void handleSaveMemberName(member.phone);
+                              } else if (e.key === 'Escape') {
+                                handleCancelEditName();
+                              }
+                            }}
+                            placeholder={lang === 'ar' ? 'اسم العميل' : 'Member name'}
+                            className="min-w-0 flex-1 px-2.5 py-1 text-xs bg-white border border-[#111113] rounded-md focus:outline-none text-[#111113]"
+                          />
+                          <button
+                            type="button"
+                            disabled={savingPhone === member.phone}
+                            onClick={() => void handleSaveMemberName(member.phone)}
+                            aria-label={lang === 'ar' ? 'حفظ الاسم' : 'Save name'}
+                            className="p-1.5 rounded-md bg-[#111113] hover:bg-[#27272A] disabled:opacity-50 text-white cursor-pointer shrink-0"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingPhone === member.phone}
+                            onClick={handleCancelEditName}
+                            aria-label={lang === 'ar' ? 'إلغاء' : 'Cancel'}
+                            className="p-1.5 rounded-md bg-[#F4F4F5] hover:bg-[#E4E4E7] text-[#5C5C62] cursor-pointer shrink-0"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-semibold text-[#111113]">
+                            {member.name || (lang === 'ar' ? 'عميل قيشا' : 'Geesha Member')}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleStartEditName(member.phone, member.name || '')}
+                            title={lang === 'ar' ? 'تعديل اسم العضو' : 'Edit member name'}
+                            aria-label={lang === 'ar' ? 'تعديل اسم العضو' : 'Edit member name'}
+                            className="p-1 rounded-md text-[#71717A] hover:text-[#111113] hover:bg-[#F4F4F5] transition-colors cursor-pointer shrink-0"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
                       <a
                         href={`tel:${member.phone.replace(/[^0-9+]/g, '')}`}
                         dir="ltr"

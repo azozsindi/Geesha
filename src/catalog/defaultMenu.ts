@@ -594,7 +594,7 @@ export function buildDefaultProducts(ownerUid = 'system'): MenuProduct[] {
       nameAr: 'التشيز كيك',
       nameEn: 'Cheesecake',
       descriptionAr: 'تشيز كيك كريمي طازج — قطعة (~180 جم)',
-      descriptionEn: 'Fresh creamy cheesecake — 1 slice (~180 g)',
+      descriptionEn: 'Basque cheesecake — 1 slice (~180 g)',
       price: 23,
       largePrice: null,
       smallSizeLabel: 'قطعة (~180 جم)',

@@ -103,6 +103,11 @@ export function AdminSalesSummary({
 
       for (const line of order.items) {
         totalItemsSold += line.quantity;
+        const extraSauces = Array.isArray(line.extraSauces) ? line.extraSauces : [];
+        const saucesUnitSum = extraSauces.reduce((sum, s) => sum + (Number(s.price) || 0), 0);
+        const saucesLineRevenue = Number((saucesUnitSum * line.quantity).toFixed(2));
+        const baseLineRevenue = Math.max(0, Number((line.lineTotal - saucesLineRevenue).toFixed(2)));
+
         const flavorSuffixAr =
           line.cupChoice && line.itemId !== 'prod_signature'
             ? ` (${formatDisplayName(line.cupChoice.nameAr)})`
@@ -115,15 +120,34 @@ export function AdminSalesSummary({
         const existing = itemMap.get(key);
         if (existing) {
           existing.quantity += line.quantity;
-          existing.revenue += line.lineTotal;
+          existing.revenue = Number((existing.revenue + baseLineRevenue).toFixed(2));
         } else {
           itemMap.set(key, {
             key,
             nameAr: `${formatDisplayName(line.nameAr)}${flavorSuffixAr}`,
             nameEn: `${formatDisplayName(line.nameEn)}${flavorSuffixEn}`,
             quantity: line.quantity,
-            revenue: line.lineTotal,
+            revenue: baseLineRevenue,
           });
+        }
+
+        // Attribute attached extra sauces to their own sauce entries so base item revenue stays pure
+        for (const sauce of extraSauces) {
+          const sauceRevenue = Number(((Number(sauce.price) || 0) * line.quantity).toFixed(2));
+          const sauceKey = `topping:${sauce.id}:`;
+          const existingSauce = itemMap.get(sauceKey);
+          if (existingSauce) {
+            existingSauce.quantity += line.quantity;
+            existingSauce.revenue = Number((existingSauce.revenue + sauceRevenue).toFixed(2));
+          } else {
+            itemMap.set(sauceKey, {
+              key: sauceKey,
+              nameAr: formatDisplayName(sauce.nameAr),
+              nameEn: formatDisplayName(sauce.nameEn),
+              quantity: line.quantity,
+              revenue: sauceRevenue,
+            });
+          }
         }
       }
     }

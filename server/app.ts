@@ -43,6 +43,7 @@ import {
   getLoyaltyMemberByPhone,
   getTawkedConfigStatus,
   listLoyaltyMembersForAdmin,
+  normalizeSaudiMobile05,
   redeemOneFreeSignatureCup,
   refundFreeSignatureCup,
   startTawkedOtp,
@@ -854,14 +855,36 @@ function normalizeCatalogStore(store: MenuStore): boolean {
 async function loadMenuStore(): Promise<MenuStore> {
   let store: MenuStore | null = null;
   if (isRemoteStoreConfigured()) {
-    try {
-      const remote = await remoteStoreGetJson<MenuStore>(MENU_KV_KEY);
-      if (remote && Array.isArray(remote.categories) && Array.isArray(remote.products) && remote.settings) {
-        cachedStore = remote;
-        store = remote;
+    let remoteFailed = false;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const remote = await remoteStoreGetJson<MenuStore>(MENU_KV_KEY);
+        if (remote && Array.isArray(remote.categories) && Array.isArray(remote.products) && remote.settings) {
+          cachedStore = remote;
+          store = remote;
+          remoteFailed = false;
+          break;
+        }
+        // Redis responded cleanly with null/empty (brand-new store)
+        remoteFailed = false;
+        break;
+      } catch {
+        remoteFailed = true;
+        if (attempt === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 180));
+        }
       }
-    } catch {
-      // Fall back to local store if remote store transiently fails
+    }
+
+    if (!store && remoteFailed) {
+      // On Vercel serverless, NEVER fall back to an ephemeral /tmp file that may hold stale menu data
+      if (process.env.VERCEL === '1') {
+        if (cachedStore) {
+          store = cachedStore;
+        } else {
+          throw new Error('MENU_STORE_TEMPORARILY_UNAVAILABLE');
+        }
+      }
     }
   }
   if (!store) {
@@ -1005,6 +1028,7 @@ export function createApiApp(): Express {
         products,
         modifiers,
         settings: store.settings,
+        publishedVersion: store.settings.publishedVersion ?? 1,
       });
     } catch (err) {
       next(err);
@@ -1999,6 +2023,33 @@ export function createApiApp(): Express {
       try {
         const overview = await listLoyaltyMembersForAdmin(DATA_DIR);
         res.json(overview);
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  app.patch(
+    '/api/admin/loyalty/members/:phone',
+    requireAdmin,
+    async (req: AuthedRequest, res: Response, next: NextFunction) => {
+      try {
+        const phone05 = normalizeSaudiMobile05(String(req.params.phone || ''));
+        if (!phone05) {
+          res.status(400).json({ error: 'INVALID_SAUDI_PHONE' });
+          return;
+        }
+        const cleanName = clampString(req.body?.name, 60);
+        if (!cleanName) {
+          res.status(400).json({ error: 'NAME_REQUIRED' });
+          return;
+        }
+        const updated = await updateLoyaltyMemberProfileName(DATA_DIR, phone05, cleanName, false);
+        if (!updated) {
+          res.status(404).json({ error: 'MEMBER_NOT_FOUND' });
+          return;
+        }
+        res.json({ ok: true, member: updated });
       } catch (err) {
         next(err);
       }

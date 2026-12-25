@@ -62,17 +62,39 @@ export function subscribePublishedMenu(callbacks: {
   onError?: (err: unknown) => void;
 }): () => void {
   let active = true;
+  let lastVersion: number | null = null;
+  let lastPayloadFingerprint = '';
+  let lastCheckedAt = 0;
 
-  const load = async () => {
+  const load = async (forceApply = false) => {
+    lastCheckedAt = Date.now();
     try {
       const res = await fetch('/api/menu/published', { cache: 'no-store' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as CatalogPayload;
+      const data = (await res.json()) as CatalogPayload & { publishedVersion?: number };
       if (!active) return;
-      callbacks.onCategories(data.categories ?? []);
-      callbacks.onProducts(data.products ?? []);
-      callbacks.onModifiers(data.modifiers ?? []);
-      callbacks.onSettings(data.settings ?? null);
+
+      const nextVersion =
+        typeof data.publishedVersion === 'number'
+          ? data.publishedVersion
+          : data.settings?.publishedVersion ?? null;
+      const fingerprint = `${nextVersion ?? ''}:${data.settings?.updatedAt ?? ''}:${
+        (data.products ?? []).length
+      }:${(data.categories ?? []).length}`;
+
+      if (
+        forceApply ||
+        lastVersion === null ||
+        nextVersion !== lastVersion ||
+        fingerprint !== lastPayloadFingerprint
+      ) {
+        lastVersion = nextVersion;
+        lastPayloadFingerprint = fingerprint;
+        callbacks.onCategories(data.categories ?? []);
+        callbacks.onProducts(data.products ?? []);
+        callbacks.onModifiers(data.modifiers ?? []);
+        callbacks.onSettings(data.settings ?? null);
+      }
       callbacks.onReady?.();
     } catch (err) {
       if (!active) return;
@@ -83,15 +105,33 @@ export function subscribePublishedMenu(callbacks: {
   };
 
   const refresh = () => {
-    void load();
+    void load(true);
+  };
+
+  const handleVisibilityRefresh = () => {
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+    if (Date.now() - lastCheckedAt < 8000) return;
+    void load(false);
   };
 
   publishedListeners.add(refresh);
-  void load();
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibilityRefresh);
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('focus', handleVisibilityRefresh);
+  }
+  void load(true);
 
   return () => {
     active = false;
     publishedListeners.delete(refresh);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleVisibilityRefresh);
+    }
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('focus', handleVisibilityRefresh);
+    }
   };
 }
 

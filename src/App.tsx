@@ -371,6 +371,9 @@ function AppContent() {
         products={draftProducts}
         modifiers={draftModifiers}
         settings={draftSettings}
+        publishedProductsCount={
+          effectivePubProducts.filter((p) => p.visible && p.isApproved).length
+        }
         onToggleLanguage={toggleLanguage}
         onNavigate={navigate}
         onAuthStatusRefresh={refreshAuthStatus}

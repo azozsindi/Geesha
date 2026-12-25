@@ -215,10 +215,16 @@ export function formatMenuDescription(
       .replace(/\(20\s*oz\)/gi, lang === 'ar' ? '(~180 جم)' : '(~180 g)')
       .replace(/\(26\s*oz\)/gi, lang === 'ar' ? '(~250 جم)' : '(~250 g)');
   } else if (productId === 'prod_special_cheesecake') {
+    const sliceReplacement = lang === 'ar' ? '— قطعة (~180 جم)' : '— 1 slice (~180 g)';
     result = result
-      .replace(/(?:—\s*)?(?:بحجم|حجم)\s*350\s*مل/g, '— قطعة (~180 جم)')
-      .replace(/(?:—\s*)?350\s*ml/gi, '— 1 slice (~180 g)')
-      .replace(/\(\s*350\s*(?:مل|ml)\s*\)/gi, lang === 'ar' ? '(قطعة ~180 جم)' : '(1 slice ~180 g)');
+      // Match parenthesized (350 ml) / (350 مل) or malformed "(— 1 slice..." FIRST before bare 350 ml
+      .replace(/\s*\(\s*(?:—\s*)?(?:بحجم\s*|حجم\s*)?350\s*(?:مل|ml)\s*\)?\.?/gi, ` ${sliceReplacement}`)
+      .replace(/\s*\(\s*—\s*1\s*slice(?:\s*\(~?180\s*g\))?\s*\)?\.?/gi, ` ${sliceReplacement}`)
+      .replace(/\s*(?:—\s*)?(?:بحجم|حجم)\s*350\s*مل\.?/g, ` ${sliceReplacement}`)
+      .replace(/\s*(?:—\s*)?350\s*ml\.?/gi, ` ${sliceReplacement}`)
+      .replace(/\s*\(\s*—\s*/g, ' — ')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
   } else if (productId === 'cat_snacks') {
     // Never attach cheesecake's legacy 350 ml volume to the whole Bites category header
     result = result
@@ -288,4 +294,95 @@ export function isPlaceholderLocation(text: string | undefined | null): boolean 
     clean === 'عربة قيشا بايتز — المملكة العربية السعودية' ||
     clean.toLowerCase() === "geesha's bite food truck — saudi arabia"
   );
+}
+
+/**
+ * Normalizes Arabic & English text for forgiving customer menu search:
+ * strips diacritics/tatweel, unifies hamza variants (أ إ آ -> ا), taa marbuta (ة -> ه),
+ * alif maqsura (ى -> ي), and collapses whitespace/punctuation.
+ */
+export function normalizeArabicSearch(raw: string): string {
+  if (!raw) return '';
+  return toWesternDigits(raw)
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/ؤ/g, 'و')
+    .replace(/ئ/g, 'ي')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function stemArabicToken(token: string): string {
+  let t = token;
+  if (t.length >= 4 && t.startsWith('ال')) {
+    t = t.slice(2);
+  }
+  if (t.length >= 4 && t.endsWith('ه')) {
+    t = t.slice(0, -1);
+  }
+  return t;
+}
+
+const MENU_SEARCH_SYNONYMS: Record<string, string[]> = {
+  كيك: ['تشيز', 'بان', 'cheesecake', 'pancake'],
+  كيكه: ['كيك', 'تشيز', 'بان', 'cheesecake', 'pancake'],
+  حلا: ['تشيز', 'بان', 'شوكولاته', 'فراوله', 'cheesecake', 'pancake'],
+  حلي: ['تشيز', 'بان', 'شوكولاته', 'فراوله', 'cheesecake', 'pancake'],
+  بطاطا: ['بطاطس', 'fries'],
+  بطاط: ['بطاطس', 'fries'],
+  فرايز: ['بطاطس', 'fries'],
+  كركديه: ['كركديه', 'كركدي', 'hibiscus'],
+  كركدي: ['كركديه', 'hibiscus'],
+  طاقه: ['انرجي', 'موهيتو', 'energy', 'mojito'],
+  انرجي: ['موهيتو', 'انرجي', 'energy', 'mojito'],
+  شاي: ['ايس', 'تي', 'tea'],
+  ايس: ['ايس', 'تي', 'iced'],
+  ثوم: ['ثوميه', 'garlic'],
+  حار: ['شطه', 'حار', 'chili', 'hot', 'spicy'],
+  سبايسي: ['شطه', 'حار', 'chili', 'hot', 'spicy'],
+  صلصه: ['صوص', 'شطه', 'ثوميه', 'كاتشب', 'حلبه', 'حمر', 'sauce'],
+  صوص: ['صوص', 'شطه', 'ثوميه', 'كاتشب', 'حلبه', 'حمر', 'sauce'],
+  مالح: ['لحوح', 'بطاطس', 'جبن'],
+  موالح: ['لحوح', 'بطاطس', 'جبن'],
+};
+
+/**
+ * Matches a customer search query against a list of item fields using normalized Arabic/English
+ * tokens, lightweight Arabic stemming (ignoring leading "ال" and trailing "ة/ه"), and menu synonyms.
+ */
+export function matchesMenuSearch(query: string, fields: string[]): boolean {
+  const normQuery = normalizeArabicSearch(query);
+  if (!normQuery) return true;
+
+  const haystack = normalizeArabicSearch(fields.filter(Boolean).join(' '));
+  if (!haystack) return false;
+  if (haystack.includes(normQuery)) return true;
+
+  const hayTokens = haystack.split(' ').filter(Boolean);
+  const stemmedHayTokens = hayTokens.map(stemArabicToken);
+  const stemmedHaystack = stemmedHayTokens.join(' ');
+
+  const queryTokens = normQuery.split(' ').filter(Boolean);
+  return queryTokens.every((qt) => {
+    if (haystack.includes(qt)) return true;
+    const stemmedQt = stemArabicToken(qt);
+    if (
+      stemmedQt.length >= 2 &&
+      (haystack.includes(stemmedQt) || stemmedHaystack.includes(stemmedQt))
+    ) {
+      return true;
+    }
+    const synonyms = MENU_SEARCH_SYNONYMS[qt] ?? MENU_SEARCH_SYNONYMS[stemmedQt];
+    if (synonyms) {
+      return synonyms.some((syn) => {
+        const normSyn = normalizeArabicSearch(syn);
+        return Boolean(normSyn) && (haystack.includes(normSyn) || stemmedHaystack.includes(normSyn));
+      });
+    }
+    return false;
+  });
 }

@@ -180,3 +180,32 @@ export async function fetchAdminLoyaltyOverview(): Promise<AdminLoyaltyOverview>
   }
   return data;
 }
+
+export async function updateAdminLoyaltyMemberName(
+  phone: string,
+  name: string
+): Promise<LoyaltyMemberProfile> {
+  const token = getAuthToken();
+  if (!token && !getCurrentAdminUser()) throw new Error('UNAUTHORIZED');
+  const headers = new Headers();
+  headers.set('X-Requested-With', 'XMLHttpRequest');
+  headers.set('Content-Type', 'application/json');
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+  const res = await fetch(`/api/admin/loyalty/members/${encodeURIComponent(phone)}`, {
+    method: 'PATCH',
+    headers,
+    credentials: 'same-origin',
+    body: JSON.stringify({ name }),
+  });
+  if (res.status === 401) {
+    signOutAdmin();
+    throw new Error('SESSION_EXPIRED');
+  }
+  const data = await parseJson<{ member?: LoyaltyMemberProfile; error?: string }>(res);
+  if (!res.ok || !data.member) {
+    throw new Error(data.error || `HTTP_${res.status}`);
+  }
+  return data.member;
+}

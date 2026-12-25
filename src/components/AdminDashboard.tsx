@@ -122,6 +122,7 @@ interface AdminDashboardProps {
   products: MenuProduct[];
   modifiers: MenuModifier[];
   settings: MenuSettings | null;
+  publishedProductsCount?: number;
   onToggleLanguage: () => void;
   onNavigate: (view: AppView) => void;
   onAuthStatusRefresh: () => Promise<void>;
@@ -138,6 +139,7 @@ export function AdminDashboard({
   products,
   modifiers,
   settings,
+  publishedProductsCount,
   onToggleLanguage,
   onNavigate,
   onAuthStatusRefresh,
@@ -2268,33 +2270,69 @@ export function AdminDashboard({
               {t(lang, 'publishCenterTitle')}
             </h2>
 
-            {/* Clean Catalog Metrics */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-white border border-[#E6E6E8] rounded-xl p-4">
-                <div className="text-xs text-[#5C5C62]">{t(lang, 'totalProducts')}</div>
-                <div className="font-mono-num text-2xl font-bold text-[#111113] mt-1">
-                  {products.length}
+            {/* Clean Catalog Metrics: Draft vs Live Published Comparison */}
+            {(() => {
+              const draftApprovedCount = products.filter((p) => p.isApproved && p.visible).length;
+              const liveCount =
+                typeof publishedProductsCount === 'number'
+                  ? publishedProductsCount
+                  : draftApprovedCount;
+              const countsDiffer = liveCount !== draftApprovedCount;
+              return (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div className="bg-white border border-[#E6E6E8] rounded-xl p-4">
+                      <div className="text-xs text-[#5C5C62]">
+                        {lang === 'ar' ? 'منتجات المسودة (المعتمدة)' : 'Draft Approved Items'}
+                      </div>
+                      <div className="font-mono-num text-2xl font-bold text-[#111113] mt-1">
+                        {draftApprovedCount}
+                        <span className="text-xs font-normal text-[#71717A] ms-1.5">
+                          / {products.length}
+                        </span>
+                      </div>
+                    </div>
+                    <div
+                      className={`rounded-xl p-4 border ${
+                        countsDiffer
+                          ? 'bg-amber-50/70 border-amber-300'
+                          : 'bg-emerald-50/60 border-emerald-200'
+                      }`}
+                    >
+                      <div className="text-xs text-[#3F3F46]">
+                        {lang === 'ar'
+                          ? 'المنشور للعملاء حالياً'
+                          : 'Currently Live to Customers'}
+                      </div>
+                      <div className="font-mono-num text-2xl font-bold text-[#111113] mt-1">
+                        {liveCount}
+                      </div>
+                      <div className="text-[11px] font-medium text-[#5C5C62] mt-0.5">
+                        {countsDiffer
+                          ? lang === 'ar'
+                            ? 'يوجد فرق — اضغط «نشر المنيو» للتحديث'
+                            : 'Differs from draft — Publish to sync'
+                          : lang === 'ar'
+                          ? 'متطابق مع المسودة ✓'
+                          : 'Synced with draft ✓'}
+                      </div>
+                    </div>
+                    <div className="bg-white border border-[#E6E6E8] rounded-xl p-4">
+                      <div className="text-xs text-[#5C5C62]">{t(lang, 'totalCategories')}</div>
+                      <div className="font-mono-num text-2xl font-bold text-[#111113] mt-1">
+                        {categories.length}
+                      </div>
+                    </div>
+                    <div className="bg-white border border-[#E6E6E8] rounded-xl p-4">
+                      <div className="text-xs text-[#5C5C62]">{t(lang, 'activeModifiers')}</div>
+                      <div className="font-mono-num text-2xl font-bold text-[#111113] mt-1">
+                        {modifiers.filter((m) => m.active && m.isApproved).length}
+                      </div>
+                    </div>
+                  </div>
                 </div>
-              </div>
-              <div className="bg-white border border-[#E6E6E8] rounded-xl p-4">
-                <div className="text-xs text-[#5C5C62]">{t(lang, 'approvedProducts')}</div>
-                <div className="font-mono-num text-2xl font-bold text-[#111113] mt-1">
-                  {products.filter((p) => p.isApproved && p.visible).length}
-                </div>
-              </div>
-              <div className="bg-white border border-[#E6E6E8] rounded-xl p-4">
-                <div className="text-xs text-[#5C5C62]">{t(lang, 'totalCategories')}</div>
-                <div className="font-mono-num text-2xl font-bold text-[#111113] mt-1">
-                  {categories.length}
-                </div>
-              </div>
-              <div className="bg-white border border-[#E6E6E8] rounded-xl p-4">
-                <div className="text-xs text-[#5C5C62]">{t(lang, 'activeModifiers')}</div>
-                <div className="font-mono-num text-2xl font-bold text-[#111113] mt-1">
-                  {modifiers.filter((m) => m.active && m.isApproved).length}
-                </div>
-              </div>
-            </div>
+              );
+            })()}
 
             {/* Store Contact, Location, Working Hours & Social Info */}
             <form

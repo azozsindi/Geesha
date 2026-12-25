@@ -68,6 +68,7 @@ import {
   formatProductPortion,
   isPlaceholderLocation,
   maskSaudiPhone,
+  matchesMenuSearch,
 } from '../lib/formatters';
 
 interface CustomerMenuViewProps {
@@ -541,10 +542,10 @@ export function CustomerMenuView({
       .sort((a, b) => a.sortOrder - b.sortOrder);
   }, [modifiers]);
 
-  // Show categories that have at least 1 approved visible product, plus Sauce Cups & Daily Special
+  // Only show categories that have at least 1 approved visible product, plus Sauce Cups
   const activeMenuCategories = useMemo(() => {
     return visibleCategories.filter((cat) => {
-      if (cat.id === 'cat_toppings' || cat.id === 'cat_daily_special') return true;
+      if (cat.id === 'cat_toppings') return true;
       return approvedVisibleProducts.some((p) => p.categoryId === cat.id);
     });
   }, [visibleCategories, approvedVisibleProducts]);
@@ -552,48 +553,42 @@ export function CustomerMenuView({
   const isSearching = searchQuery.trim().length > 0;
 
   const filteredProducts = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = searchQuery.trim();
     return approvedVisibleProducts.filter((p) => {
       // When searching, search across ALL categories even if a category tab is active
       if (!q && activeCategoryId !== 'all' && p.categoryId !== activeCategoryId) return false;
       if (!q) return true;
-      const normAr = formatDisplayName(p.nameAr).toLowerCase();
-      const normEn = formatDisplayName(p.nameEn).toLowerCase();
-      const linkedMatches = modifiers.some(
-        (m) =>
-          m.active &&
-          m.isApproved &&
-          m.productIds.includes(p.id) &&
-          (formatDisplayName(m.nameAr).toLowerCase().includes(q) ||
-            formatDisplayName(m.nameEn).toLowerCase().includes(q))
-      );
-      return (
-        normAr.includes(q) ||
-        normEn.includes(q) ||
-        p.nameAr.toLowerCase().includes(q) ||
-        p.nameEn.toLowerCase().includes(q) ||
-        p.descriptionAr.toLowerCase().includes(q) ||
-        p.descriptionEn.toLowerCase().includes(q) ||
-        linkedMatches
-      );
+      const cat = categories.find((c) => c.id === p.categoryId);
+      const linkedFields = modifiers
+        .filter((m) => m.active && m.isApproved && m.productIds.includes(p.id))
+        .flatMap((m) => [formatDisplayName(m.nameAr), formatDisplayName(m.nameEn)]);
+      return matchesMenuSearch(q, [
+        formatDisplayName(p.nameAr),
+        formatDisplayName(p.nameEn),
+        p.nameAr,
+        p.nameEn,
+        p.descriptionAr,
+        p.descriptionEn,
+        cat?.nameAr ?? '',
+        cat?.nameEn ?? '',
+        ...linkedFields,
+      ]);
     });
-  }, [approvedVisibleProducts, activeCategoryId, searchQuery, modifiers]);
+  }, [approvedVisibleProducts, activeCategoryId, searchQuery, modifiers, categories]);
 
   const filteredSauces = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = searchQuery.trim();
     if (!q) return approvedToppings;
     return approvedToppings.filter((m) => {
       const meta = SAUCE_INGREDIENTS_META[m.id];
-      const normAr = formatDisplayName(m.nameAr).toLowerCase();
-      const normEn = formatDisplayName(m.nameEn).toLowerCase();
-      return (
-        normAr.includes(q) ||
-        normEn.includes(q) ||
-        m.nameAr.toLowerCase().includes(q) ||
-        m.nameEn.toLowerCase().includes(q) ||
-        (meta?.ar.toLowerCase().includes(q) ?? false) ||
-        (meta?.en.toLowerCase().includes(q) ?? false)
-      );
+      return matchesMenuSearch(q, [
+        formatDisplayName(m.nameAr),
+        formatDisplayName(m.nameEn),
+        m.nameAr,
+        m.nameEn,
+        meta?.ar ?? '',
+        meta?.en ?? '',
+      ]);
     });
   }, [approvedToppings, searchQuery]);
 
@@ -1139,6 +1134,8 @@ export function CustomerMenuView({
               }
 
               const catProducts = filteredProducts.filter((p) => p.categoryId === category.id);
+              if (catProducts.length === 0) return null;
+
               const catTitle = formatTabLabel(
                 lang === 'ar' ? category.nameAr : category.nameEn,
                 lang
@@ -1148,38 +1145,6 @@ export function CustomerMenuView({
                 lang,
                 category.id
               );
-
-              if (catProducts.length === 0) {
-                if (
-                  category.id === 'cat_daily_special' &&
-                  !isSearching &&
-                  activeCategoryId === 'cat_daily_special'
-                ) {
-                  return (
-                    <section key={category.id} className="space-y-4">
-                      <div className="flex items-baseline justify-between gap-2 pb-2.5 border-b border-[#E6E6E8]">
-                        <div>
-                          <h2 className="text-lg sm:text-xl font-bold text-[#111113]">{catTitle}</h2>
-                          {catSub && <p className="text-xs text-[#71717A] mt-0.5">{catSub}</p>}
-                        </div>
-                      </div>
-                      <div className="bg-white border border-[#E6E6E8] rounded-2xl p-6 sm:p-8 text-center space-y-2">
-                        <p className="text-sm sm:text-base font-bold text-[#111113]">
-                          {lang === 'ar'
-                            ? 'ترقّبوا طبخة قيشا اليوم'
-                            : 'Stay tuned for Geesha’s Daily Special'}
-                        </p>
-                        <p className="text-xs sm:text-sm text-[#5C5C62] max-w-md mx-auto leading-relaxed">
-                          {lang === 'ar'
-                            ? 'يُحدّث هذا القسم يومياً بطبق خاص محضّر طازجاً بكمية محدودة — يُعرض طبق اليوم هنا فور تجهيزه أو يمكنك السؤال عند الشباك.'
-                            : 'This section is updated daily with a freshly prepared limited-quantity dish — today’s dish will appear here once ready, or ask at the window.'}
-                        </p>
-                      </div>
-                    </section>
-                  );
-                }
-                return null;
-              }
 
               // 2. SIGNATURE CUP SECTION — Featured Official Photo + Live Interactive Choice Preview (24 SAR)
               if (category.id === 'cat_signature' && catProducts.length === 1) {
@@ -1713,8 +1678,7 @@ export function CustomerMenuView({
             {filteredProducts.length === 0 &&
               (isSearching
                 ? filteredSauces.length === 0
-                : activeCategoryId !== 'cat_daily_special' &&
-                  (activeCategoryId !== 'cat_toppings' || filteredSauces.length === 0)) && (
+                : activeCategoryId !== 'cat_toppings' || filteredSauces.length === 0) && (
                 <div className="bg-white border border-[#E6E6E8] rounded-xl p-8 text-center">
                   <p className="text-sm text-[#5C5C62]">
                     {searchQuery.trim() ? t(lang, 'noSearchResults') : t(lang, 'emptyCategory')}
