@@ -217,6 +217,9 @@ export function formatMenuDescription(
   } else if (productId === 'prod_special_cheesecake') {
     const sliceReplacement = lang === 'ar' ? '— قطعة (~180 جم)' : '— 1 slice (~180 g)';
     result = result
+      // Remove legacy "cup" / "كوب" wording since cheesecake is served as a slice, not a cup
+      .replace(/\bcheesecake\s+cup\b/gi, 'cheesecake')
+      .replace(/كوب\s+تشيز\s+كيك/g, 'تشيز كيك')
       // Match parenthesized (350 ml) / (350 مل) or malformed "(— 1 slice..." FIRST before bare 350 ml
       .replace(/\s*\(\s*(?:—\s*)?(?:بحجم\s*|حجم\s*)?350\s*(?:مل|ml)\s*\)?\.?/gi, ` ${sliceReplacement}`)
       .replace(/\s*\(\s*—\s*1\s*slice(?:\s*\(~?180\s*g\))?\s*\)?\.?/gi, ` ${sliceReplacement}`)

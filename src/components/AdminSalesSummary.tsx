@@ -93,13 +93,17 @@ export function AdminSalesSummary({
       }
 
       totalRevenue += order.totalAmount;
-      if (order.status === 'completed') {
-        completedCount += 1;
-        completedRevenue += order.totalAmount;
-      } else {
+      if (order.status !== 'completed') {
         activeCount += 1;
         pendingRevenue += order.totalAmount;
+        continue;
       }
+
+      completedCount += 1;
+      completedRevenue += order.totalAmount;
+
+      let remainingFreeCups = Math.max(0, Math.floor(Number(order.loyaltyRedeemedFreeCups) || 0));
+      let remainingLoyaltyDiscount = Math.max(0, Number(order.loyaltyDiscountAmount) || 0);
 
       for (const line of order.items) {
         totalItemsSold += line.quantity;
@@ -117,18 +121,58 @@ export function AdminSalesSummary({
             ? ` (${formatDisplayName(line.cupChoice.nameEn)})`
             : '';
         const key = `${line.kind}:${line.itemId}:${flavorSuffixEn}`;
-        const existing = itemMap.get(key);
-        if (existing) {
-          existing.quantity += line.quantity;
-          existing.revenue = Number((existing.revenue + baseLineRevenue).toFixed(2));
-        } else {
-          itemMap.set(key, {
-            key,
-            nameAr: `${formatDisplayName(line.nameAr)}${flavorSuffixAr}`,
-            nameEn: `${formatDisplayName(line.nameEn)}${flavorSuffixEn}`,
-            quantity: line.quantity,
-            revenue: baseLineRevenue,
-          });
+
+        let paidQty = line.quantity;
+        let paidRevenue = baseLineRevenue;
+
+        // Deduct redeemed free loyalty Signature Cup(s) from paid revenue and log in a separate 0-SAR row
+        if (
+          line.kind === 'product' &&
+          line.itemId === 'prod_signature' &&
+          (remainingFreeCups > 0 || remainingLoyaltyDiscount > 0)
+        ) {
+          const freeQtyOnLine =
+            remainingFreeCups > 0 ? Math.min(line.quantity, remainingFreeCups) : 0;
+          const discountOnLine = Math.min(baseLineRevenue, remainingLoyaltyDiscount);
+          paidQty = Math.max(0, line.quantity - freeQtyOnLine);
+          paidRevenue = Math.max(0, Number((baseLineRevenue - discountOnLine).toFixed(2)));
+          remainingFreeCups -= freeQtyOnLine;
+          remainingLoyaltyDiscount = Math.max(
+            0,
+            Number((remainingLoyaltyDiscount - discountOnLine).toFixed(2))
+          );
+
+          if (freeQtyOnLine > 0) {
+            const freeKey = 'loyalty_free:prod_signature:';
+            const existingFree = itemMap.get(freeKey);
+            if (existingFree) {
+              existingFree.quantity += freeQtyOnLine;
+            } else {
+              itemMap.set(freeKey, {
+                key: freeKey,
+                nameAr: `${formatDisplayName(line.nameAr)} (مكافأة ولاء مجانية)`,
+                nameEn: `${formatDisplayName(line.nameEn)} (Free Loyalty Reward)`,
+                quantity: freeQtyOnLine,
+                revenue: 0,
+              });
+            }
+          }
+        }
+
+        if (paidQty > 0 || paidRevenue > 0) {
+          const existing = itemMap.get(key);
+          if (existing) {
+            existing.quantity += paidQty;
+            existing.revenue = Number((existing.revenue + paidRevenue).toFixed(2));
+          } else {
+            itemMap.set(key, {
+              key,
+              nameAr: `${formatDisplayName(line.nameAr)}${flavorSuffixAr}`,
+              nameEn: `${formatDisplayName(line.nameEn)}${flavorSuffixEn}`,
+              quantity: paidQty,
+              revenue: paidRevenue,
+            });
+          }
         }
 
         // Attribute attached extra sauces to their own sauce entries so base item revenue stays pure
@@ -156,8 +200,8 @@ export function AdminSalesSummary({
     const avgOrderValue = completedCount > 0 ? completedRevenue / completedCount : 0;
 
     const topItems = Array.from(itemMap.values()).sort((a, b) => {
-      if (b.quantity !== a.quantity) return b.quantity - a.quantity;
-      return b.revenue - a.revenue;
+      if (b.revenue !== a.revenue) return b.revenue - a.revenue;
+      return b.quantity - a.quantity;
     });
 
     return {
@@ -239,7 +283,7 @@ export function AdminSalesSummary({
     }
   };
 
-  const maxTopQty = stats.topItems[0]?.quantity ?? 1;
+  const maxTopQty = Math.max(1, ...stats.topItems.map((item) => item.quantity));
 
   return (
     <div className="space-y-5">

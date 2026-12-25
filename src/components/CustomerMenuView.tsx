@@ -878,8 +878,8 @@ export function CustomerMenuView({
                           <div className="text-sm font-bold text-[#111113] flex items-center flex-wrap gap-1.5">
                             <span>
                               {lang === 'ar'
-                                ? `أهلاً ${loyaltyMember.name || 'بك'} في نظام ولاء كوب قيشا`
-                                : `Welcome${loyaltyMember.name ? `, ${loyaltyMember.name}` : ''} · Signature Cup Loyalty`}
+                                ? `أهلاً ${loyaltyMember.name || 'بك'}`
+                                : `Welcome${loyaltyMember.name ? `, ${loyaltyMember.name}` : ''}`}
                             </span>
                             <bdi
                               dir="ltr"
@@ -890,8 +890,8 @@ export function CustomerMenuView({
                           </div>
                           <p className="text-xs text-[#5C5C62] mt-0.5">
                             {lang === 'ar'
-                              ? 'الأختام على كوب قيشا فقط · كل 5 أكواب، الكوب السادس مجاناً'
-                              : 'Stamps on Signature Cup only · Buy 5 cups, get the 6th FREE'}
+                              ? 'نظام ولاء كوب قيشا · كل 5 أكواب، الكوب السادس مجاناً'
+                              : 'Signature Cup Loyalty · Buy 5 cups, get the 6th FREE'}
                           </p>
                         </div>
                       </div>
