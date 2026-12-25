@@ -54,6 +54,7 @@ import { ProductDetailModal } from './ProductDetailModal';
 import { OrderCartDrawer } from './OrderCartDrawer';
 import { LoyaltyAuthModal } from './LoyaltyAuthModal';
 import { PWAInstallButton } from './PWAInstallButton';
+import { PromoShowcaseBoard } from './PromoShowcaseBoard';
 import { SaudiRiyalSymbol } from './SaudiRiyalSymbol';
 import { fetchOrderTrackingStatus } from '../lib/orderService';
 import { fetchMyLoyaltyProfile, logoutLoyalty } from '../lib/loyaltyClient';
@@ -821,6 +822,31 @@ export function CustomerMenuView({
           </div>
         ) : (
           <>
+            {/* Admin-Controlled Promotional Showcase Board (Grand Opening / Offers) */}
+            {!searchQuery.trim() && storeSettings?.promoBoard?.enabled && (
+              <PromoShowcaseBoard
+                lang={lang}
+                promoBoard={storeSettings.promoBoard}
+                onSelectCta={(targetType, targetId) => {
+                  if (targetType === 'product') {
+                    const targetProduct = approvedVisibleProducts.find((p) => p.id === targetId);
+                    if (targetProduct) {
+                      setSelectedProduct(targetProduct);
+                      return;
+                    }
+                  }
+                  if (targetType === 'category') {
+                    const hasCat = activeMenuCategories.some((c) => c.id === targetId);
+                    if (hasCat) {
+                      handleSelectCategory(targetId);
+                      return;
+                    }
+                  }
+                  handleSelectCategory('all');
+                }}
+              />
+            )}
+
             {/* Optional Signature Cup Loyalty Banner / 5+1 Stamp Card (Zero login wall) */}
             {orderingEnabled && (
               <section

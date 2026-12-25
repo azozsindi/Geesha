@@ -18,6 +18,7 @@ import {
   Lock,
   LogIn,
   LogOut,
+  Megaphone,
   Package,
   Pencil,
   Plus,
@@ -94,6 +95,7 @@ import { PrintableMenuModal } from './PrintableMenuModal';
 import { AdminOrdersPanel } from './AdminOrdersPanel';
 import { AdminSalesSummary } from './AdminSalesSummary';
 import { AdminLoyaltyPanel } from './AdminLoyaltyPanel';
+import { AdminPromoPanel } from './AdminPromoPanel';
 import {
   formatCategoryName,
   formatDisplayName,
@@ -105,6 +107,7 @@ type AdminTab =
   | 'orders'
   | 'sales'
   | 'loyalty'
+  | 'promos'
   | 'products'
   | 'categories'
   | 'modifiers'
@@ -1301,6 +1304,11 @@ export function AdminDashboard({
       label: lang === 'ar' ? 'نظام الولاء' : 'Loyalty Program',
       icon: Award,
     },
+    {
+      id: 'promos',
+      label: lang === 'ar' ? 'الإعلانات والعروض' : 'Offers & Ads',
+      icon: Megaphone,
+    },
     { id: 'products', label: t(lang, 'tabProducts'), icon: Package },
     { id: 'categories', label: t(lang, 'tabCategories'), icon: FolderKanban },
     { id: 'modifiers', label: t(lang, 'tabModifiers'), icon: Sliders },
@@ -1653,6 +1661,16 @@ export function AdminDashboard({
 
         {/* TAB 0.75: SIGNATURE CUP LOYALTY (TAWKED) */}
         {activeTab === 'loyalty' && <AdminLoyaltyPanel lang={lang} />}
+
+        {/* TAB 0.85: PROMOTIONAL BOARD & ANNOUNCEMENTS */}
+        {activeTab === 'promos' && (
+          <AdminPromoPanel
+            lang={lang}
+            promoBoard={settings?.promoBoard}
+            categories={categories}
+            products={products}
+          />
+        )}
 
         {/* Pending Review Alert */}
         {pendingItemsCount > 0 && (activeTab === 'products' || activeTab === 'modifiers') && (

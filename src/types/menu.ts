@@ -90,6 +90,37 @@ export interface MenuModifier {
   updatedAt?: MenuTimestamp;
 }
 
+export type PromoTheme = 'obsidian' | 'ivory' | 'emerald' | 'amber';
+
+export type PromoCtaTargetType = 'none' | 'category' | 'product';
+
+export interface PromoSlide {
+  id: string;
+  active: boolean;
+  eyebrowAr: string;
+  eyebrowEn: string;
+  titleAr: string;
+  titleEn: string;
+  subtitleAr: string;
+  subtitleEn: string;
+  highlightAr?: string;
+  highlightEn?: string;
+  validUntilAr?: string;
+  validUntilEn?: string;
+  ctaLabelAr?: string;
+  ctaLabelEn?: string;
+  ctaTargetType?: PromoCtaTargetType;
+  ctaTargetId?: string;
+  imageUrl?: string;
+  theme: PromoTheme;
+}
+
+export interface PromoBoardConfig {
+  enabled: boolean;
+  autoRotateSec: number;
+  slides: PromoSlide[];
+}
+
 export interface MenuSettings {
   storeNameAr: string;
   storeNameEn: string;
@@ -110,6 +141,7 @@ export interface MenuSettings {
   instagramHandle?: string;
   tiktokHandle?: string;
   snapchatHandle?: string;
+  promoBoard?: PromoBoardConfig;
 }
 
 export type OrderStatus = 'new' | 'preparing' | 'ready' | 'completed' | 'cancelled';

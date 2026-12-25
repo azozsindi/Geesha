@@ -862,6 +862,59 @@ export function buildDefaultModifiers(ownerUid = 'system'): MenuModifier[] {
   ];
 }
 
+export function buildDefaultPromoBoard() {
+  return {
+    enabled: false,
+    autoRotateSec: 6,
+    slides: [
+      {
+        id: 'promo_grand_opening',
+        active: true,
+        eyebrowAr: 'بمناسبة الافتتاح',
+        eyebrowEn: 'Grand Opening',
+        titleAr: 'أهلاً بكم في قيشا بايتز — عروض الافتتاح المميزة',
+        titleEn: "Welcome to Geesha's Bite — Grand Opening Specials",
+        subtitleAr:
+          'احتفل معنا بافتتاح عربة قيشا بايتز وجرّب كوب قيشا المزدوج مع اختيارك من المشروبات والأطباق الطازجة.',
+        subtitleEn:
+          'Celebrate our launch with our signature 2-in-1 cup paired with your favorite chilled drink and warm bite.',
+        highlightAr: 'عرض الافتتاح',
+        highlightEn: 'Opening Offer',
+        validUntilAr: 'لفترة محدودة · الطلب والاستلام مباشرة من الشباك',
+        validUntilEn: 'Limited time · Order online & pick up at the window',
+        ctaLabelAr: 'اطلب كوب قيشا الآن',
+        ctaLabelEn: 'Order Signature Cup',
+        ctaTargetType: 'product' as const,
+        ctaTargetId: 'prod_signature',
+        imageUrl: IMG.signature,
+        theme: 'obsidian' as const,
+      },
+      {
+        id: 'promo_loyalty_launch',
+        active: true,
+        eyebrowAr: 'مكافأة عملائنا',
+        eyebrowEn: 'Loyalty Reward',
+        titleAr: 'اشترِ 5 أكواب قيشا واحصل على السادس مجاناً',
+        titleEn: 'Buy 5 Signature Cups, Get the 6th Free',
+        subtitleAr:
+          'سجّل برقم جوالك في نظام الولاء وتُحسب أختامك تلقائياً مع كل طلب مكتمل.',
+        subtitleEn:
+          'Join with your mobile number and earn automatic stamps on every completed Signature Cup order.',
+        highlightAr: '5 + 1 مجاناً',
+        highlightEn: '5 + 1 Free',
+        validUntilAr: 'سارٍ على جميع نكهات كوب قيشا',
+        validUntilEn: 'Valid on all Signature Cup combinations',
+        ctaLabelAr: 'استعرض كوب قيشا',
+        ctaLabelEn: 'Explore Signature Cup',
+        ctaTargetType: 'category' as const,
+        ctaTargetId: 'cat_signature',
+        imageUrl: '',
+        theme: 'amber' as const,
+      },
+    ],
+  };
+}
+
 export function buildDefaultSettings(updatedBy = 'system'): MenuSettings {
   return {
     storeNameAr: 'قيشا بايتز',
@@ -881,5 +934,6 @@ export function buildDefaultSettings(updatedBy = 'system'): MenuSettings {
     instagramHandle: '',
     tiktokHandle: '',
     snapchatHandle: '',
+    promoBoard: buildDefaultPromoBoard(),
   };
 }

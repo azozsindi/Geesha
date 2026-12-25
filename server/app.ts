@@ -9,6 +9,7 @@ import {
   buildDefaultCategories,
   buildDefaultModifiers,
   buildDefaultProducts,
+  buildDefaultPromoBoard,
   buildDefaultSettings,
 } from '../src/catalog/defaultMenu.ts';
 import {
@@ -23,6 +24,10 @@ import {
   type OrderLineItem,
   type OrderSauceRef,
   type OrderStatus,
+  type PromoBoardConfig,
+  type PromoCtaTargetType,
+  type PromoSlide,
+  type PromoTheme,
 } from '../src/types/menu.ts';
 import {
   isRemoteStoreConfigured,
@@ -889,6 +894,12 @@ async function loadMenuStore(): Promise<MenuStore> {
   }
   if (!store) {
     store = readMenuStoreFromDisk();
+  }
+  if (!store.settings.promoBoard) {
+    store.settings = {
+      ...store.settings,
+      promoBoard: buildDefaultPromoBoard(),
+    };
   }
   const seededDaily = ensureDailySpecialCategory(store);
   const normalizedData = normalizeCatalogStore(store);
@@ -1840,6 +1851,99 @@ export function createApiApp(): Express {
         };
         await persistMenuStore(store);
         res.json({ ok: true, settings: store.settings });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  app.patch(
+    '/api/admin/settings/promo-board',
+    requireAdmin,
+    async (req: AuthedRequest, res: Response, next: NextFunction) => {
+      try {
+        const store = await loadMenuStore();
+        const adminId = req.adminUser?.username || 'admin';
+        const now = new Date().toISOString();
+
+        const validThemes = new Set<PromoTheme>(['obsidian', 'ivory', 'emerald', 'amber']);
+        const validTargets = new Set<PromoCtaTargetType>(['none', 'category', 'product']);
+
+        const rawEnabled = Boolean(req.body?.enabled);
+        const rawRotate = Number(req.body?.autoRotateSec);
+        const safeRotate =
+          Number.isFinite(rawRotate) && rawRotate >= 4
+            ? Math.min(20, Math.round(rawRotate))
+            : 0;
+
+        const rawSlides: unknown[] = Array.isArray(req.body?.slides) ? req.body.slides : [];
+        const sanitizedSlides: PromoSlide[] = [];
+
+        for (const item of rawSlides.slice(0, 6)) {
+          if (!item || typeof item !== 'object') continue;
+          const rec = item as Record<string, unknown>;
+          const rawId = typeof rec.id === 'string' ? rec.id.trim() : '';
+          const id =
+            rawId && rawId.length <= SCHEMA_LIMITS.ID_MAX && SCHEMA_LIMITS.ID_REGEX.test(rawId)
+              ? rawId
+              : generateSafeId('promo');
+
+          const theme: PromoTheme =
+            typeof rec.theme === 'string' && validThemes.has(rec.theme as PromoTheme)
+              ? (rec.theme as PromoTheme)
+              : 'obsidian';
+
+          const ctaTargetType: PromoCtaTargetType =
+            typeof rec.ctaTargetType === 'string' &&
+            validTargets.has(rec.ctaTargetType as PromoCtaTargetType)
+              ? (rec.ctaTargetType as PromoCtaTargetType)
+              : 'none';
+
+          const rawTargetId = typeof rec.ctaTargetId === 'string' ? rec.ctaTargetId.trim() : '';
+          const ctaTargetId =
+            ctaTargetType !== 'none' &&
+            rawTargetId &&
+            rawTargetId.length <= SCHEMA_LIMITS.ID_MAX &&
+            SCHEMA_LIMITS.ID_REGEX.test(rawTargetId)
+              ? rawTargetId
+              : '';
+
+          sanitizedSlides.push({
+            id,
+            active: rec.active !== undefined ? Boolean(rec.active) : true,
+            eyebrowAr: clampString(rec.eyebrowAr, 60),
+            eyebrowEn: clampString(rec.eyebrowEn, 60),
+            titleAr: clampString(rec.titleAr, 140),
+            titleEn: clampString(rec.titleEn, 140),
+            subtitleAr: clampString(rec.subtitleAr, 280),
+            subtitleEn: clampString(rec.subtitleEn, 280),
+            highlightAr: clampString(rec.highlightAr, 48),
+            highlightEn: clampString(rec.highlightEn, 48),
+            validUntilAr: clampString(rec.validUntilAr, 100),
+            validUntilEn: clampString(rec.validUntilEn, 100),
+            ctaLabelAr: clampString(rec.ctaLabelAr, 48),
+            ctaLabelEn: clampString(rec.ctaLabelEn, 48),
+            ctaTargetType: ctaTargetId ? ctaTargetType : 'none',
+            ctaTargetId,
+            imageUrl: sanitizeImageUrl(rec.imageUrl),
+            theme,
+          });
+        }
+
+        const nextPromoBoard: PromoBoardConfig = {
+          enabled: rawEnabled,
+          autoRotateSec: safeRotate,
+          slides: sanitizedSlides,
+        };
+
+        store.settings = {
+          ...store.settings,
+          promoBoard: nextPromoBoard,
+          updatedBy: adminId,
+          updatedAt: now,
+        };
+        await persistMenuStore(store);
+        res.json({ ok: true, promoBoard: nextPromoBoard, settings: store.settings });
       } catch (err) {
         next(err);
       }

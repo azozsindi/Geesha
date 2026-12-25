@@ -347,6 +347,21 @@ export async function updateStoreContactSettings(
   triggerPublishedRefresh();
 }
 
+export async function updatePromoBoardSettings(
+  promoBoard: NonNullable<MenuSettings['promoBoard']>
+): Promise<NonNullable<MenuSettings['promoBoard']>> {
+  const res = await adminFetch('/api/admin/settings/promo-board', {
+    method: 'PATCH',
+    body: JSON.stringify(promoBoard),
+  });
+  const data = (await res.json()) as {
+    promoBoard?: NonNullable<MenuSettings['promoBoard']>;
+  };
+  triggerDraftRefresh();
+  triggerPublishedRefresh();
+  return data.promoBoard ?? promoBoard;
+}
+
 export async function publishDraftToLive(
   _draftCategories: MenuCategory[],
   _draftProducts: MenuProduct[],
