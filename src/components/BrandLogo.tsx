@@ -1,4 +1,4 @@
-import { OFFICIAL_LOGO_PATH, type Language } from '../types/menu';
+import { OFFICIAL_LOGO_FALLBACK_PATH, OFFICIAL_LOGO_PATH, type Language } from '../types/menu';
 
 interface BrandLogoProps {
   lang?: Language;
@@ -8,18 +8,23 @@ interface BrandLogoProps {
 }
 
 /**
- * Renders the official Geesha's Bite logo without altering proportions or redrawing artwork.
+ * Renders the official Geesha's Bite transparent wordmark logo (WebP with PNG fallback).
  */
 export function BrandLogo({
-  heightClass = 'h-10',
+  heightClass = 'h-11 sm:h-12',
   className = '',
 }: BrandLogoProps) {
   return (
-    <img
-      src={OFFICIAL_LOGO_PATH}
-      alt="قيشا بايتز | Geesha's Bite"
-      referrerPolicy="no-referrer"
-      className={`${heightClass} w-auto object-contain select-none mix-blend-multiply brightness-[1.09] contrast-[1.32] ${className}`}
-    />
+    <picture className="inline-flex items-center shrink-0">
+      <source srcSet={OFFICIAL_LOGO_PATH} type="image/webp" />
+      <img
+        src={OFFICIAL_LOGO_FALLBACK_PATH}
+        alt="قيشا بايتز | Geesha's Bite"
+        width={330}
+        height={157}
+        decoding="async"
+        className={`${heightClass} w-auto object-contain select-none ${className}`}
+      />
+    </picture>
   );
 }

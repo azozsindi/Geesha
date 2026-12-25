@@ -19,15 +19,15 @@ import type { MenuCategory, MenuModifier, MenuProduct, MenuSettings } from '../t
  */
 
 const IMG = {
-  signature: '/assets/geesha_signature_cup.png',
-  signatureCupEmpty: '/assets/geesha_signature_official_1.jpg',
-  hibiscus: '/src/assets/images/qisha_hibiscus_drink_1796159144341.jpg',
-  icedTea: '/src/assets/images/qisha_iced_tea_1796159145751.jpg',
-  mojito: '/src/assets/images/qisha_mojito_cup_1796159145268.jpg',
-  fries: '/src/assets/images/qisha_crispy_fries_1796159146437.jpg',
-  lahoh: '/src/assets/images/geesha_lahoh_bowl_1796164953279.jpg',
-  pancake: '/src/assets/images/geesha_pancake_bowl_1796164955033.jpg',
-  cheesecake: '/src/assets/images/geesha_cheesecake_cup_1796164954463.jpg',
+  signature: '/assets/menu/prod_signature.webp',
+  signatureCupEmpty: '/assets/menu/prod_signature.webp',
+  hibiscus: '/assets/menu/prod_drink_hibiscus.webp',
+  icedTea: '/assets/menu/prod_drink_ice_tea.webp',
+  mojito: '/assets/menu/prod_drink_mojito.webp',
+  fries: '/assets/menu/prod_snack_fries.webp',
+  lahoh: '/assets/menu/prod_snack_lahoh.webp',
+  pancake: '/assets/menu/prod_snack_pancake.webp',
+  cheesecake: '/assets/menu/prod_special_cheesecake.webp',
 } as const;
 
 export const OFFICIAL_SIGNATURE_CUP_PHOTO = IMG.signature;
@@ -37,25 +37,41 @@ export type SignatureCupKey = 'hibiscus' | 'mojito' | 'iced_tea';
 export type SignatureBowlKey = 'fries' | 'lahoh' | 'pancake';
 
 /**
- * Verified 3x3 real 2-in-1 Signature Cup (كوب قيشا) combo photos:
+ * Verified 3x3 real 2-in-1 Signature Cup (كوب قيشا) combo photos (4:5 portrait WebP):
  * Every combination of (Drink in Cup) x (Dish in Bowl) in the actual stacked container.
  */
 export const SIGNATURE_COMBO_IMAGES: Record<SignatureCupKey, Record<SignatureBowlKey, string>> = {
   hibiscus: {
-    fries: '/assets/aistudio/WhatsApp_Image_2026-12-22_at_6.10.53_AM__1__878ba0da.jpeg',
-    lahoh: '/assets/aistudio/WhatsApp_Image_2026-12-22_at_6.10.53_AM__2__31d26d62.jpeg',
-    pancake: '/assets/aistudio/WhatsApp_Image_2026-12-22_at_6.10.54_AM_3bc0aa11.jpeg',
+    fries: '/assets/menu/combo_hibiscus_fries.webp',
+    lahoh: '/assets/menu/combo_hibiscus_lahoh.webp',
+    pancake: '/assets/menu/combo_hibiscus_pancake.webp',
   },
   mojito: {
-    fries: '/assets/aistudio/WhatsApp_Image_2026-12-22_at_6.10.53_AM_42fc95bc.jpeg',
-    lahoh: '/assets/aistudio/WhatsApp_Image_2026-12-22_at_6.10.53_A_3f9f4085.jpeg',
-    pancake: '/assets/aistudio/WhatsApp_Image_2026-12-22_at_6.10.54_AM__1__98ec6279.jpeg',
+    fries: '/assets/menu/combo_mojito_fries.webp',
+    lahoh: '/assets/menu/combo_mojito_lahoh.webp',
+    pancake: '/assets/menu/combo_mojito_pancake.webp',
   },
   iced_tea: {
-    fries: '/assets/aistudio/WhatsApp_Image_2026-12-22_at_6.10.54_AM__3__8b439f1a.jpeg',
-    lahoh: '/assets/aistudio/WhatsApp_Image_2026-12-22_at_6.10.54_AM__2__7ee4f3f9.jpeg',
-    pancake: '/assets/aistudio/WhatsApp_Image_2026-12-22_at_6.10.54_AM__5__7ad07dcd.jpeg',
+    fries: '/assets/menu/combo_iced_tea_fries.webp',
+    lahoh: '/assets/menu/combo_iced_tea_lahoh.webp',
+    pancake: '/assets/menu/combo_iced_tea_pancake.webp',
   },
+};
+
+/**
+ * Unified 600x600 studio WebP thumbnails for all 10 official 60 ml sauces.
+ */
+export const DEFAULT_SAUCE_IMAGES: Record<string, string> = {
+  mod_sauce_chocolate: '/assets/menu/sauces/mod_sauce_chocolate.webp',
+  mod_sauce_strawberry: '/assets/menu/sauces/mod_sauce_strawberry.webp',
+  mod_sauce_cheese: '/assets/menu/sauces/mod_sauce_cheese.webp',
+  mod_sauce_garlic: '/assets/menu/sauces/mod_sauce_garlic.webp',
+  mod_sauce_shatta: '/assets/menu/sauces/mod_sauce_shatta.webp',
+  mod_sauce_ketchup: '/assets/menu/sauces/mod_sauce_ketchup.webp',
+  mod_sauce_hilbah: '/assets/menu/sauces/mod_sauce_hilbah.webp',
+  mod_sauce_humar: '/assets/menu/sauces/mod_sauce_humar.webp',
+  mod_sauce_spicy_chili: '/assets/menu/sauces/mod_sauce_spicy_chili.webp',
+  mod_sauce_green_cilantro: '/assets/menu/sauces/mod_sauce_green_cilantro.webp',
 };
 
 export const ALL_SIGNATURE_COMBO_URLS: string[] = Object.values(SIGNATURE_COMBO_IMAGES).flatMap(
@@ -148,6 +164,10 @@ export function resolveModifierImage(
   if (!mod) return '';
   if (mod.imageUrl && mod.imageUrl.trim()) {
     return mod.imageUrl.trim();
+  }
+
+  if (DEFAULT_SAUCE_IMAGES[mod.id]) {
+    return DEFAULT_SAUCE_IMAGES[mod.id];
   }
 
   const pickProductImage = (productId: string): string => {
@@ -364,7 +384,7 @@ export function buildDailySpecialCategory(ownerUid = 'system'): MenuCategory {
   return {
     id: 'cat_daily_special',
     nameAr: 'طبخة قيشا اليوم',
-    nameEn: 'Geesha’s Daily Special',
+    nameEn: "Geesha's Daily Special",
     subtitleAr: 'طبق اليوم المحضّر طازجاً بكمية محدودة',
     subtitleEn: 'Freshly prepared today in limited quantities',
     imageUrl: '',
@@ -746,6 +766,7 @@ export function buildDefaultModifiers(ownerUid = 'system'): MenuModifier[] {
       nameEn: 'Chocolate Sauce',
       price: 3,
       productIds: sweetItems,
+      imageUrl: DEFAULT_SAUCE_IMAGES.mod_sauce_chocolate,
       active: true,
       isApproved: true,
       sortOrder: 10,
@@ -758,6 +779,7 @@ export function buildDefaultModifiers(ownerUid = 'system'): MenuModifier[] {
       nameEn: 'Strawberry Sauce',
       price: 3,
       productIds: sweetItems,
+      imageUrl: DEFAULT_SAUCE_IMAGES.mod_sauce_strawberry,
       active: true,
       isApproved: true,
       sortOrder: 11,
@@ -770,6 +792,7 @@ export function buildDefaultModifiers(ownerUid = 'system'): MenuModifier[] {
       nameEn: 'Cheese Sauce',
       price: 3,
       productIds: snackAndSig,
+      imageUrl: DEFAULT_SAUCE_IMAGES.mod_sauce_cheese,
       active: true,
       isApproved: true,
       sortOrder: 12,
@@ -782,6 +805,7 @@ export function buildDefaultModifiers(ownerUid = 'system'): MenuModifier[] {
       nameEn: 'Garlic Sauce',
       price: 3,
       productIds: savoryItems,
+      imageUrl: DEFAULT_SAUCE_IMAGES.mod_sauce_garlic,
       active: true,
       isApproved: true,
       sortOrder: 13,
@@ -794,6 +818,7 @@ export function buildDefaultModifiers(ownerUid = 'system'): MenuModifier[] {
       nameEn: 'Hot Sauce',
       price: 3,
       productIds: savoryItems,
+      imageUrl: DEFAULT_SAUCE_IMAGES.mod_sauce_shatta,
       active: true,
       isApproved: true,
       sortOrder: 14,
@@ -806,6 +831,7 @@ export function buildDefaultModifiers(ownerUid = 'system'): MenuModifier[] {
       nameEn: 'Ketchup',
       price: 3,
       productIds: savoryItems,
+      imageUrl: DEFAULT_SAUCE_IMAGES.mod_sauce_ketchup,
       active: true,
       isApproved: true,
       sortOrder: 15,
@@ -818,6 +844,7 @@ export function buildDefaultModifiers(ownerUid = 'system'): MenuModifier[] {
       nameEn: 'Hilbah Sauce',
       price: 3,
       productIds: savoryItems,
+      imageUrl: DEFAULT_SAUCE_IMAGES.mod_sauce_hilbah,
       active: true,
       isApproved: true,
       sortOrder: 16,
@@ -830,6 +857,7 @@ export function buildDefaultModifiers(ownerUid = 'system'): MenuModifier[] {
       nameEn: 'Humar (Tamarind)',
       price: 3,
       productIds: savoryItems,
+      imageUrl: DEFAULT_SAUCE_IMAGES.mod_sauce_humar,
       active: true,
       isApproved: true,
       sortOrder: 17,
@@ -842,6 +870,7 @@ export function buildDefaultModifiers(ownerUid = 'system'): MenuModifier[] {
       nameEn: 'Spicy Hot Sauce',
       price: 3,
       productIds: savoryItems,
+      imageUrl: DEFAULT_SAUCE_IMAGES.mod_sauce_spicy_chili,
       active: true,
       isApproved: true,
       sortOrder: 18,
@@ -854,6 +883,7 @@ export function buildDefaultModifiers(ownerUid = 'system'): MenuModifier[] {
       nameEn: 'Green Sauce',
       price: 3,
       productIds: savoryItems,
+      imageUrl: DEFAULT_SAUCE_IMAGES.mod_sauce_green_cilantro,
       active: true,
       isApproved: true,
       sortOrder: 19,
@@ -879,16 +909,16 @@ export function buildDefaultPromoBoard() {
         active: true,
         eyebrowAr: 'بمناسبة الافتتاح',
         eyebrowEn: 'Grand Opening',
-        titleAr: 'أهلاً بكم في قيشا بايتز — عروض الافتتاح المميزة',
-        titleEn: "Welcome to Geesha's Bite — Grand Opening Specials",
+        titleAr: 'عرض الافتتاح في قيشا بايتز — خصم 15% (قابل للتعديل)',
+        titleEn: "Geesha's Bite Grand Opening — 15% Off (Editable)",
         subtitleAr:
-          'احتفل معنا بافتتاح عربة قيشا بايتز وجرّب كوب قيشا المزدوج مع اختيارك من المشروبات والأطباق الطازجة.',
+          'خصم 15% على طلبات المنيو الإلكتروني (قيمة مؤقتة تُحدَّث من لوحة الإدارة). الشروط: للطلب والاستلام من الشباك، ولا يُجمع مع كوب الولاء المجاني.',
         subtitleEn:
-          'Celebrate our launch with our signature 2-in-1 cup paired with your favorite chilled drink and warm bite.',
-        highlightAr: 'عرض الافتتاح',
-        highlightEn: 'Opening Offer',
-        validUntilAr: 'لفترة محدودة · الطلب والاستلام مباشرة من الشباك',
-        validUntilEn: 'Limited time · Order online & pick up at the window',
+          '15% off online menu orders (placeholder editable in Admin). Terms: direct window pickup only; cannot be combined with a free loyalty cup.',
+        highlightAr: 'خصم 15% (مؤقت)',
+        highlightEn: '15% OFF (Draft)',
+        validUntilAr: 'سارٍ حتى [تاريخ نهاية العرض] · استلام مباشر من الشباك',
+        validUntilEn: 'Valid until [Offer End Date] · Direct window pickup',
         ctaLabelAr: 'اطلب كوب قيشا الآن',
         ctaLabelEn: 'Order Signature Cup',
         ctaTargetType: 'product' as const,

@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ImageOff } from 'lucide-react';
 import type { Language } from '../types/menu';
 import { t } from '../i18n/translations';
+import { getResponsiveImageProps, type ImageSizesPreset } from '../lib/responsiveImage';
 import { BrandLogo } from './BrandLogo';
 
 interface ProductImageProps {
@@ -12,6 +13,9 @@ interface ProductImageProps {
   className?: string;
   darkSurface?: boolean;
   compact?: boolean;
+  priority?: boolean;
+  sizesPreset?: ImageSizesPreset;
+  imgClassName?: string;
 }
 
 export function ProductImage({
@@ -19,11 +23,18 @@ export function ProductImage({
   alt,
   isPlaceholder = false,
   lang,
-  className = 'aspect-[4/3] w-full',
+  className = 'aspect-[4/5] w-full',
   darkSurface = false,
   compact = false,
+  priority = false,
+  sizesPreset = 'card',
+  imgClassName = '',
 }: ProductImageProps) {
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
 
   const showPlaceholder = !src || isPlaceholder || failed;
 
@@ -33,7 +44,7 @@ export function ProductImage({
         className={`relative overflow-hidden flex flex-col items-center justify-center text-center select-none ${
           darkSurface
             ? 'bg-[#18181B] text-[#A1A1AA]'
-            : 'bg-[#F3F3F5] text-[#5C5C62]'
+            : 'bg-[#EDE8E0] text-[#5C5C62]'
         } ${className}`}
       >
         <div
@@ -61,19 +72,25 @@ export function ProductImage({
     );
   }
 
+  const responsive = getResponsiveImageProps(src, sizesPreset);
+
   return (
     <div
       className={`relative overflow-hidden ${
-        darkSurface ? 'bg-[#18181B]' : 'bg-[#F3F3F5]'
+        darkSurface ? 'bg-[#18181B]' : 'bg-[#EAE4DA]'
       } ${className}`}
     >
       <img
-        src={src}
+        src={responsive.src}
+        srcSet={responsive.srcSet}
+        sizes={responsive.sizes}
         alt={alt}
         referrerPolicy="no-referrer"
-        loading="lazy"
+        loading={priority ? 'eager' : 'lazy'}
+        decoding={priority ? 'sync' : 'async'}
+        fetchPriority={priority ? 'high' : undefined}
         onError={() => setFailed(true)}
-        className="w-full h-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03]"
+        className={`w-full h-full object-cover object-center transition-transform duration-300 ease-out group-hover:scale-[1.02] ${imgClassName}`}
       />
     </div>
   );

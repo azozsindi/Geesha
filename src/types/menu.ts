@@ -31,8 +31,8 @@ export const SCHEMA_LIMITS = {
   VOLUME_MAX: 10000,
 } as const;
 
-export const OFFICIAL_LOGO_PATH =
-  '/assets/aistudio/WhatsApp_Image_2026-12-02_at_12.25.19_AM_9b1b252f.jpeg';
+export const OFFICIAL_LOGO_PATH = '/assets/brand/logo-transparent.webp';
+export const OFFICIAL_LOGO_FALLBACK_PATH = '/assets/brand/logo-transparent.png';
 
 export interface MenuCategory {
   id: string;

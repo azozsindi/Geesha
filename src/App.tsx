@@ -21,7 +21,11 @@ import {
   restoreAdminSession,
   subscribeAdminAuth,
 } from './lib/authClient';
-import { subscribeAdminDraft, subscribePublishedMenu } from './lib/menuService';
+import {
+  readCachedPublishedMenu,
+  subscribeAdminDraft,
+  subscribePublishedMenu,
+} from './lib/menuService';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { BrandLogo } from './components/BrandLogo';
 import { CustomerMenuView } from './components/CustomerMenuView';
@@ -72,12 +76,20 @@ function AppContent() {
   const [authApiUnavailable, setAuthApiUnavailable] = useState(false);
   const [authLoading, setAuthLoading] = useState(true);
 
-  // Public published catalog
-  const [pubCategories, setPubCategories] = useState<MenuCategory[]>([]);
-  const [pubProducts, setPubProducts] = useState<MenuProduct[]>([]);
-  const [pubModifiers, setPubModifiers] = useState<MenuModifier[]>([]);
-  const [pubSettings, setPubSettings] = useState<MenuSettings | null>(null);
-  const [pubReady, setPubReady] = useState(false);
+  // Public published catalog (pre-hydrated synchronously from local cache for 0ms skeleton)
+  const initialCache = useMemo(() => readCachedPublishedMenu(), []);
+  const [pubCategories, setPubCategories] = useState<MenuCategory[]>(
+    () => initialCache?.categories ?? []
+  );
+  const [pubProducts, setPubProducts] = useState<MenuProduct[]>(
+    () => initialCache?.products ?? []
+  );
+  const [pubModifiers, setPubModifiers] = useState<MenuModifier[]>(
+    () => initialCache?.modifiers ?? []
+  );
+  const [pubSettings, setPubSettings] = useState<MenuSettings | null>(
+    () => initialCache?.settings ?? null
+  );
 
   // Admin draft catalog (fetched ONLY when authenticated as admin)
   const [draftCategories, setDraftCategories] = useState<MenuCategory[]>([]);
@@ -177,7 +189,6 @@ function AppContent() {
       onProducts: setPubProducts,
       onModifiers: setPubModifiers,
       onSettings: setPubSettings,
-      onReady: () => setPubReady(true),
     });
     return () => unsub();
   }, []);
@@ -227,7 +238,7 @@ function AppContent() {
               onClick={() => navigate('menu')}
               className="flex items-center gap-3 cursor-pointer"
             >
-              <BrandLogo lang={lang} heightClass="h-9 sm:h-10" />
+              <BrandLogo lang={lang} heightClass="h-10 sm:h-11" />
               <span className="text-sm sm:text-base font-bold text-[#111113]">
                 {t(lang, 'brandFull')}
               </span>
@@ -270,7 +281,7 @@ function AppContent() {
     );
   }
 
-  // Standalone Digital Customer Menu on / and /qr
+  // Standalone Digital Customer Menu on / and /qr (instant first paint — zero blocking skeleton)
   if (view === 'menu' || view === 'qr') {
     return (
       <CustomerMenuView
@@ -281,7 +292,7 @@ function AppContent() {
         modifiers={effectivePubModifiers}
         defaultToppingPrice={effectiveToppingPrice}
         storeSettings={effectivePubSettings}
-        loading={!pubReady}
+        loading={false}
         onToggleLanguage={toggleLanguage}
       />
     );
@@ -312,7 +323,7 @@ function AppContent() {
             onClick={() => navigate('admin')}
             className="flex items-center gap-3 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <BrandLogo lang={lang} heightClass="h-9 sm:h-10" />
+            <BrandLogo lang={lang} heightClass="h-10 sm:h-11" />
             <span className="text-sm sm:text-base font-bold tracking-tight text-[#111113]">
               {t(lang, 'brandFull')}
             </span>

@@ -783,6 +783,69 @@ function normalizeAllCapsEnglish(raw: string): string {
   return raw;
 }
 
+const LEGACY_PRODUCT_BASE64_HASHES = new Set<string>([
+  'd0501e0734b728b2', // prod_signature
+  '13ad01d7312e740f', // prod_drink_hibiscus
+  'ab78f08a9e5b76cd', // prod_drink_ice_tea
+  '691da4a23d040f04', // prod_drink_mojito
+  'e86d953bf45e3192', // prod_snack_fries
+  'fd5c472535af5c00', // prod_snack_lahoh
+  'b18861a96344d5c6', // prod_snack_pancake
+  'e9f7b005b1429b73', // prod_special_cheesecake
+]);
+
+const EXTERNAL_PRODUCT_WEBP_MAP: Record<string, string> = {
+  prod_signature: '/assets/menu/prod_signature.webp',
+  prod_drink_hibiscus: '/assets/menu/prod_drink_hibiscus.webp',
+  prod_drink_ice_tea: '/assets/menu/prod_drink_ice_tea.webp',
+  prod_drink_mojito: '/assets/menu/prod_drink_mojito.webp',
+  prod_snack_fries: '/assets/menu/prod_snack_fries.webp',
+  prod_snack_lahoh: '/assets/menu/prod_snack_lahoh.webp',
+  prod_snack_pancake: '/assets/menu/prod_snack_pancake.webp',
+  prod_special_cheesecake: '/assets/menu/prod_special_cheesecake.webp',
+};
+
+const EXTERNAL_CATEGORY_WEBP_MAP: Record<string, string> = {
+  cat_signature: '/assets/menu/prod_signature.webp',
+  cat_drinks: '/assets/menu/prod_drink_hibiscus.webp',
+  cat_snacks: '/assets/menu/prod_snack_lahoh.webp',
+};
+
+const EXTERNAL_SAUCE_WEBP_MAP: Record<string, string> = {
+  mod_sauce_chocolate: '/assets/menu/sauces/mod_sauce_chocolate.webp',
+  mod_sauce_strawberry: '/assets/menu/sauces/mod_sauce_strawberry.webp',
+  mod_sauce_cheese: '/assets/menu/sauces/mod_sauce_cheese.webp',
+  mod_sauce_garlic: '/assets/menu/sauces/mod_sauce_garlic.webp',
+  mod_sauce_shatta: '/assets/menu/sauces/mod_sauce_shatta.webp',
+  mod_sauce_ketchup: '/assets/menu/sauces/mod_sauce_ketchup.webp',
+  mod_sauce_hilbah: '/assets/menu/sauces/mod_sauce_hilbah.webp',
+  mod_sauce_humar: '/assets/menu/sauces/mod_sauce_humar.webp',
+  mod_sauce_spicy_chili: '/assets/menu/sauces/mod_sauce_spicy_chili.webp',
+  mod_sauce_green_cilantro: '/assets/menu/sauces/mod_sauce_green_cilantro.webp',
+};
+
+function shouldMigrateProductImageToWebp(prodId: string, imageUrl: string): boolean {
+  const target = EXTERNAL_PRODUCT_WEBP_MAP[prodId];
+  if (!target) return false;
+  const trimmed = (imageUrl || '').trim();
+  if (!trimmed || trimmed === target) return false;
+  if (
+    trimmed.startsWith('/src/assets/images/') ||
+    trimmed === '/assets/geesha_signature_cup.png' ||
+    trimmed === '/assets/geesha_signature_official_1.jpg' ||
+    trimmed.startsWith('/assets/aistudio/WhatsApp_Image_2026-12-22')
+  ) {
+    return true;
+  }
+  if (trimmed.startsWith('data:image/')) {
+    const hash = crypto.createHash('sha256').update(trimmed).digest('hex').slice(0, 16);
+    if (LEGACY_PRODUCT_BASE64_HASHES.has(hash)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function normalizeCatalogStore(store: MenuStore): boolean {
   let changed = false;
 
@@ -794,7 +857,7 @@ function normalizeCatalogStore(store: MenuStore): boolean {
         cat.nameAr = nextAr;
         changed = true;
       }
-      const nextEn = normalizeAllCapsEnglish(cat.nameEn);
+      const nextEn = normalizeAllCapsEnglish(cat.nameEn).replace(/Geesha’s/g, "Geesha's");
       if (nextEn !== cat.nameEn) {
         cat.nameEn = nextEn;
         changed = true;
@@ -802,6 +865,16 @@ function normalizeCatalogStore(store: MenuStore): boolean {
       const nextSubAr = normalizeCatalogText(cat.subtitleAr);
       if (nextSubAr !== cat.subtitleAr) {
         cat.subtitleAr = nextSubAr;
+        changed = true;
+      }
+      const catTarget = EXTERNAL_CATEGORY_WEBP_MAP[cat.id];
+      if (
+        catTarget &&
+        cat.imageUrl &&
+        (cat.imageUrl.startsWith('/src/assets/images/') ||
+          cat.imageUrl === '/assets/geesha_signature_cup.png')
+      ) {
+        cat.imageUrl = catTarget;
         changed = true;
       }
     }
@@ -818,6 +891,11 @@ function normalizeCatalogStore(store: MenuStore): boolean {
       const nextDescAr = normalizeCatalogText(prod.descriptionAr);
       if (nextDescAr !== prod.descriptionAr) {
         prod.descriptionAr = nextDescAr;
+        changed = true;
+      }
+      if (shouldMigrateProductImageToWebp(prod.id, prod.imageUrl)) {
+        prod.imageUrl = EXTERNAL_PRODUCT_WEBP_MAP[prod.id];
+        prod.isPlaceholderImage = false;
         changed = true;
       }
     }
@@ -837,6 +915,11 @@ function normalizeCatalogStore(store: MenuStore): boolean {
           .replace(/^\s*\d+\s*[\-–—.)]?\s+/, '')
           .replace(/\s*\(\s*~?\d+\s*(?:مل|ml)\s*\)/gi, '')
           .trim();
+        const sauceImg = EXTERNAL_SAUCE_WEBP_MAP[mod.id];
+        if (sauceImg && !mod.imageUrl?.trim()) {
+          mod.imageUrl = sauceImg;
+          changed = true;
+        }
       }
       if (nextAr !== mod.nameAr) {
         mod.nameAr = nextAr;
@@ -849,12 +932,47 @@ function normalizeCatalogStore(store: MenuStore): boolean {
     }
   };
 
+  const cleanSettings = (settingsObj?: MenuSettings) => {
+    if (!settingsObj) return;
+    if (settingsObj.storeNameEn && settingsObj.storeNameEn.includes('Geesha’s')) {
+      settingsObj.storeNameEn = settingsObj.storeNameEn.replace(/Geesha’s/g, "Geesha's");
+      changed = true;
+    }
+    const slides = settingsObj.promoBoard?.slides;
+    if (Array.isArray(slides)) {
+      for (const slide of slides) {
+        if (slide.imageUrl === '/assets/geesha_signature_cup.png') {
+          slide.imageUrl = '/assets/menu/prod_signature.webp';
+          changed = true;
+        }
+        // Clarify untouched default grand-opening slide so offer terms (value, validity, conditions) are explicit
+        if (
+          slide.id === 'promo_grand_opening' &&
+          (slide.highlightAr === 'عرض الافتتاح' || slide.validUntilAr?.startsWith('لفترة محدودة'))
+        ) {
+          slide.titleAr = 'عرض الافتتاح في قيشا بايتز — خصم 15% (قابل للتعديل)';
+          slide.titleEn = "Geesha's Bite Grand Opening — 15% Off (Editable)";
+          slide.subtitleAr =
+            'خصم 15% على طلبات المنيو الإلكتروني (قيمة مؤقتة تُحدَّث من لوحة الإدارة). الشروط: للطلب والاستلام من الشباك، ولا يُجمع مع كوب الولاء المجاني.';
+          slide.subtitleEn =
+            '15% off online menu orders (placeholder editable in Admin). Terms: direct window pickup only; cannot be combined with a free loyalty cup.';
+          slide.highlightAr = 'خصم 15% (مؤقت)';
+          slide.highlightEn = '15% OFF (Draft)';
+          slide.validUntilAr = 'سارٍ حتى [تاريخ نهاية العرض] · استلام مباشر من الشباك';
+          slide.validUntilEn = 'Valid until [Offer End Date] · Direct window pickup';
+          changed = true;
+        }
+      }
+    }
+  };
+
   cleanCategories(store.categories);
   cleanCategories(store.publishedCategories);
   cleanProducts(store.products);
   cleanProducts(store.publishedProducts);
   cleanModifiers(store.modifiers);
   cleanModifiers(store.publishedModifiers);
+  cleanSettings(store.settings);
   return changed;
 }
 

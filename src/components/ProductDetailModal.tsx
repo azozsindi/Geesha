@@ -252,23 +252,27 @@ export function ProductDetailModal({
         className="w-full sm:max-w-xl bg-white rounded-t-2xl sm:rounded-2xl border border-[#E6E6E8] overflow-hidden max-h-[90dvh] flex flex-col overscroll-contain"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="relative shrink-0 bg-[#F4F4F5]">
+        <div className="relative shrink-0 bg-[#EAE4DA]">
           {isSignature ? (
-            <div className="bg-[#F4F4F5] flex flex-col items-center justify-center gap-2.5 px-4 py-3.5">
-              <img
-                src={signatureComboPhoto}
-                alt={
-                  activeCupMod && activeBowlMod
-                    ? `${productName} — ${
-                        lang === 'ar'
-                          ? `${formatDisplayName(activeCupMod.nameAr)} + ${formatDisplayName(activeBowlMod.nameAr)}`
-                          : `${formatDisplayName(activeCupMod.nameEn)} + ${formatDisplayName(activeBowlMod.nameEn)}`
-                      }`
-                    : productName
-                }
-                referrerPolicy="no-referrer"
-                className="h-56 sm:h-68 w-auto max-w-full object-contain rounded-xl transition-opacity duration-150"
-              />
+            <div className="bg-[#EAE4DA] flex flex-col items-center justify-center gap-2.5 px-4 py-3.5">
+              <div className="w-48 sm:w-56 aspect-[4/5] rounded-xl overflow-hidden bg-[#EAE4DA]">
+                <ProductImage
+                  src={signatureComboPhoto}
+                  alt={
+                    activeCupMod && activeBowlMod
+                      ? `${productName} — ${
+                          lang === 'ar'
+                            ? `${formatDisplayName(activeCupMod.nameAr)} + ${formatDisplayName(activeBowlMod.nameAr)}`
+                            : `${formatDisplayName(activeCupMod.nameEn)} + ${formatDisplayName(activeBowlMod.nameEn)}`
+                        }`
+                      : productName
+                  }
+                  lang={lang}
+                  priority
+                  sizesPreset="modal"
+                  className="w-full h-full"
+                />
+              </div>
               {(activeCupMod || activeBowlMod) && (
                 <div className="w-full flex items-center justify-center">
                   <div className="px-3 py-1.5 rounded-lg bg-[#111113] text-white text-xs font-semibold inline-flex items-center gap-1.5 max-w-full truncate">
@@ -292,15 +296,19 @@ export function ProductDetailModal({
               )}
             </div>
           ) : (
-            <div className="relative">
-              <ProductImage
-                key={resolvedVariantPhoto}
-                src={resolvedVariantPhoto}
-                alt={productName}
-                isPlaceholder={isPlaceholder && !resolvedVariantPhoto}
-                lang={lang}
-                className="aspect-[16/10] w-full"
-              />
+            <div className="relative bg-[#EAE4DA] flex items-center justify-center px-4 py-3.5">
+              <div className="w-48 sm:w-56 aspect-[4/5] rounded-xl overflow-hidden bg-[#EAE4DA]">
+                <ProductImage
+                  key={resolvedVariantPhoto}
+                  src={resolvedVariantPhoto}
+                  alt={productName}
+                  isPlaceholder={isPlaceholder && !resolvedVariantPhoto}
+                  lang={lang}
+                  priority
+                  sizesPreset="modal"
+                  className="w-full h-full"
+                />
+              </div>
               {activeHeroBadge && (
                 <div className="absolute bottom-3 start-3 px-3 py-1 rounded-lg bg-[#111113]/85 backdrop-blur-sm text-white text-xs font-semibold">
                   {activeHeroBadge}

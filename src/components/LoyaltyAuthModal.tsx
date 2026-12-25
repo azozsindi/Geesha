@@ -14,6 +14,7 @@ interface LoyaltyAuthModalProps {
   open: boolean;
   lang: Language;
   onSuccess: (member: LoyaltyMemberProfile) => void;
+  onOpenPrivacy?: () => void;
   onClose: () => void;
 }
 
@@ -72,6 +73,7 @@ export function LoyaltyAuthModal({
   open,
   lang,
   onSuccess,
+  onOpenPrivacy,
   onClose,
 }: LoyaltyAuthModalProps) {
   const [step, setStep] = useState<'phone' | 'otp'>('phone');
@@ -367,6 +369,24 @@ export function LoyaltyAuthModal({
               </div>
             </form>
           )}
+
+          {/* Concise Privacy & SMS OTP usage reassurance + Privacy Policy link */}
+          <div className="pt-3 border-t border-[#F0F0F2] text-center text-xs text-[#52525B] leading-relaxed">
+            <span>
+              {lang === 'ar'
+                ? 'نستخدم رقم جوالك فقط لرمز التحقق (SMS) ومتابعة طلباتك وأختام كوب قيشا دون أي رسائل دعائية. '
+                : 'Your mobile number is used strictly for SMS OTP verification, order updates, and Signature Cup stamps — never for spam. '}
+            </span>
+            {onOpenPrivacy && (
+              <button
+                type="button"
+                onClick={onOpenPrivacy}
+                className="font-semibold text-[#111113] underline underline-offset-2 hover:opacity-75 cursor-pointer"
+              >
+                {lang === 'ar' ? 'سياسة الخصوصية والشروط' : 'Privacy Policy & Terms'}
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>

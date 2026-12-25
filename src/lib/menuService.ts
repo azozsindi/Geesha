@@ -53,6 +53,43 @@ async function adminFetch(path: string, init: RequestInit = {}): Promise<Respons
 // Live Subscriptions — Public Published Menu (Zero Login Required)
 // ============================================================================
 
+const PUBLISHED_CACHE_KEY = 'geesha_published_menu_cache_v2';
+
+export interface CachedPublishedMenu {
+  categories: MenuCategory[];
+  products: MenuProduct[];
+  modifiers: MenuModifier[];
+  settings: MenuSettings | null;
+}
+
+export function readCachedPublishedMenu(): CachedPublishedMenu | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(PUBLISHED_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as CachedPublishedMenu;
+    if (!parsed || !Array.isArray(parsed.categories) || !Array.isArray(parsed.products)) {
+      return null;
+    }
+    // Discard stale cache if any product still carries a legacy base64 image
+    if (parsed.products.some((p) => typeof p.imageUrl === 'string' && p.imageUrl.startsWith('data:image/'))) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedPublishedMenu(payload: CachedPublishedMenu): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(PUBLISHED_CACHE_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export function subscribePublishedMenu(callbacks: {
   onCategories: (cats: MenuCategory[]) => void;
   onProducts: (prods: MenuProduct[]) => void;
@@ -90,10 +127,20 @@ export function subscribePublishedMenu(callbacks: {
       ) {
         lastVersion = nextVersion;
         lastPayloadFingerprint = fingerprint;
-        callbacks.onCategories(data.categories ?? []);
-        callbacks.onProducts(data.products ?? []);
-        callbacks.onModifiers(data.modifiers ?? []);
-        callbacks.onSettings(data.settings ?? null);
+        const cats = data.categories ?? [];
+        const prods = data.products ?? [];
+        const mods = data.modifiers ?? [];
+        const sets = data.settings ?? null;
+        callbacks.onCategories(cats);
+        callbacks.onProducts(prods);
+        callbacks.onModifiers(mods);
+        callbacks.onSettings(sets);
+        writeCachedPublishedMenu({
+          categories: cats,
+          products: prods,
+          modifiers: mods,
+          settings: sets,
+        });
       }
       callbacks.onReady?.();
     } catch (err) {

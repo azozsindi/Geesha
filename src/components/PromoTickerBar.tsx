@@ -1,5 +1,5 @@
-import { useMemo } from 'react';
-import { X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Pause, Play, X } from 'lucide-react';
 import type { Language, PromoBoardConfig, PromoTickerSpeed } from '../types/menu';
 
 interface PromoTickerBarProps {
@@ -61,6 +61,9 @@ export function PromoTickerBar({
   onDismiss,
   onClickOffer,
 }: PromoTickerBarProps) {
+  const [touchPaused, setTouchPaused] = useState(false);
+  const [userPaused, setUserPaused] = useState(false);
+
   const messages = useMemo(() => buildTickerMessages(lang, promoBoard), [lang, promoBoard]);
 
   if (!promoBoard) return null;
@@ -69,6 +72,8 @@ export function PromoTickerBar({
   if (messages.length === 0) return null;
 
   const durationSec = SPEED_DURATION_SEC[promoBoard.tickerSpeed ?? 'normal'] ?? 24;
+  const isPaused = touchPaused || userPaused;
+
   // Duplicate enough items so a single seamless half-track always exceeds wide viewports
   const repeatedTrack =
     messages.length === 1
@@ -81,8 +86,30 @@ export function PromoTickerBar({
     <div
       role="region"
       aria-label={lang === 'ar' ? 'شريط العروض المتحرك' : 'Offers announcement bar'}
+      onTouchStart={() => setTouchPaused(true)}
+      onTouchEnd={() => setTouchPaused(false)}
+      onTouchCancel={() => setTouchPaused(false)}
       className="bg-[#111113] text-white border-b border-white/10 h-9 flex items-center relative overflow-hidden"
     >
+      {/* Explicit Pause/Play button for effortless mobile & accessibility control */}
+      <button
+        type="button"
+        onClick={() => setUserPaused((prev) => !prev)}
+        aria-pressed={userPaused}
+        aria-label={
+          userPaused
+            ? lang === 'ar'
+              ? 'تشغيل شريط العروض'
+              : 'Resume offers ticker'
+            : lang === 'ar'
+            ? 'إيقاف شريط العروض مؤقتاً'
+            : 'Pause offers ticker'
+        }
+        className="h-9 w-9 shrink-0 inline-flex items-center justify-center bg-[#111113] text-[#D4D4D8] hover:text-white transition-colors border-e border-white/10 cursor-pointer z-10"
+      >
+        {userPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+      </button>
+
       {/* Seamless Scrolling Track (dir="ltr" container ensures mathematical -50% seamless loop in both languages) */}
       <div
         dir="ltr"
@@ -92,7 +119,10 @@ export function PromoTickerBar({
           className={`geesha-marquee-track ${
             lang === 'ar' ? 'geesha-marquee-track-rtl' : ''
           }`}
-          style={{ animationDuration: `${durationSec}s` }}
+          style={{
+            animationDuration: `${durationSec}s`,
+            animationPlayState: isPaused ? 'paused' : 'running',
+          }}
         >
           {[0, 1].map((halfIndex) => (
             <div
@@ -120,13 +150,13 @@ export function PromoTickerBar({
         </div>
       </div>
 
-      {/* Subtle Edge Fade + Optional Dismiss Button */}
+      {/* Optional Dismiss Button */}
       {dismissible && onDismiss && (
         <button
           type="button"
           onClick={onDismiss}
           aria-label={lang === 'ar' ? 'إغلاق شريط العروض' : 'Dismiss offers bar'}
-          className="h-9 w-9 shrink-0 inline-flex items-center justify-center bg-[#111113] text-[#A1A1AA] hover:text-white transition-colors border-s border-white/10 cursor-pointer z-10"
+          className="h-9 w-9 shrink-0 inline-flex items-center justify-center bg-[#111113] text-[#D4D4D8] hover:text-white transition-colors border-s border-white/10 cursor-pointer z-10"
         >
           <X className="w-3.5 h-3.5" />
         </button>

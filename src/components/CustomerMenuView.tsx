@@ -5,6 +5,8 @@ import {
   Award,
   BellRing,
   Check,
+  ChevronDown,
+  ChevronUp,
   Clock,
   ExternalLink,
   Eye,
@@ -18,6 +20,7 @@ import {
   Plus,
   Search,
   ShieldAlert,
+  ShieldCheck,
   ShoppingBag,
   X,
 } from 'lucide-react';
@@ -37,6 +40,7 @@ import { t } from '../i18n/translations';
 import {
   ALL_SIGNATURE_COMBO_URLS,
   DEFAULT_PRODUCT_IMAGES,
+  DEFAULT_SAUCE_IMAGES,
   OFFICIAL_ALLERGEN_LIST,
   PRODUCT_ALLERGENS_META,
   SAUCE_ALLERGENS_META,
@@ -53,6 +57,7 @@ import { ProductImage } from './ProductImage';
 import { ProductDetailModal } from './ProductDetailModal';
 import { OrderCartDrawer } from './OrderCartDrawer';
 import { LoyaltyAuthModal } from './LoyaltyAuthModal';
+import { PrivacyTermsModal } from './PrivacyTermsModal';
 import { PWAInstallButton } from './PWAInstallButton';
 import { PromoShowcaseBoard } from './PromoShowcaseBoard';
 import { PromoTickerBar } from './PromoTickerBar';
@@ -188,21 +193,28 @@ export function CustomerMenuView({
   const [sigPreviewBowlId, setSigPreviewBowlId] = useState<string>('');
   const [loyaltyMember, setLoyaltyMember] = useState<LoyaltyMemberProfile | null>(null);
   const [loyaltyAuthOpen, setLoyaltyAuthOpen] = useState(false);
+  const [loyaltyMobileExpanded, setLoyaltyMobileExpanded] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
   const [tickerDismissed, setTickerDismissed] = useState(false);
   const alertedReadyOrderIdRef = useRef<string | null>(null);
 
-  // Preload the 9 Signature Cup combo photos so switching drink or bowl is instantaneous
+  // Defer preloading the compact combo WebPs until browser is idle so first paint stays instant on mobile
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    ALL_SIGNATURE_COMBO_URLS.forEach((url) => {
-      const img = new window.Image();
-      img.src = url;
-    });
+    const timer = window.setTimeout(() => {
+      const suffix = window.innerWidth < 640 ? '-480.webp' : '-768.webp';
+      ALL_SIGNATURE_COMBO_URLS.forEach((url) => {
+        const img = new window.Image();
+        img.src = url.endsWith('.webp') ? url.replace(/\.webp$/, suffix) : url;
+      });
+    }, 1800);
+    return () => window.clearTimeout(timer);
   }, []);
 
   const headerRef = useRef<HTMLElement | null>(null);
   const categoryBarRef = useRef<HTMLElement | null>(null);
   const menuMainRef = useRef<HTMLElement | null>(null);
+  const menuResultsRef = useRef<HTMLDivElement | null>(null);
 
   const orderingEnabled = mode !== 'preview';
 
@@ -384,11 +396,13 @@ export function CustomerMenuView({
     };
   }, []);
 
-  const handleSelectCategory = useCallback((catId: string) => {
+  const handleSelectCategory = useCallback((catId: string, scrollToResults = true) => {
     setActiveCategoryId(catId);
+    if (!scrollToResults) return;
     window.requestAnimationFrame(() => {
-      if (!menuMainRef.current) return;
-      const headerHeight = headerRef.current?.getBoundingClientRect().height ?? 64;
+      const anchor = menuResultsRef.current ?? menuMainRef.current;
+      if (!anchor) return;
+      const headerHeight = headerRef.current?.getBoundingClientRect().height ?? 72;
       const barStyle = categoryBarRef.current
         ? window.getComputedStyle(categoryBarRef.current).position
         : '';
@@ -399,11 +413,15 @@ export function CustomerMenuView({
       const offset = headerHeight + barHeight + 12;
       const targetTop = Math.max(
         0,
-        menuMainRef.current.getBoundingClientRect().top + window.scrollY - offset
+        anchor.getBoundingClientRect().top + window.scrollY - offset
       );
-      if (window.scrollY > targetTop + 8) {
-        window.scrollTo({ top: targetTop, behavior: 'smooth' });
-      }
+      const prefersReduced =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      window.scrollTo({
+        top: targetTop,
+        behavior: prefersReduced ? 'auto' : 'smooth',
+      });
     });
   }, []);
 
@@ -634,11 +652,6 @@ export function CustomerMenuView({
   const tiktokHandle = storeSettings?.tiktokHandle?.trim() || '';
   const snapchatHandle = storeSettings?.snapchatHandle?.trim() || '';
   const hasSocialLinks = Boolean(instagramHandle || tiktokHandle || snapchatHandle);
-  const hasLocationCard = Boolean(locationText || mapsUrl);
-  const hasHoursCard = Boolean(workingHoursText);
-  const hasContactCard = Boolean(contactPhone || whatsappHref);
-  const infoCardCount = Number(hasLocationCard) + Number(hasHoursCard) + Number(hasContactCard);
-  const hasAnyContactInfo = infoCardCount > 0 || hasSocialLinks;
 
   const hasBothBottomBars = orderingEnabled && cartItemCount > 0 && Boolean(activeReceipt);
   const hasAnyBottomBar = orderingEnabled && (cartItemCount > 0 || Boolean(activeReceipt));
@@ -666,14 +679,14 @@ export function CustomerMenuView({
 
       {/* Brand Digital QR Menu Header */}
       <header ref={headerRef} className="bg-white border-b border-[#E6E6E8] sticky top-0 z-30">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-[72px] sm:h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <BrandLogo lang={lang} heightClass="h-9 sm:h-10" className="shrink-0" />
+            <BrandLogo lang={lang} heightClass="h-11 sm:h-12" className="shrink-0" />
             <div className="min-w-0 leading-tight">
               <div className="text-sm sm:text-base font-bold text-[#111113] truncate">
                 {t(lang, 'brandFull')}
               </div>
-              <div className="text-[11px] sm:text-xs text-[#71717A] truncate">
+              <div className="text-xs text-[#52525B] truncate">
                 {lang === 'ar' ? 'قائمة الطعام الإلكترونية' : 'Digital Menu'}
               </div>
             </div>
@@ -684,7 +697,7 @@ export function CustomerMenuView({
             <button
               type="button"
               onClick={onToggleLanguage}
-              className="px-3.5 py-1.5 text-xs font-semibold text-white bg-[#111113] hover:bg-[#27272A] rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="px-3.5 py-2 text-xs font-semibold text-white bg-[#111113] hover:bg-[#27272A] rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               {t(lang, 'switchLang')}
             </button>
@@ -692,7 +705,7 @@ export function CustomerMenuView({
         </div>
       </header>
 
-      {/* Admin-Controlled Moving Offers Ticker Banner (Slim, non-sticky, dismissible) */}
+      {/* Admin-Controlled Moving Offers Ticker Banner (Slim, non-sticky, touch-pausable, dismissible) */}
       {!tickerDismissed && storeSettings?.promoBoard?.enabled && (
         <PromoTickerBar
           lang={lang}
@@ -713,13 +726,13 @@ export function CustomerMenuView({
 
       {/* Menu Title + Quick Search + Category Bar */}
       <section ref={categoryBarRef} className="bg-white border-b border-[#E6E6E8] md:sticky md:top-16 z-20">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3.5 space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-2.5 sm:py-3.5 space-y-2.5 sm:space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3">
             <div>
-              <h1 className="text-lg sm:text-xl font-bold tracking-tight text-[#111113]">
+              <h1 className="text-base sm:text-xl font-bold tracking-tight text-[#111113]">
                 {lang === 'ar' ? 'قائمة الطعام' : 'Our Menu'}
               </h1>
-              <p className="text-xs text-[#5C5C62] mt-0.5">
+              <p className="hidden sm:block text-xs text-[#3F3F46] mt-0.5">
                 {lang === 'ar'
                   ? 'اختر أصنافك وأرسل طلبك مباشرة إلى الفود ترك، والدفع عند الاستلام.'
                   : 'Pick your items and send your order straight to our food truck — pay at pickup.'}
@@ -797,245 +810,271 @@ export function CustomerMenuView({
       {/* Main Digital QR Menu Content */}
       <main
         ref={menuMainRef}
-        className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-10"
+        className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-4 sm:py-8 space-y-5 sm:space-y-9"
       >
-        {loading ? (
-          <div className="space-y-8" aria-busy="true">
-            {/* Signature Cup Hero Skeleton (Fixed height to prevent CLS) */}
-            <div className="bg-white border border-[#E6E6E8] rounded-2xl overflow-hidden grid grid-cols-1 md:grid-cols-12 min-h-[300px] animate-pulse">
-              <div className="md:col-span-5 bg-[#EEEEF0] min-h-[260px] md:min-h-[300px]" />
-              <div className="md:col-span-7 p-6 flex flex-col justify-between gap-4">
-                <div className="space-y-3">
-                  <div className="h-6 w-40 bg-[#EEEEF0] rounded" />
-                  <div className="h-4 w-56 bg-[#EEEEF0] rounded" />
-                  <div className="flex gap-2 pt-2">
-                    <div className="h-8 w-20 bg-[#EEEEF0] rounded-lg" />
-                    <div className="h-8 w-24 bg-[#EEEEF0] rounded-lg" />
-                    <div className="h-8 w-24 bg-[#EEEEF0] rounded-lg" />
-                  </div>
-                </div>
-                <div className="h-10 w-36 bg-[#EEEEF0] rounded-lg self-end" />
-              </div>
-            </div>
-
-            {/* Standard Cards Grid Skeleton (Fixed min-height to reduce layout shift) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-              {Array.from({ length: 6 }).map((_, idx) => (
-                <div
-                  key={idx}
-                  className="bg-white border border-[#E6E6E8] rounded-2xl overflow-hidden animate-pulse min-h-[385px] flex flex-col"
-                >
-                  <div className="aspect-[4/3] w-full bg-[#EEEEF0] shrink-0" />
-                  <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-4">
-                    <div className="space-y-2.5">
-                      <div className="h-5 w-32 bg-[#EEEEF0] rounded" />
-                      <div className="h-3.5 w-full bg-[#EEEEF0] rounded" />
-                      <div className="h-3.5 w-3/4 bg-[#EEEEF0] rounded" />
-                    </div>
-                    <div className="pt-3 border-t border-[#F2F2F4] flex items-center justify-between">
-                      <div className="h-6 w-16 bg-[#EEEEF0] rounded" />
-                      <div className="h-9 w-24 bg-[#EEEEF0] rounded-lg" />
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        ) : (
+        {loading ? null : (
           <>
-            {/* Admin-Controlled Promotional Showcase Board (Grand Opening / Offers) */}
-            {!searchQuery.trim() && storeSettings?.promoBoard?.enabled && (
-              <PromoShowcaseBoard
-                lang={lang}
-                promoBoard={storeSettings.promoBoard}
-                onSelectCta={(targetType, targetId) => {
-                  if (targetType === 'product') {
-                    const targetProduct = approvedVisibleProducts.find((p) => p.id === targetId);
-                    if (targetProduct) {
-                      setSelectedProduct(targetProduct);
-                      return;
+            {/* Compact Top Utility Stack (Promo Board + Loyalty Card — collapsible on mobile so first menu item is visible fast) */}
+            <div className="space-y-2.5 sm:space-y-4">
+              {/* Admin-Controlled Promotional Showcase Board (Grand Opening / Offers) */}
+              {!searchQuery.trim() && storeSettings?.promoBoard?.enabled && (
+                <PromoShowcaseBoard
+                  lang={lang}
+                  promoBoard={storeSettings.promoBoard}
+                  onSelectCta={(targetType, targetId) => {
+                    if (targetType === 'product') {
+                      const targetProduct = approvedVisibleProducts.find((p) => p.id === targetId);
+                      if (targetProduct) {
+                        setSelectedProduct(targetProduct);
+                        return;
+                      }
                     }
-                  }
-                  if (targetType === 'category') {
-                    const hasCat = activeMenuCategories.some((c) => c.id === targetId);
-                    if (hasCat) {
-                      handleSelectCategory(targetId);
-                      return;
+                    if (targetType === 'category') {
+                      const hasCat = activeMenuCategories.some((c) => c.id === targetId);
+                      if (hasCat) {
+                        handleSelectCategory(targetId, true);
+                        return;
+                      }
                     }
-                  }
-                  handleSelectCategory('all');
-                }}
-              />
-            )}
+                    handleSelectCategory('all', true);
+                  }}
+                />
+              )}
 
-            {/* Optional Signature Cup Loyalty Banner / 5+1 Stamp Card (Zero login wall) */}
-            {orderingEnabled && (
-              <section
-                aria-label={lang === 'ar' ? 'نظام ولاء كوب قيشا' : 'Signature Cup Loyalty'}
-                className={`rounded-2xl border p-4 sm:p-5 transition-colors ${
-                  loyaltyMember && loyaltyMember.freeCupsAvailable > 0
-                    ? 'bg-emerald-50/70 border-emerald-300'
-                    : 'bg-white border-[#E6E6E8]'
-                }`}
-              >
-                {loyaltyMember ? (
-                  <div className="space-y-3.5">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div
-                          className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                            loyaltyMember.freeCupsAvailable > 0
-                              ? 'bg-emerald-600 text-white'
-                              : 'bg-[#111113] text-white'
-                          }`}
+              {/* Optional Signature Cup Loyalty Banner / 5+1 Stamp Card (Compact single-row on mobile, expandable) */}
+              {orderingEnabled && (
+                <section
+                  aria-label={lang === 'ar' ? 'نظام ولاء كوب قيشا' : 'Signature Cup Loyalty'}
+                  className={`rounded-2xl border transition-colors ${
+                    loyaltyMember && loyaltyMember.freeCupsAvailable > 0
+                      ? 'bg-emerald-50/75 border-emerald-300'
+                      : 'bg-white border-[#E6E6E8]'
+                  }`}
+                >
+                  {loyaltyMember ? (
+                    <>
+                      {/* Compact single-row summary on mobile */}
+                      <div className="sm:hidden flex items-center justify-between gap-2 px-3.5 py-2.5">
+                        <button
+                          type="button"
+                          onClick={() => setLoyaltyMobileExpanded((prev) => !prev)}
+                          aria-expanded={loyaltyMobileExpanded || loyaltyMember.freeCupsAvailable > 0}
+                          className="flex items-center gap-2 min-w-0 text-start cursor-pointer flex-1"
                         >
-                          {loyaltyMember.freeCupsAvailable > 0 ? (
-                            <Gift className="w-5 h-5" />
+                          <div
+                            className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                              loyaltyMember.freeCupsAvailable > 0
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-[#111113] text-white'
+                            }`}
+                          >
+                            {loyaltyMember.freeCupsAvailable > 0 ? (
+                              <Gift className="w-4 h-4" />
+                            ) : (
+                              <Award className="w-4 h-4" />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-[#111113] truncate">
+                              {loyaltyMember.freeCupsAvailable > 0
+                                ? lang === 'ar'
+                                  ? `لديك ${loyaltyMember.freeCupsAvailable} كوب مجاني جاهز!`
+                                  : `${loyaltyMember.freeCupsAvailable} FREE Cup Ready!`
+                                : lang === 'ar'
+                                ? `أهلاً ${loyaltyMember.name || 'بك'} · ${loyaltyMember.stamps}/5 أختام`
+                                : `Hi ${loyaltyMember.name || 'there'} · ${loyaltyMember.stamps}/5 stamps`}
+                            </div>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setLoyaltyMobileExpanded((prev) => !prev)}
+                          aria-label={
+                            loyaltyMobileExpanded
+                              ? lang === 'ar'
+                                ? 'إخفاء بطاقة الولاء'
+                                : 'Collapse loyalty card'
+                              : lang === 'ar'
+                              ? 'عرض بطاقة الولاء'
+                              : 'Expand loyalty card'
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-[#111113] bg-[#FAFAFA] border border-[#E6E6E8] rounded-lg cursor-pointer shrink-0"
+                        >
+                          <span>{lang === 'ar' ? 'الأختام' : 'Stamps'}</span>
+                          {loyaltyMobileExpanded ? (
+                            <ChevronUp className="w-3.5 h-3.5" />
                           ) : (
-                            <Award className="w-5 h-5" />
+                            <ChevronDown className="w-3.5 h-3.5" />
                           )}
+                        </button>
+                      </div>
+
+                      <div
+                        className={`${
+                          loyaltyMobileExpanded || loyaltyMember.freeCupsAvailable > 0
+                            ? 'block border-t sm:border-t-0 border-[#E6E6E8]'
+                            : 'hidden sm:block'
+                        } p-4 sm:p-5 space-y-3.5`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div
+                              className={`w-10 h-10 rounded-xl hidden sm:flex items-center justify-center shrink-0 ${
+                                loyaltyMember.freeCupsAvailable > 0
+                                  ? 'bg-emerald-600 text-white'
+                                  : 'bg-[#111113] text-white'
+                              }`}
+                            >
+                              {loyaltyMember.freeCupsAvailable > 0 ? (
+                                <Gift className="w-5 h-5" />
+                              ) : (
+                                <Award className="w-5 h-5" />
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-sm font-bold text-[#111113] flex items-center flex-wrap gap-1.5">
+                                <span>
+                                  {lang === 'ar'
+                                    ? `أهلاً ${loyaltyMember.name || 'بك'}`
+                                    : `Welcome${loyaltyMember.name ? `, ${loyaltyMember.name}` : ''}`}
+                                </span>
+                                <bdi
+                                  dir="ltr"
+                                  className="font-mono-num text-xs font-semibold text-[#3F3F46] bg-[#F4F4F5] px-2 py-0.5 rounded-md"
+                                >
+                                  {maskSaudiPhone(loyaltyMember.phone)}
+                                </bdi>
+                              </div>
+                              <p className="text-xs text-[#3F3F46] mt-0.5">
+                                {lang === 'ar'
+                                  ? 'نظام ولاء كوب قيشا · كل 5 أكواب، الكوب السادس مجاناً'
+                                  : 'Signature Cup Loyalty · Buy 5 cups, get the 6th FREE'}
+                              </p>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => void handleLoyaltyLogout()}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#3F3F46] hover:text-[#111113] bg-[#FAFAFA] border border-[#E6E6E8] hover:border-[#111113] rounded-lg transition-colors cursor-pointer shrink-0"
+                          >
+                            <LogOut className="w-3.5 h-3.5" />
+                            <span>{lang === 'ar' ? 'تسجيل خروج' : 'Sign Out'}</span>
+                          </button>
                         </div>
-                        <div className="min-w-0">
-                          <div className="text-sm font-bold text-[#111113] flex items-center flex-wrap gap-1.5">
+
+                        {/* Visual 5 Stamps + 6th Free Slot */}
+                        <div className="grid grid-cols-6 gap-2">
+                          {Array.from({ length: 5 }).map((_, idx) => {
+                            const earned = idx < loyaltyMember.stamps;
+                            return (
+                              <div
+                                key={idx}
+                                className={`rounded-xl py-2.5 px-1 border text-center flex flex-col items-center justify-center gap-1 ${
+                                  earned
+                                    ? 'bg-[#111113] text-white border-[#111113]'
+                                    : 'bg-[#FAFAFA] text-[#52525B] border-dashed border-[#D4D4D8]'
+                                }`}
+                              >
+                                {earned ? (
+                                  <Check className="w-4 h-4" />
+                                ) : (
+                                  <bdi dir="ltr" className="font-mono-num text-xs font-bold">
+                                    {idx + 1}
+                                  </bdi>
+                                )}
+                                <span className="text-[11px] font-semibold leading-none">
+                                  {lang === 'ar' ? 'كوب' : 'Cup'}
+                                </span>
+                              </div>
+                            );
+                          })}
+                          <div
+                            className={`rounded-xl py-2.5 px-1 border text-center flex flex-col items-center justify-center gap-1 ${
+                              loyaltyMember.freeCupsAvailable > 0
+                                ? 'bg-emerald-600 text-white border-emerald-600'
+                                : 'bg-[#FAFAFA] text-[#111113] border-[#111113]/30'
+                            }`}
+                          >
+                            <Gift className="w-4 h-4" />
+                            <span className="text-[11px] font-bold leading-none">
+                              {lang === 'ar' ? '6 مجاني' : '6th Free'}
+                            </span>
+                          </div>
+                        </div>
+
+                        {loyaltyMember.freeCupsAvailable > 0 ? (
+                          <div className="rounded-xl bg-emerald-600 text-white px-3.5 py-2.5 text-xs font-semibold flex items-center justify-between gap-2 flex-wrap">
                             <span>
                               {lang === 'ar'
-                                ? `أهلاً ${loyaltyMember.name || 'بك'}`
-                                : `Welcome${loyaltyMember.name ? `, ${loyaltyMember.name}` : ''}`}
+                                ? loyaltyMember.freeCupsAvailable === 1
+                                  ? 'مبروك! لديك كوب قيشا مجاني جاهز للاستخدام — أضف كوب قيشا للسلة وفعّل المكافأة عند الطلب.'
+                                  : `مبروك! لديك ${loyaltyMember.freeCupsAvailable} أكواب قيشا مجانية — أضف كوب قيشا للسلة لاستخدام مكافأتك.`
+                                : loyaltyMember.freeCupsAvailable === 1
+                                ? 'Congrats! You have 1 FREE Signature Cup — add a Signature Cup to your cart to redeem it.'
+                                : `Congrats! You have ${loyaltyMember.freeCupsAvailable} FREE Signature Cups ready to redeem!`}
                             </span>
-                            <bdi
-                              dir="ltr"
-                              className="font-mono-num text-[11px] font-semibold text-[#5C5C62] bg-[#F4F4F5] px-2 py-0.5 rounded-md"
-                            >
-                              {maskSaudiPhone(loyaltyMember.phone)}
-                            </bdi>
                           </div>
-                          <p className="text-xs text-[#5C5C62] mt-0.5">
+                        ) : (
+                          <div className="text-xs text-[#27272A] flex items-center justify-between gap-2 flex-wrap">
+                            <span>
+                              {lang === 'ar'
+                                ? `رصيدك الحالي: ${loyaltyMember.stamps} من 5 أختام · باقي ${
+                                    5 - loyaltyMember.stamps
+                                  } ${
+                                    5 - loyaltyMember.stamps === 1 ? 'كوب قيشا' : 'أكواب قيشا'
+                                  } للكوب السادس المجاني.`
+                                : `Progress: ${loyaltyMember.stamps}/5 stamps · ${
+                                    5 - loyaltyMember.stamps
+                                  } more Signature ${
+                                    5 - loyaltyMember.stamps === 1 ? 'Cup' : 'Cups'
+                                  } until your free 6th cup.`}
+                            </span>
+                            <span className="text-xs text-[#52525B]">
+                              {lang === 'ar'
+                                ? 'تُضاف الأختام تلقائياً عند تأكيد تسليم الطلب'
+                                : 'Stamps credited automatically when pickup is confirmed'}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="px-3.5 py-2.5 sm:p-4 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-[#111113] text-white flex items-center justify-center shrink-0">
+                          <Award className="w-4 h-4 sm:w-5 sm:h-5" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs sm:text-sm font-bold text-[#111113] truncate">
                             {lang === 'ar'
-                              ? 'نظام ولاء كوب قيشا · كل 5 أكواب، الكوب السادس مجاناً'
-                              : 'Signature Cup Loyalty · Buy 5 cups, get the 6th FREE'}
+                              ? 'ولاء كوب قيشا · 5 أكواب + السادس مجاناً'
+                              : 'Signature Cup Loyalty · Buy 5, Get 6th Free'}
+                          </div>
+                          <p className="hidden sm:block text-xs text-[#3F3F46] mt-0.5 leading-relaxed">
+                            {lang === 'ar'
+                              ? 'سجّل برقم جوالك لتجميع أختام كوب قيشا تلقائياً مع كل طلب مكتمل.'
+                              : 'Sign in with your mobile number to earn automatic Signature Cup stamps.'}
                           </p>
                         </div>
                       </div>
 
                       <button
                         type="button"
-                        onClick={() => void handleLoyaltyLogout()}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#5C5C62] hover:text-[#111113] bg-[#FAFAFA] border border-[#E6E6E8] hover:border-[#111113] rounded-lg transition-colors cursor-pointer shrink-0"
+                        onClick={() => setLoyaltyAuthOpen(true)}
+                        className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 sm:py-2.5 bg-[#111113] hover:bg-[#27272A] text-white text-xs font-bold rounded-lg sm:rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
                       >
-                        <LogOut className="w-3.5 h-3.5" />
-                        <span>{lang === 'ar' ? 'تسجيل خروج' : 'Sign Out'}</span>
+                        <LogIn className="w-3.5 h-3.5" />
+                        <span>{lang === 'ar' ? 'دخول للولاء' : 'Loyalty Sign In'}</span>
                       </button>
                     </div>
+                  )}
+                </section>
+              )}
+            </div>
 
-                    {/* Visual 5 Stamps + 6th Free Slot */}
-                    <div className="grid grid-cols-6 gap-2">
-                      {Array.from({ length: 5 }).map((_, idx) => {
-                        const earned = idx < loyaltyMember.stamps;
-                        return (
-                          <div
-                            key={idx}
-                            className={`rounded-xl py-2.5 px-1 border text-center flex flex-col items-center justify-center gap-1 ${
-                              earned
-                                ? 'bg-[#111113] text-white border-[#111113]'
-                                : 'bg-[#FAFAFA] text-[#71717A] border-dashed border-[#D4D4D8]'
-                            }`}
-                          >
-                            {earned ? (
-                              <Check className="w-4 h-4" />
-                            ) : (
-                              <bdi dir="ltr" className="font-mono-num text-xs font-bold">
-                                {idx + 1}
-                              </bdi>
-                            )}
-                            <span className="text-[10px] font-semibold leading-none">
-                              {lang === 'ar' ? 'كوب' : 'Cup'}
-                            </span>
-                          </div>
-                        );
-                      })}
-                      <div
-                        className={`rounded-xl py-2.5 px-1 border text-center flex flex-col items-center justify-center gap-1 ${
-                          loyaltyMember.freeCupsAvailable > 0
-                            ? 'bg-emerald-600 text-white border-emerald-600'
-                            : 'bg-[#FAFAFA] text-[#111113] border-[#111113]/30'
-                        }`}
-                      >
-                        <Gift className="w-4 h-4" />
-                        <span className="text-[10px] font-bold leading-none">
-                          {lang === 'ar' ? '6 مجاني' : '6th Free'}
-                        </span>
-                      </div>
-                    </div>
-
-                    {loyaltyMember.freeCupsAvailable > 0 ? (
-                      <div className="rounded-xl bg-emerald-600 text-white px-3.5 py-2.5 text-xs font-semibold flex items-center justify-between gap-2 flex-wrap">
-                        <span>
-                          {lang === 'ar'
-                            ? loyaltyMember.freeCupsAvailable === 1
-                              ? 'مبروك! لديك كوب قيشا مجاني جاهز للاستخدام — أضف كوب قيشا للسلة وفعّل المكافأة عند الطلب.'
-                              : `مبروك! لديك ${loyaltyMember.freeCupsAvailable} أكواب قيشا مجانية — أضف كوب قيشا للسلة لاستخدام مكافأتك.`
-                            : loyaltyMember.freeCupsAvailable === 1
-                            ? 'Congrats! You have 1 FREE Signature Cup — add a Signature Cup to your cart to redeem it.'
-                            : `Congrats! You have ${loyaltyMember.freeCupsAvailable} FREE Signature Cups ready to redeem!`}
-                        </span>
-                      </div>
-                    ) : (
-                      <div className="text-xs text-[#5C5C62] flex items-center justify-between gap-2 flex-wrap">
-                        <span>
-                          {lang === 'ar'
-                            ? `رصيدك الحالي: ${loyaltyMember.stamps} من 5 أختام · باقي ${
-                                5 - loyaltyMember.stamps
-                              } ${
-                                5 - loyaltyMember.stamps === 1 ? 'كوب قيشا' : 'أكواب قيشا'
-                              } للكوب السادس المجاني.`
-                            : `Progress: ${loyaltyMember.stamps}/5 stamps · ${
-                                5 - loyaltyMember.stamps
-                              } more Signature ${
-                                5 - loyaltyMember.stamps === 1 ? 'Cup' : 'Cups'
-                              } until your free 6th cup.`}
-                        </span>
-                        <span className="text-[11px] text-[#71717A]">
-                          {lang === 'ar'
-                            ? 'تُضاف الأختام تلقائياً عند تأكيد تسليم الطلب'
-                            : 'Stamps credited automatically when pickup is confirmed'}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
-                    <div className="flex items-start gap-3 min-w-0">
-                      <div className="w-10 h-10 rounded-xl bg-[#111113] text-white flex items-center justify-center shrink-0">
-                        <Award className="w-5 h-5" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-sm font-bold text-[#111113]">
-                          {lang === 'ar'
-                            ? 'للتسجيل في نظام الولاء يرجى تسجيل الدخول'
-                            : 'Sign in to join our Loyalty Program'}
-                        </div>
-                        <p className="text-xs text-[#5C5C62] mt-0.5 leading-relaxed">
-                          {lang === 'ar'
-                            ? 'الأختام على كوب قيشا فقط: كل 5 أكواب قيشا، الكوب السادس مجاناً.'
-                            : 'Stamps on Signature Cup only: collect 5 cups and get the 6th cup FREE.'}
-                        </p>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => setLoyaltyAuthOpen(true)}
-                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#111113] hover:bg-[#27272A] text-white text-xs font-bold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                    >
-                      <LogIn className="w-3.5 h-3.5" />
-                      <span>{lang === 'ar' ? 'تسجيل الدخول للولاء' : 'Loyalty Sign In'}</span>
-                    </button>
-                  </div>
-                )}
-              </section>
-            )}
-
-            {categoriesToRender.map((category) => {
+            <div ref={menuResultsRef} id="menu-results" className="space-y-8 sm:space-y-10">
+            {categoriesToRender.map((category, categoryIndex) => {
               // 1. SAUCE CUPS SECTION — 10 Separate Individual Cards (60 ml · 3 SAR)
               if (category.id === 'cat_toppings') {
                 const catTitle = formatTabLabel(
@@ -1057,7 +1096,7 @@ export function CustomerMenuView({
                     <div className="flex items-baseline justify-between gap-3 pb-2.5 border-b border-[#E6E6E8]">
                       <div>
                         <h2 className="text-lg sm:text-xl font-bold text-[#111113]">{catTitle}</h2>
-                        {catSub && <p className="text-xs text-[#71717A] mt-0.5">{catSub}</p>}
+                        {catSub && <p className="text-xs sm:text-sm text-[#3F3F46] mt-0.5">{catSub}</p>}
                       </div>
                       <span className="font-mono-num text-sm font-bold text-[#111113] shrink-0 inline-flex items-center gap-1.5 whitespace-nowrap">
                         <span className="inline-flex items-center gap-1">
@@ -1077,6 +1116,10 @@ export function CustomerMenuView({
                         {filteredSauces.map((sauce) => {
                           const meta = SAUCE_INGREDIENTS_META[sauce.id];
                           const sauceAllergen = SAUCE_ALLERGENS_META[sauce.id];
+                          const sauceImg =
+                            (sauce.imageUrl && sauce.imageUrl.trim()) ||
+                            DEFAULT_SAUCE_IMAGES[sauce.id] ||
+                            '';
                           const primary = formatDisplayName(
                             stripSizeParens(lang === 'ar' ? sauce.nameAr : sauce.nameEn)
                           );
@@ -1086,34 +1129,49 @@ export function CustomerMenuView({
                               key={sauce.id}
                               className="bg-white border border-[#E6E6E8] rounded-xl p-4 flex flex-col justify-between gap-3"
                             >
-                              <div>
-                                <div className="flex items-start justify-between gap-2">
-                                  <h3 className="text-base font-bold text-[#111113] leading-snug min-w-0">
-                                    {primary}
-                                  </h3>
-                                  <span className="font-mono-num text-[11px] text-[#71717A] whitespace-nowrap shrink-0 inline-flex items-center gap-1">
-                                    <bdi dir="ltr">60</bdi>
-                                    <span>{t(lang, 'ml')}</span>
-                                  </span>
-                                </div>
-
-                                {meta && (
-                                  <p className="text-xs text-[#5C5C62] mt-2 leading-relaxed">
-                                    {lang === 'ar' ? meta.ar : meta.en}
-                                  </p>
-                                )}
-
-                                {sauceAllergen && (
-                                  <div className="mt-2 flex items-start gap-1.5 text-[11px] text-[#5C5C62]">
-                                    <AlertCircle className="w-3.5 h-3.5 text-[#111113] shrink-0 mt-0.5" />
-                                    <span>
-                                      <strong className="text-[#111113] font-semibold me-1">
-                                        {lang === 'ar' ? 'الحساسية:' : 'Allergens:'}
-                                      </strong>{' '}
-                                      <span>{lang === 'ar' ? sauceAllergen.ar : sauceAllergen.en}</span>
-                                    </span>
+                              <div className="flex items-start gap-3.5">
+                                {sauceImg && (
+                                  <div className="w-16 h-16 sm:w-[72px] sm:h-[72px] aspect-square rounded-xl overflow-hidden bg-[#EAE4DA] border border-[#E6E6E8] shrink-0">
+                                    <img
+                                      src={sauceImg}
+                                      alt={primary}
+                                      width={600}
+                                      height={600}
+                                      loading="lazy"
+                                      decoding="async"
+                                      className="w-full h-full object-cover"
+                                    />
                                   </div>
                                 )}
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-start justify-between gap-2">
+                                    <h3 className="text-base font-bold text-[#111113] leading-snug min-w-0">
+                                      {primary}
+                                    </h3>
+                                    <span className="font-mono-num text-xs text-[#3F3F46] whitespace-nowrap shrink-0 inline-flex items-center gap-1">
+                                      <bdi dir="ltr">60</bdi>
+                                      <span>{t(lang, 'ml')}</span>
+                                    </span>
+                                  </div>
+
+                                  {meta && (
+                                    <p className="text-[13px] sm:text-sm text-[#27272A] mt-1.5 leading-relaxed">
+                                      {lang === 'ar' ? meta.ar : meta.en}
+                                    </p>
+                                  )}
+
+                                  {sauceAllergen && (
+                                    <div className="mt-2 flex items-start gap-1.5 text-xs text-[#27272A] leading-relaxed">
+                                      <AlertCircle className="w-3.5 h-3.5 text-[#111113] shrink-0 mt-0.5" />
+                                      <span>
+                                        <strong className="text-[#111113] font-semibold me-1">
+                                          {lang === 'ar' ? 'الحساسية:' : 'Allergens:'}
+                                        </strong>{' '}
+                                        <span>{lang === 'ar' ? sauceAllergen.ar : sauceAllergen.en}</span>
+                                      </span>
+                                    </div>
+                                  )}
+                                </div>
                               </div>
 
                               <div className="pt-2.5 border-t border-[#F2F2F4] flex items-center justify-between gap-2">
@@ -1248,7 +1306,7 @@ export function CustomerMenuView({
                     <div className="flex items-baseline justify-between gap-2 pb-2.5 border-b border-[#E6E6E8]">
                       <div>
                         <h2 className="text-lg sm:text-xl font-bold text-[#111113]">{catTitle}</h2>
-                        {catSub && <p className="text-xs text-[#71717A] mt-0.5">{catSub}</p>}
+                        {catSub && <p className="text-xs sm:text-sm text-[#3F3F46] mt-0.5">{catSub}</p>}
                       </div>
                       {sig.price !== null && (
                         <span className="font-mono-num text-base font-bold text-[#111113] shrink-0 inline-flex items-center gap-1">
@@ -1264,18 +1322,18 @@ export function CustomerMenuView({
                         !sig.available ? 'opacity-65' : ''
                       }`}
                     >
-                      <div className="md:col-span-5 bg-[#F4F4F5] flex flex-col items-center justify-center gap-3 p-4 relative">
-                        <div className="w-full flex items-center justify-center">
-                          <img
-                            src={activeCardPhotoSrc}
-                            alt={comboCaption ? `${sigTitle} — ${comboCaption}` : sigTitle}
-                            referrerPolicy="no-referrer"
-                            className="h-[270px] sm:h-[290px] md:h-[310px] w-auto max-w-full object-contain rounded-xl transition-opacity duration-150"
-                          />
-                        </div>
+                      <div className="md:col-span-5 relative aspect-[4/5] w-full bg-[#EAE4DA] overflow-hidden">
+                        <ProductImage
+                          src={activeCardPhotoSrc}
+                          alt={comboCaption ? `${sigTitle} — ${comboCaption}` : sigTitle}
+                          lang={lang}
+                          priority={categoryIndex === 0}
+                          sizesPreset="card"
+                          className="w-full h-full"
+                        />
                         {comboCaption && (
-                          <div className="w-full flex items-center justify-center">
-                            <span className="px-3 py-1.5 rounded-lg bg-[#111113] text-white text-[11px] font-semibold truncate max-w-full">
+                          <div className="absolute bottom-3 inset-x-3 flex items-center justify-center pointer-events-none">
+                            <span className="px-3 py-1.5 rounded-lg bg-[#111113]/90 backdrop-blur-sm text-white text-xs font-semibold truncate max-w-full shadow-sm">
                               {comboCaption}
                             </span>
                           </div>
@@ -1378,8 +1436,8 @@ export function CustomerMenuView({
                             </div>
 
                             {sigAllergen && (
-                              <div className="pt-1 flex items-start gap-1.5 text-[11px] text-[#5C5C62]">
-                                <AlertCircle className="w-3.5 h-3.5 text-[#111113] shrink-0 mt-0.5" />
+                              <div className="pt-1.5 flex items-start gap-1.5 text-xs sm:text-[13px] text-[#27272A] leading-relaxed">
+                                <AlertCircle className="w-4 h-4 text-[#111113] shrink-0 mt-0.5" />
                                 <span>
                                   <strong className="text-[#111113] font-semibold me-1">
                                     {lang === 'ar' ? 'الحساسية:' : 'Allergens:'}
@@ -1432,9 +1490,9 @@ export function CustomerMenuView({
                   <div className="flex items-baseline justify-between gap-2 pb-2.5 border-b border-[#E6E6E8]">
                     <div>
                       <h2 className="text-lg sm:text-xl font-bold text-[#111113]">{catTitle}</h2>
-                      {catSub && <p className="text-xs text-[#71717A] mt-0.5">{catSub}</p>}
+                      {catSub && <p className="text-xs sm:text-sm text-[#3F3F46] mt-0.5">{catSub}</p>}
                     </div>
-                    <span className="inline-flex items-center gap-1 text-xs text-[#71717A] tabular-nums shrink-0 whitespace-nowrap">
+                    <span className="inline-flex items-center gap-1 text-xs text-[#52525B] tabular-nums shrink-0 whitespace-nowrap">
                       <bdi dir="ltr" className="font-mono-num font-semibold">
                         {catProducts.length}
                       </bdi>
@@ -1451,7 +1509,7 @@ export function CustomerMenuView({
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                    {catProducts.map((product) => {
+                    {catProducts.map((product, productIdx) => {
                       const photo = resolveProductPhoto(product);
                       const title = formatDisplayName(
                         lang === 'ar' ? product.nameAr : product.nameEn
@@ -1494,13 +1552,15 @@ export function CustomerMenuView({
                             !product.available ? 'opacity-65' : ''
                           }`}
                         >
-                          {/* Large Realistic Product Photo */}
-                          <div className="relative aspect-[4/3] w-full bg-[#F4F4F5] overflow-hidden shrink-0">
+                          {/* Unified 4:5 Portrait Product Photo — Complete Cup/Dish from Lid to Base */}
+                          <div className="relative aspect-[4/5] w-full bg-[#EAE4DA] overflow-hidden shrink-0">
                             <ProductImage
                               src={photo.src}
                               alt={title}
                               isPlaceholder={photo.isPlaceholder}
                               lang={lang}
+                              priority={categoryIndex === 0 && productIdx === 0}
+                              sizesPreset="card"
                               className="w-full h-full"
                             />
                             {!product.available && (
@@ -1520,21 +1580,21 @@ export function CustomerMenuView({
                                   {title}
                                 </h3>
                                 {singlePortion && (
-                                  <span className="font-mono-num text-xs text-[#5C5C62] whitespace-nowrap shrink-0 mt-0.5">
+                                  <span className="font-mono-num text-xs font-medium text-[#3F3F46] whitespace-nowrap shrink-0 mt-0.5">
                                     {singlePortion}
                                   </span>
                                 )}
                               </div>
 
                               {description && (
-                                <p className="text-xs sm:text-sm text-[#5C5C62] mt-2 line-clamp-3 leading-relaxed">
+                                <p className="text-sm text-[#27272A] mt-2 line-clamp-3 leading-relaxed">
                                   {description}
                                 </p>
                               )}
 
                               {hasFlavorChoice && (
-                                <p className="text-xs text-[#111113] font-medium mt-2">
-                                  <span className="text-[#71717A] font-normal me-1">
+                                <p className="text-xs sm:text-sm text-[#111113] font-medium mt-2">
+                                  <span className="text-[#52525B] font-normal me-1">
                                     {lang === 'ar' ? 'النكهات:' : 'Flavors:'}
                                   </span>{' '}
                                   <span>
@@ -1548,8 +1608,8 @@ export function CustomerMenuView({
                               )}
 
                               {allergen && (
-                                <div className="mt-2.5 flex items-start gap-1.5 text-[11px] text-[#5C5C62]">
-                                  <AlertCircle className="w-3.5 h-3.5 text-[#111113] shrink-0 mt-0.5" />
+                                <div className="mt-2.5 flex items-start gap-1.5 text-xs sm:text-[13px] text-[#27272A] leading-relaxed">
+                                  <AlertCircle className="w-4 h-4 text-[#111113] shrink-0 mt-0.5" />
                                   <span>
                                     <strong className="text-[#111113] font-semibold me-1">
                                       {lang === 'ar' ? 'الحساسية:' : 'Allergens:'}
@@ -1722,12 +1782,14 @@ export function CustomerMenuView({
               );
             })}
 
+            </div>
+
             {filteredProducts.length === 0 &&
               (isSearching
                 ? filteredSauces.length === 0
                 : activeCategoryId !== 'cat_toppings' || filteredSauces.length === 0) && (
                 <div className="bg-white border border-[#E6E6E8] rounded-xl p-8 text-center">
-                  <p className="text-sm text-[#5C5C62]">
+                  <p className="text-sm text-[#3F3F46]">
                     {searchQuery.trim() ? t(lang, 'noSearchResults') : t(lang, 'emptyCategory')}
                   </p>
                 </div>
@@ -1741,7 +1803,7 @@ export function CustomerMenuView({
                   <h2 className="text-base sm:text-lg font-bold text-[#111113]">
                     {lang === 'ar' ? 'مسببات الحساسية' : 'Allergen Information'}
                   </h2>
-                  <p className="text-xs sm:text-sm text-[#5C5C62] mt-1">
+                  <p className="text-xs sm:text-sm text-[#27272A] mt-1">
                     {lang === 'ar'
                       ? 'يرجى العلم أن منتجاتنا قد تحتوي على أو تكون محضّرة باستخدام المكونات التالية:'
                       : 'Please note that our products may contain or be prepared with the following ingredients:'}
@@ -1763,15 +1825,11 @@ export function CustomerMenuView({
                 ))}
               </ul>
 
-              <div className="pt-3 border-t border-[#F0F0F2] space-y-1 text-xs sm:text-sm text-[#5C5C62] leading-relaxed">
+              <div className="pt-3 border-t border-[#F0F0F2] space-y-1 text-xs sm:text-sm text-[#27272A] leading-relaxed">
                 <p>
                   {lang === 'ar'
-                    ? hasAnyContactInfo
-                      ? 'قد تحتوي بعض المنتجات على آثار من مسببات الحساسية نتيجة التحضير في بيئة مشتركة. يرجى إبلاغنا مسبقاً في حال وجود أي حساسية غذائية قبل الطلب عبر الملاحظات أو التواصل المباشر أدناه.'
-                      : 'قد تحتوي بعض المنتجات على آثار من مسببات الحساسية نتيجة التحضير في بيئة مشتركة. يرجى إبلاغنا مسبقاً في حال وجود أي حساسية غذائية قبل الطلب عبر ملاحظات السلة أو عند الشباك.'
-                    : hasAnyContactInfo
-                    ? 'Some items may contain traces of allergens due to preparation in a shared kitchen environment. Please inform us in advance of any food allergies via order notes or our contact details below.'
-                    : 'Some items may contain traces of allergens due to preparation in a shared kitchen environment. Please inform us in advance of any food allergies via order notes or at the pickup window.'}
+                    ? 'قد تحتوي بعض المنتجات على آثار من مسببات الحساسية نتيجة التحضير في بيئة مشتركة. يرجى إبلاغنا مسبقاً في حال وجود أي حساسية غذائية قبل الطلب عبر الملاحظات أو التواصل المباشر أدناه.'
+                    : 'Some items may contain traces of allergens due to preparation in a shared kitchen environment. Please inform us in advance of any food allergies via order notes or our contact details below.'}
                 </p>
                 <p className="font-semibold text-[#111113] pt-0.5">
                   {lang === 'ar' ? 'سلامتكم تهمّنا!' : 'Your safety matters to us!'}
@@ -1779,114 +1837,141 @@ export function CustomerMenuView({
               </div>
             </section>
 
-            {/* Contact, Location, Working Hours & Social Section — rendered ONLY with real data */}
-            {hasAnyContactInfo && (
-              <section
-                id="contact-info"
-                className="bg-white border border-[#E6E6E8] rounded-2xl p-5 sm:p-6 space-y-4"
-              >
-                <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#F0F0F2]">
-                  <div>
-                    <h2 className="text-base sm:text-lg font-bold text-[#111113]">
-                      {lang === 'ar'
-                        ? 'التواصل والموقع وساعات العمل'
-                        : 'Contact, Location & Hours'}
-                    </h2>
-                    <p className="text-xs text-[#5C5C62] mt-0.5">
-                      {lang === 'ar'
-                        ? 'نسعد بخدمتكم واستقبال ملاحظاتكم أو استفسارات الحساسية الغذائية.'
-                        : 'Happy to serve you and assist with orders or food allergy questions.'}
-                    </p>
+            {/* Contact, Location, Working Hours, Maps & Social Section — Always visible with clear editable placeholders when empty */}
+            <section
+              id="contact-info"
+              className="bg-white border border-[#E6E6E8] rounded-2xl p-5 sm:p-6 space-y-4"
+            >
+              <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#F0F0F2]">
+                <div>
+                  <h2 className="text-base sm:text-lg font-bold text-[#111113]">
+                    {lang === 'ar'
+                      ? 'الموقع وساعات العمل والتواصل'
+                      : 'Location, Hours & Contact'}
+                  </h2>
+                  <p className="text-xs sm:text-sm text-[#3F3F46] mt-0.5">
+                    {lang === 'ar'
+                      ? 'نسعد بزيارتكم واستقبال ملاحظاتكم أو استفسارات الحساسية الغذائية.'
+                      : 'Visit our food truck or reach out for orders and food allergy inquiries.'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs sm:text-sm">
+                {/* Location & Google Maps Directions */}
+                <div className="rounded-xl bg-[#FAFAFA] border border-[#E6E6E8] p-4 space-y-2">
+                  <div className="flex items-center gap-2 font-bold text-[#111113]">
+                    <MapPin className="w-4 h-4 shrink-0" />
+                    <span>{lang === 'ar' ? 'موقع الفود ترك' : 'Food Truck Location'}</span>
                   </div>
+                  {locationText ? (
+                    <p className="text-[#27272A] leading-relaxed">{locationText}</p>
+                  ) : (
+                    <p className="text-[#52525B] leading-relaxed">
+                      {lang === 'ar'
+                        ? '[المدينة والحي — يُضاف من لوحة الإدارة ▸ النشر والاستعادة]'
+                        : '[City & District — set from Admin ▸ Publish & Contact]'}
+                    </p>
+                  )}
+                  {mapsUrl ? (
+                    <a
+                      href={mapsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-[#111113] underline underline-offset-4 hover:opacity-75 pt-0.5"
+                    >
+                      <span>
+                        {lang === 'ar' ? 'الاتجاهات عبر خرائط قوقل' : 'Directions on Google Maps'}
+                      </span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                    </a>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#52525B] pt-0.5">
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {lang === 'ar'
+                          ? 'رابط خرائط قوقل: يُضاف من لوحة الإدارة'
+                          : 'Google Maps link: add in Admin settings'}
+                      </span>
+                    </span>
+                  )}
                 </div>
 
-                {infoCardCount > 0 && (
-                  <div
-                    className={`grid grid-cols-1 gap-4 text-xs sm:text-sm ${
-                      infoCardCount === 3
-                        ? 'md:grid-cols-3'
-                        : infoCardCount === 2
-                        ? 'md:grid-cols-2'
-                        : ''
-                    }`}
-                  >
-                    {/* Location & Maps */}
-                    {hasLocationCard && (
-                      <div className="rounded-xl bg-[#FAFAFA] border border-[#E6E6E8] p-4 space-y-2">
-                        <div className="flex items-center gap-2 font-bold text-[#111113]">
-                          <MapPin className="w-4 h-4 shrink-0" />
-                          <span>{lang === 'ar' ? 'موقع الفود ترك' : 'Food Truck Location'}</span>
-                        </div>
-                        {locationText && (
-                          <p className="text-[#3F3F46] leading-relaxed">{locationText}</p>
-                        )}
-                        {mapsUrl && (
-                          <a
-                            href={mapsUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 text-xs font-bold text-[#111113] underline underline-offset-4 hover:opacity-75 pt-0.5"
-                          >
-                            <span>
-                              {lang === 'ar' ? 'افتح في خرائط قوقل' : 'Open in Google Maps'}
-                            </span>
-                            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                          </a>
-                        )}
-                      </div>
-                    )}
+                {/* Working Hours */}
+                <div className="rounded-xl bg-[#FAFAFA] border border-[#E6E6E8] p-4 space-y-2">
+                  <div className="flex items-center gap-2 font-bold text-[#111113]">
+                    <Clock className="w-4 h-4 shrink-0" />
+                    <span>{lang === 'ar' ? 'ساعات العمل' : 'Working Hours'}</span>
+                  </div>
+                  {workingHoursText ? (
+                    <p className="text-[#27272A] leading-relaxed">{workingHoursText}</p>
+                  ) : (
+                    <p className="text-[#52525B] leading-relaxed">
+                      {lang === 'ar'
+                        ? 'يومياً: 4:00 عصراً – 12:00 منتصف الليل (أوقات مؤقتة قابلة للتعديل من الإدارة)'
+                        : 'Daily: 4:00 PM – 12:00 AM (placeholder editable in Admin)'}
+                    </p>
+                  )}
+                </div>
 
-                    {/* Working Hours */}
-                    {hasHoursCard && (
-                      <div className="rounded-xl bg-[#FAFAFA] border border-[#E6E6E8] p-4 space-y-2">
-                        <div className="flex items-center gap-2 font-bold text-[#111113]">
-                          <Clock className="w-4 h-4 shrink-0" />
-                          <span>{lang === 'ar' ? 'ساعات العمل' : 'Working Hours'}</span>
-                        </div>
-                        <p className="text-[#3F3F46] leading-relaxed">{workingHoursText}</p>
+                {/* Phone & WhatsApp */}
+                <div className="rounded-xl bg-[#FAFAFA] border border-[#E6E6E8] p-4 space-y-2">
+                  <div className="flex items-center gap-2 font-bold text-[#111113]">
+                    <Phone className="w-4 h-4 shrink-0" />
+                    <span>{lang === 'ar' ? 'الهاتف والواتساب' : 'Phone & WhatsApp'}</span>
+                  </div>
+                  <div className="space-y-2">
+                    {contactPhone ? (
+                      <div>
+                        <a
+                          href={`tel:${contactPhone.replace(/\s+/g, '')}`}
+                          className="inline-flex items-center gap-1.5 font-mono-num font-semibold text-[#111113] hover:underline"
+                        >
+                          <bdi dir="ltr">{contactPhone}</bdi>
+                        </a>
                       </div>
+                    ) : (
+                      <p className="text-[#52525B] leading-relaxed">
+                        <bdi dir="ltr" className="font-mono-num">
+                          05XXXXXXXX
+                        </bdi>{' '}
+                        <span>
+                          {lang === 'ar'
+                            ? '(رقم مؤقت — يُحدَّث من الإدارة)'
+                            : '(placeholder — update in Admin)'}
+                        </span>
+                      </p>
                     )}
-
-                    {/* Phone & WhatsApp */}
-                    {hasContactCard && (
-                      <div className="rounded-xl bg-[#FAFAFA] border border-[#E6E6E8] p-4 space-y-2">
-                        <div className="flex items-center gap-2 font-bold text-[#111113]">
-                          <Phone className="w-4 h-4 shrink-0" />
-                          <span>{lang === 'ar' ? 'تواصل معنا' : 'Contact Us'}</span>
-                        </div>
-                        <div className="space-y-2">
-                          {contactPhone && (
-                            <div>
-                              <a
-                                href={`tel:${contactPhone.replace(/\s+/g, '')}`}
-                                className="inline-flex items-center gap-1.5 font-mono-num font-semibold text-[#111113] hover:underline"
-                              >
-                                <bdi dir="ltr">{contactPhone}</bdi>
-                              </a>
-                            </div>
-                          )}
-                          {whatsappHref && (
-                            <a
-                              href={whatsappHref}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg transition-colors"
-                            >
-                              <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-                              <span>{lang === 'ar' ? 'تواصل عبر واتساب' : 'Chat on WhatsApp'}</span>
-                            </a>
-                          )}
-                        </div>
-                      </div>
+                    {whatsappHref ? (
+                      <a
+                        href={whatsappHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg transition-colors"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>{lang === 'ar' ? 'تواصل عبر واتساب' : 'Chat on WhatsApp'}</span>
+                      </a>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#52525B]">
+                        <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {lang === 'ar'
+                            ? 'واتساب: يُفعَّل فور إضافة الرقم'
+                            : 'WhatsApp activates once number is set'}
+                        </span>
+                      </span>
                     )}
                   </div>
-                )}
+                </div>
+              </div>
 
-                {hasSocialLinks && (
-                  <div className="pt-3 border-t border-[#F0F0F2] flex flex-wrap items-center gap-2 text-xs">
-                    <span className="font-semibold text-[#5C5C62] me-1">
-                      {lang === 'ar' ? 'تابعنا:' : 'Follow us:'}
-                    </span>
+              <div className="pt-3 border-t border-[#F0F0F2] flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-semibold text-[#3F3F46] me-1">
+                  {lang === 'ar' ? 'حساباتنا:' : 'Follow us:'}
+                </span>
+                {hasSocialLinks ? (
+                  <>
                     {instagramHandle && (
                       <a
                         href={`https://instagram.com/${encodeURIComponent(instagramHandle)}`}
@@ -1895,7 +1980,7 @@ export function CustomerMenuView({
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E6E6E8] bg-[#FAFAFA] hover:border-[#111113] font-semibold text-[#111113] transition-colors"
                       >
                         <span>{lang === 'ar' ? 'إنستغرام' : 'Instagram'}</span>
-                        <bdi dir="ltr" className="text-[#5C5C62]">
+                        <bdi dir="ltr" className="text-[#52525B]">
                           @{instagramHandle}
                         </bdi>
                       </a>
@@ -1908,7 +1993,7 @@ export function CustomerMenuView({
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E6E6E8] bg-[#FAFAFA] hover:border-[#111113] font-semibold text-[#111113] transition-colors"
                       >
                         <span>{lang === 'ar' ? 'تيك توك' : 'TikTok'}</span>
-                        <bdi dir="ltr" className="text-[#5C5C62]">
+                        <bdi dir="ltr" className="text-[#52525B]">
                           @{tiktokHandle}
                         </bdi>
                       </a>
@@ -1921,63 +2006,75 @@ export function CustomerMenuView({
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E6E6E8] bg-[#FAFAFA] hover:border-[#111113] font-semibold text-[#111113] transition-colors"
                       >
                         <span>{lang === 'ar' ? 'سناب شات' : 'Snapchat'}</span>
-                        <bdi dir="ltr" className="text-[#5C5C62]">
+                        <bdi dir="ltr" className="text-[#52525B]">
                           @{snapchatHandle}
                         </bdi>
                       </a>
                     )}
-                  </div>
+                  </>
+                ) : (
+                  <span className="text-[#52525B]">
+                    {lang === 'ar'
+                      ? 'إنستغرام · تيك توك · سناب شات (تُضاف أسماء الحسابات من لوحة الإدارة)'
+                      : 'Instagram · TikTok · Snapchat (add handles in Admin settings)'}
+                  </span>
                 )}
-              </section>
-            )}
+              </div>
+            </section>
           </>
         )}
       </main>
 
       {/* Clean Menu Footer */}
       <footer
-        className={`pt-6 px-4 text-center text-xs text-[#71717A] border-t border-[#ECECEE] bg-white space-y-1.5 ${
+        className={`pt-6 px-4 text-center text-xs text-[#3F3F46] border-t border-[#ECECEE] bg-white space-y-2 ${
           hasBothBottomBars ? 'pb-44' : hasAnyBottomBar ? 'pb-28' : 'pb-10'
         }`}
       >
-        <div className="font-semibold text-[#111113]">{t(lang, 'brandFull')}</div>
+        <div className="font-bold text-sm text-[#111113]">{t(lang, 'brandFull')}</div>
         <div>
           {lang === 'ar'
             ? 'اطلب إلكترونياً واستلم من الشباك · جميع الأسعار بالريال السعودي'
             : 'Order online for truck pickup · All prices in SAR'}
         </div>
-        {(contactPhone || mapsUrl) && (
-          <div className="flex items-center justify-center flex-wrap gap-3 pt-1">
-            {contactPhone && (
-              <a
-                href={`tel:${contactPhone.replace(/\s+/g, '')}`}
-                className="font-mono-num text-[#111113] hover:underline"
-              >
-                <bdi dir="ltr">{contactPhone}</bdi>
-              </a>
-            )}
-            {whatsappHref && (
-              <a
-                href={whatsappHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-emerald-700 font-semibold hover:underline"
-              >
-                {lang === 'ar' ? 'واتساب' : 'WhatsApp'}
-              </a>
-            )}
-            {mapsUrl && (
-              <a
-                href={mapsUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[#111113] hover:underline"
-              >
-                {lang === 'ar' ? 'الموقع على الخريطة' : 'Google Maps'}
-              </a>
-            )}
-          </div>
-        )}
+        <div className="flex items-center justify-center flex-wrap gap-x-4 gap-y-1.5 pt-1">
+          {contactPhone && (
+            <a
+              href={`tel:${contactPhone.replace(/\s+/g, '')}`}
+              className="font-mono-num font-semibold text-[#111113] hover:underline"
+            >
+              <bdi dir="ltr">{contactPhone}</bdi>
+            </a>
+          )}
+          {whatsappHref && (
+            <a
+              href={whatsappHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-emerald-700 font-semibold hover:underline"
+            >
+              {lang === 'ar' ? 'واتساب' : 'WhatsApp'}
+            </a>
+          )}
+          {mapsUrl && (
+            <a
+              href={mapsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[#111113] font-semibold hover:underline"
+            >
+              {lang === 'ar' ? 'خرائط قوقل' : 'Google Maps'}
+            </a>
+          )}
+          <button
+            type="button"
+            onClick={() => setPrivacyOpen(true)}
+            className="inline-flex items-center gap-1 font-semibold text-[#111113] underline underline-offset-4 hover:opacity-75 cursor-pointer"
+          >
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+            <span>{lang === 'ar' ? 'سياسة الخصوصية والشروط' : 'Privacy Policy & Terms'}</span>
+          </button>
+        </div>
       </footer>
 
       {/* Subtle Added Toast */}
@@ -2202,9 +2299,18 @@ export function CustomerMenuView({
           open={loyaltyAuthOpen}
           lang={lang}
           onSuccess={(member) => setLoyaltyMember(member)}
+          onOpenPrivacy={() => setPrivacyOpen(true)}
           onClose={() => setLoyaltyAuthOpen(false)}
         />
       )}
+
+      {/* Privacy Policy & Terms Modal */}
+      <PrivacyTermsModal
+        open={privacyOpen}
+        lang={lang}
+        contactPhone={contactPhone}
+        onClose={() => setPrivacyOpen(false)}
+      />
     </div>
   );
 }

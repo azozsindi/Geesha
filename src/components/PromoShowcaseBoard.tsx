@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from 'lucide-react';
 import type { Language, PromoBoardConfig, PromoSlide, PromoTheme } from '../types/menu';
+import { getResponsiveImageProps } from '../lib/responsiveImage';
 
 interface PromoShowcaseBoardProps {
   lang: Language;
@@ -105,6 +106,7 @@ export function PromoShowcaseBoard({
   const [activeIndex, setActiveIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const [mobileExpanded, setMobileExpanded] = useState(false);
 
   const visibleSlides = useMemo<PromoSlide[]>(() => {
     if (!promoBoard) return [];
@@ -179,6 +181,7 @@ export function PromoShowcaseBoard({
   };
 
   const ActionArrow = lang === 'ar' ? ArrowLeft : ArrowRight;
+  const responsiveImg = hasImage ? getResponsiveImageProps(imageUrl, 'promo') : null;
 
   return (
     <section
@@ -190,20 +193,82 @@ export function PromoShowcaseBoard({
       onBlurCapture={() => setPaused(false)}
       className={`rounded-2xl border overflow-hidden transition-colors duration-200 ${theme.surface} ${theme.border}`}
     >
+      {/* Compact single-row mobile header so the first menu item stays high on mobile */}
+      {!forceShow && (
+        <div className="sm:hidden flex items-center justify-between gap-2 px-3.5 py-2.5">
+          <button
+            type="button"
+            onClick={() => setMobileExpanded((prev) => !prev)}
+            aria-expanded={mobileExpanded}
+            className="flex-1 min-w-0 flex items-center gap-2 text-start cursor-pointer"
+          >
+            {highlight && (
+              <span className={`text-xs font-extrabold whitespace-nowrap shrink-0 ${theme.highlight}`}>
+                {highlight}
+              </span>
+            )}
+            <span className={`text-xs font-semibold truncate ${theme.title}`}>{title}</span>
+          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {hasAction && !mobileExpanded && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (
+                    onSelectCta &&
+                    (slide.ctaTargetType === 'category' || slide.ctaTargetType === 'product') &&
+                    slide.ctaTargetId
+                  ) {
+                    onSelectCta(slide.ctaTargetType, slide.ctaTargetId);
+                  }
+                }}
+                className={`px-2.5 py-1 text-[11px] font-bold rounded-md whitespace-nowrap cursor-pointer ${theme.cta}`}
+              >
+                {lang === 'ar' ? 'التفاصيل' : 'View'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setMobileExpanded((prev) => !prev)}
+              aria-label={
+                mobileExpanded
+                  ? lang === 'ar'
+                    ? 'طي تفاصيل العرض'
+                    : 'Collapse offer details'
+                  : lang === 'ar'
+                  ? 'عرض تفاصيل العرض'
+                  : 'Expand offer details'
+              }
+              className={`w-7 h-7 rounded-md border inline-flex items-center justify-center cursor-pointer ${theme.navBtn}`}
+            >
+              {mobileExpanded ? (
+                <ChevronUp className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
+            </button>
+          </div>
+        </div>
+      )}
+
       <div
         key={slide.id}
-        className="geesha-slide-enter grid grid-cols-1 md:grid-cols-12 items-stretch"
+        className={`geesha-slide-enter ${
+          !forceShow && !mobileExpanded ? 'hidden sm:grid' : 'grid'
+        } grid-cols-1 sm:grid-cols-12 items-stretch ${
+          !forceShow && mobileExpanded ? `border-t sm:border-t-0 ${theme.divider}` : ''
+        }`}
       >
         {/* Main Editorial Copy Column */}
         <div
           className={`${
-            hasImage ? 'md:col-span-7' : highlight ? 'md:col-span-8' : 'md:col-span-12'
-          } p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-5`}
+            hasImage ? 'sm:col-span-8' : highlight ? 'sm:col-span-9' : 'sm:col-span-12'
+          } p-4 sm:p-5 flex flex-col justify-between gap-3`}
         >
-          <div className="space-y-3">
+          <div className="space-y-1.5">
             {/* Unboxed typographic metadata kicker */}
             {(eyebrow || validUntil) && (
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:text-xs font-semibold">
                 {eyebrow && <span className={theme.eyebrow}>{eyebrow}</span>}
                 {eyebrow && validUntil && (
                   <span aria-hidden="true" className={theme.meta}>
@@ -215,13 +280,13 @@ export function PromoShowcaseBoard({
             )}
 
             <h2
-              className={`text-xl sm:text-2xl lg:text-[28px] font-bold tracking-tight leading-snug text-balance ${theme.title}`}
+              className={`text-base sm:text-lg lg:text-xl font-bold tracking-tight leading-snug text-balance ${theme.title}`}
             >
               {title}
             </h2>
 
             {subtitle && (
-              <p className={`text-sm sm:text-[15px] leading-relaxed max-w-2xl ${theme.subtitle}`}>
+              <p className={`text-xs sm:text-sm leading-relaxed line-clamp-2 max-w-2xl ${theme.subtitle}`}>
                 {subtitle}
               </p>
             )}
@@ -229,9 +294,9 @@ export function PromoShowcaseBoard({
 
           {/* Footer Action Row */}
           <div
-            className={`pt-4 border-t ${theme.divider} flex flex-wrap items-center justify-between gap-3`}
+            className={`pt-3 border-t ${theme.divider} flex flex-wrap items-center justify-between gap-2.5`}
           >
-            <div className="flex flex-wrap items-center gap-4">
+            <div className="flex flex-wrap items-center gap-3">
               {hasAction && (
                 <button
                   type="button"
@@ -244,15 +309,15 @@ export function PromoShowcaseBoard({
                       onSelectCta(slide.ctaTargetType, slide.ctaTargetId);
                     }
                   }}
-                  className={`inline-flex items-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${theme.cta}`}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${theme.cta}`}
                 >
                   <span>{ctaLabel}</span>
-                  <ActionArrow className="w-4 h-4 shrink-0" />
+                  <ActionArrow className="w-3.5 h-3.5 shrink-0" />
                 </button>
               )}
 
               {hasImage && highlight && (
-                <div className={`text-sm sm:text-base font-bold tabular-nums ${theme.highlight}`}>
+                <div className={`text-xs sm:text-sm font-bold tabular-nums ${theme.highlight}`}>
                   {highlight}
                 </div>
               )}
@@ -280,7 +345,7 @@ export function PromoShowcaseBoard({
                             : `Slide ${idx + 1} of ${visibleSlides.length}`
                         }
                         onClick={() => setActiveIndex(idx)}
-                        className={`h-2 rounded-full transition-all duration-200 cursor-pointer ${
+                        className={`h-1.5 rounded-full transition-all duration-200 cursor-pointer ${
                           isCurrent ? theme.dotActive : theme.dotIdle
                         }`}
                       />
@@ -288,29 +353,29 @@ export function PromoShowcaseBoard({
                   })}
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1">
                   <button
                     type="button"
                     onClick={handlePrev}
                     aria-label={lang === 'ar' ? 'العرض السابق' : 'Previous offer'}
-                    className={`w-9 h-9 rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer ${theme.navBtn}`}
+                    className={`w-7 h-7 rounded-md border inline-flex items-center justify-center transition-colors cursor-pointer ${theme.navBtn}`}
                   >
                     {lang === 'ar' ? (
-                      <ChevronRight className="w-4 h-4" />
+                      <ChevronRight className="w-3.5 h-3.5" />
                     ) : (
-                      <ChevronLeft className="w-4 h-4" />
+                      <ChevronLeft className="w-3.5 h-3.5" />
                     )}
                   </button>
                   <button
                     type="button"
                     onClick={handleNext}
                     aria-label={lang === 'ar' ? 'العرض التالي' : 'Next offer'}
-                    className={`w-9 h-9 rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer ${theme.navBtn}`}
+                    className={`w-7 h-7 rounded-md border inline-flex items-center justify-center transition-colors cursor-pointer ${theme.navBtn}`}
                   >
                     {lang === 'ar' ? (
-                      <ChevronLeft className="w-4 h-4" />
+                      <ChevronLeft className="w-3.5 h-3.5" />
                     ) : (
-                      <ChevronRight className="w-4 h-4" />
+                      <ChevronRight className="w-3.5 h-3.5" />
                     )}
                   </button>
                 </div>
@@ -320,13 +385,17 @@ export function PromoShowcaseBoard({
         </div>
 
         {/* Visual Media Column OR Typographic Offer Callout Column */}
-        {hasImage ? (
+        {hasImage && responsiveImg ? (
           <div
-            className={`md:col-span-5 relative min-h-[210px] sm:min-h-[240px] md:min-h-full overflow-hidden ${theme.mediaBg}`}
+            className={`sm:col-span-4 relative aspect-[4/5] max-h-60 sm:max-h-none sm:aspect-auto sm:min-h-[150px] overflow-hidden ${theme.mediaBg}`}
           >
             <img
-              src={imageUrl}
+              src={responsiveImg.src}
+              srcSet={responsiveImg.srcSet}
+              sizes={responsiveImg.sizes}
               alt={title}
+              loading="lazy"
+              decoding="async"
               referrerPolicy="no-referrer"
               onError={() =>
                 setFailedImages((prev) => ({
@@ -334,21 +403,21 @@ export function PromoShowcaseBoard({
                   [slide.id]: true,
                 }))
               }
-              className="w-full h-full object-cover object-center transition-transform duration-300 hover:scale-[1.02]"
+              className="w-full h-full sm:absolute sm:inset-0 object-cover object-center transition-transform duration-300 hover:scale-[1.02]"
             />
           </div>
         ) : highlight ? (
           <div
-            className={`md:col-span-4 px-5 pb-6 md:p-7 lg:p-8 flex flex-col justify-center md:items-center md:text-center border-t md:border-t-0 md:border-s ${theme.divider}`}
+            className={`sm:col-span-3 px-4 py-3 sm:p-5 flex flex-col justify-center sm:items-center sm:text-center border-t sm:border-t-0 sm:border-s ${theme.divider}`}
           >
             <div
-              className={`text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight leading-tight tabular-nums text-balance ${theme.highlight}`}
+              className={`text-lg sm:text-xl lg:text-2xl font-bold tracking-tight leading-tight tabular-nums text-balance ${theme.highlight}`}
             >
               {highlight}
             </div>
             {eyebrow && (
-              <div className={`text-xs font-medium mt-2 ${theme.meta}`}>
-                {lang === 'ar' ? 'عرض حصري في قيشا بايتز' : "Exclusive at Geesha's Bite"}
+              <div className={`text-[11px] font-medium mt-1 ${theme.meta}`}>
+                {lang === 'ar' ? 'عرض حصري' : 'Exclusive Offer'}
               </div>
             )}
           </div>
