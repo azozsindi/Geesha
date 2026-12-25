@@ -59,7 +59,6 @@ import { OrderCartDrawer } from './OrderCartDrawer';
 import { LoyaltyAuthModal } from './LoyaltyAuthModal';
 import { PrivacyTermsModal } from './PrivacyTermsModal';
 import { PWAInstallButton } from './PWAInstallButton';
-import { PromoShowcaseBoard } from './PromoShowcaseBoard';
 import { PromoTickerBar } from './PromoTickerBar';
 import { SaudiRiyalSymbol } from './SaudiRiyalSymbol';
 import { fetchOrderTrackingStatus } from '../lib/orderService';
@@ -77,6 +76,16 @@ import {
   maskSaudiPhone,
   matchesMenuSearch,
 } from '../lib/formatters';
+import {
+  LAUNCH_CAMPAIGN_LABEL,
+  SIGNATURE_PRODUCT_ID,
+  formatSar,
+  getActiveLaunchDiscountPercent,
+  isKeptPriceModeActive,
+  repriceCartItems,
+  resolveItemPricing,
+  roundSar,
+} from '../lib/pricing';
 
 interface CustomerMenuViewProps {
   mode: 'home' | 'qr' | 'preview';
@@ -467,11 +476,19 @@ export function CustomerMenuView({
     setCart((prev) => prev.filter((item) => item.cartKey !== cartKey));
   }, []);
 
+  const promoBoard = storeSettings?.promoBoard ?? null;
+  const activeLaunchPct = getActiveLaunchDiscountPercent(promoBoard);
+  const keptModeActive = isKeptPriceModeActive(promoBoard);
+  const defaultSaucePriceInfo = resolveItemPricing(defaultToppingPrice, promoBoard);
+
   const handleQuickAddProduct = useCallback(
     (product: MenuProduct, size: 'standard' | 'small' | 'large') => {
       if (!orderingEnabled || !product.available || product.price === null) return;
-      const unitPrice =
+      const rawBasePrice =
         size === 'large' ? product.largePrice ?? product.price : product.price;
+      const pricing = resolveItemPricing(rawBasePrice, promoBoard, {
+        isSignatureCup: product.id === SIGNATURE_PRODUCT_ID,
+      });
       const sizeLabel =
         size === 'large'
           ? formatFoodSizeLabel(product.id, 'large', product.largeSizeLabel, lang)
@@ -487,17 +504,19 @@ export function CustomerMenuView({
         nameEn: formatDisplayName(product.nameEn),
         size,
         sizeLabel,
-        unitPrice,
+        unitPrice: pricing.finalPrice,
+        originalUnitPrice: pricing.originalPrice,
         quantity: 1,
       });
     },
-    [handleAddToCart, lang, orderingEnabled]
+    [handleAddToCart, lang, orderingEnabled, promoBoard]
   );
 
   const handleQuickAddSauce = useCallback(
     (sauce: MenuModifier) => {
       if (!orderingEnabled) return;
-      const price = sauce.price ?? defaultToppingPrice;
+      const rawPrice = sauce.price ?? defaultToppingPrice;
+      const pricing = resolveItemPricing(rawPrice, promoBoard);
       const cleanAr = formatDisplayName(stripSizeParens(sauce.nameAr));
       const cleanEn = formatDisplayName(stripSizeParens(sauce.nameEn));
       const cartKey = `sauce|${sauce.id}`;
@@ -509,11 +528,12 @@ export function CustomerMenuView({
         nameEn: cleanEn,
         size: 'standard',
         sizeLabel: `60 ${t(lang, 'ml')}`,
-        unitPrice: price,
+        unitPrice: pricing.finalPrice,
+        originalUnitPrice: pricing.originalPrice,
         quantity: 1,
       });
     },
-    [defaultToppingPrice, handleAddToCart, lang, orderingEnabled]
+    [defaultToppingPrice, handleAddToCart, lang, orderingEnabled, promoBoard]
   );
 
   // Trigger Smart Buzzer alarm + overlay whenever active order enters 'ready' status
@@ -536,13 +556,21 @@ export function CustomerMenuView({
     );
   }, []);
 
+  const effectiveCart = useMemo(
+    () => repriceCartItems(cart, products, modifiers, defaultToppingPrice, promoBoard),
+    [cart, products, modifiers, defaultToppingPrice, promoBoard]
+  );
+
   const cartItemCount = useMemo(
-    () => cart.reduce((sum, item) => sum + item.quantity, 0),
-    [cart]
+    () => effectiveCart.reduce((sum, item) => sum + item.quantity, 0),
+    [effectiveCart]
   );
   const cartTotal = useMemo(
-    () => Number(cart.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0).toFixed(2)),
-    [cart]
+    () =>
+      roundSar(
+        effectiveCart.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0)
+      ),
+    [effectiveCart]
   );
 
   const visibleCategories = useMemo(() => {
@@ -706,23 +734,22 @@ export function CustomerMenuView({
       </header>
 
       {/* Admin-Controlled Moving Offers Ticker Banner (Slim, non-sticky, touch-pausable, dismissible) */}
-      {!tickerDismissed && storeSettings?.promoBoard?.enabled && (
-        <PromoTickerBar
-          lang={lang}
-          promoBoard={storeSettings.promoBoard}
-          dismissible
-          onDismiss={() => setTickerDismissed(true)}
-          onClickOffer={() => {
-            if (searchQuery) setSearchQuery('');
-            const boardEl = document.getElementById('promo-showcase-board');
-            if (boardEl) {
-              boardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            } else {
-              handleSelectCategory('all');
-            }
-          }}
-        />
-      )}
+      {!tickerDismissed &&
+        promoBoard &&
+        (keptModeActive ||
+          activeLaunchPct > 0 ||
+          (promoBoard.enabled && promoBoard.tickerEnabled !== false)) && (
+          <PromoTickerBar
+            lang={lang}
+            promoBoard={promoBoard}
+            dismissible
+            onDismiss={() => setTickerDismissed(true)}
+            onClickOffer={() => {
+              if (searchQuery) setSearchQuery('');
+              handleSelectCategory('all', true);
+            }}
+          />
+        )}
 
       {/* Menu Title + Quick Search + Category Bar */}
       <section ref={categoryBarRef} className="bg-white border-b border-[#E6E6E8] md:sticky md:top-16 z-20">
@@ -814,32 +841,8 @@ export function CustomerMenuView({
       >
         {loading ? null : (
           <>
-            {/* Compact Top Utility Stack (Promo Board + Loyalty Card — collapsible on mobile so first menu item is visible fast) */}
+            {/* Compact Top Utility Stack (Loyalty Card only — Promo Showcase Slides hidden from customer view) */}
             <div className="space-y-2.5 sm:space-y-4">
-              {/* Admin-Controlled Promotional Showcase Board (Grand Opening / Offers) */}
-              {!searchQuery.trim() && storeSettings?.promoBoard?.enabled && (
-                <PromoShowcaseBoard
-                  lang={lang}
-                  promoBoard={storeSettings.promoBoard}
-                  onSelectCta={(targetType, targetId) => {
-                    if (targetType === 'product') {
-                      const targetProduct = approvedVisibleProducts.find((p) => p.id === targetId);
-                      if (targetProduct) {
-                        setSelectedProduct(targetProduct);
-                        return;
-                      }
-                    }
-                    if (targetType === 'category') {
-                      const hasCat = activeMenuCategories.some((c) => c.id === targetId);
-                      if (hasCat) {
-                        handleSelectCategory(targetId, true);
-                        return;
-                      }
-                    }
-                    handleSelectCategory('all', true);
-                  }}
-                />
-              )}
 
               {/* Optional Signature Cup Loyalty Banner / 5+1 Stamp Card (Compact single-row on mobile, expandable) */}
               {orderingEnabled && (
@@ -1098,14 +1101,19 @@ export function CustomerMenuView({
                         <h2 className="text-lg sm:text-xl font-bold text-[#111113]">{catTitle}</h2>
                         {catSub && <p className="text-xs sm:text-sm text-[#3F3F46] mt-0.5">{catSub}</p>}
                       </div>
-                      <span className="font-mono-num text-sm font-bold text-[#111113] shrink-0 inline-flex items-center gap-1.5 whitespace-nowrap">
+                      <span className="font-mono-num text-sm font-bold text-[#111113] shrink-0 inline-flex items-baseline gap-1.5 whitespace-nowrap">
                         <span className="inline-flex items-center gap-1">
                           <bdi dir="ltr">60</bdi>
                           <span>{t(lang, 'ml')}</span>
                         </span>
                         <span aria-hidden="true">·</span>
+                        {defaultSaucePriceInfo.isDiscounted && (
+                          <bdi dir="ltr" className="text-xs font-medium text-[#71717A] line-through">
+                            {formatSar(defaultSaucePriceInfo.originalPrice)}
+                          </bdi>
+                        )}
                         <span className="inline-flex items-center gap-1">
-                          <bdi dir="ltr">{defaultToppingPrice}</bdi>
+                          <bdi dir="ltr">{formatSar(defaultSaucePriceInfo.finalPrice)}</bdi>
                           <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
                         </span>
                       </span>
@@ -1175,10 +1183,37 @@ export function CustomerMenuView({
                               </div>
 
                               <div className="pt-2.5 border-t border-[#F2F2F4] flex items-center justify-between gap-2">
-                                <span className="font-mono-num text-base font-bold text-[#111113] inline-flex items-center gap-1">
-                                  <bdi dir="ltr">{sauce.price ?? defaultToppingPrice}</bdi>
-                                  <SaudiRiyalSymbol className="h-[0.82em] w-auto text-[#5C5C62]" />
-                                </span>
+                                {(() => {
+                                  const sp = resolveItemPricing(
+                                    sauce.price ?? defaultToppingPrice,
+                                    promoBoard
+                                  );
+                                  return (
+                                    <div className="flex flex-col">
+                                      <span className="font-mono-num text-base font-bold text-[#111113] inline-flex items-baseline gap-1.5">
+                                        {sp.isDiscounted && (
+                                          <bdi
+                                            dir="ltr"
+                                            className="text-xs font-medium text-[#71717A] line-through"
+                                          >
+                                            {formatSar(sp.originalPrice)}
+                                          </bdi>
+                                        )}
+                                        <span className="inline-flex items-center gap-1">
+                                          <bdi dir="ltr">{formatSar(sp.finalPrice)}</bdi>
+                                          <SaudiRiyalSymbol className="h-[0.82em] w-auto text-[#5C5C62]" />
+                                        </span>
+                                      </span>
+                                      {sp.isDiscounted && (
+                                        <span className="text-[11px] font-bold text-emerald-700">
+                                          {lang === 'ar'
+                                            ? `${LAUNCH_CAMPAIGN_LABEL.ar} (-${sp.discountPercent}%)`
+                                            : `${LAUNCH_CAMPAIGN_LABEL.en} (-${sp.discountPercent}%)`}
+                                        </span>
+                                      )}
+                                    </div>
+                                  );
+                                })()}
                                 {orderingEnabled ? (
                                   (() => {
                                     const sKey = `sauce|${sauce.id}`;
@@ -1301,6 +1336,11 @@ export function CustomerMenuView({
                   .filter(Boolean)
                   .join(' + ');
 
+                const sigPricing =
+                  sig.price !== null
+                    ? resolveItemPricing(sig.price, promoBoard, { isSignatureCup: true })
+                    : null;
+
                 return (
                   <section key={category.id} className="space-y-4">
                     <div className="flex items-baseline justify-between gap-2 pb-2.5 border-b border-[#E6E6E8]">
@@ -1308,10 +1348,17 @@ export function CustomerMenuView({
                         <h2 className="text-lg sm:text-xl font-bold text-[#111113]">{catTitle}</h2>
                         {catSub && <p className="text-xs sm:text-sm text-[#3F3F46] mt-0.5">{catSub}</p>}
                       </div>
-                      {sig.price !== null && (
-                        <span className="font-mono-num text-base font-bold text-[#111113] shrink-0 inline-flex items-center gap-1">
-                          <bdi dir="ltr">{sig.price}</bdi>
-                          <SaudiRiyalSymbol className="h-[0.85em] w-auto" />
+                      {sigPricing && (
+                        <span className="font-mono-num text-base font-bold text-[#111113] shrink-0 inline-flex items-baseline gap-1.5">
+                          {sigPricing.isDiscounted && (
+                            <bdi dir="ltr" className="text-xs font-medium text-[#71717A] line-through">
+                              {formatSar(sigPricing.originalPrice)}
+                            </bdi>
+                          )}
+                          <span className="inline-flex items-center gap-1">
+                            <bdi dir="ltr">{formatSar(sigPricing.finalPrice)}</bdi>
+                            <SaudiRiyalSymbol className="h-[0.85em] w-auto" />
+                          </span>
                         </span>
                       )}
                     </div>
@@ -1350,15 +1397,32 @@ export function CustomerMenuView({
                       <div className="md:col-span-7 p-5 sm:p-6 flex flex-col justify-between gap-4">
                         <div className="space-y-3.5">
                           <div className="flex items-start justify-between gap-3">
-                            <div className="min-w-0">
+                            <div className="min-w-0 space-y-1">
                               <h3 className="text-xl sm:text-2xl font-bold text-[#111113] leading-tight">
                                 {sigTitle}
                               </h3>
+                              {sigPricing?.isDiscounted && (
+                                <div className="text-xs font-bold text-emerald-700">
+                                  {lang === 'ar'
+                                    ? `${LAUNCH_CAMPAIGN_LABEL.ar} · خصم ${sigPricing.discountPercent}%`
+                                    : `${LAUNCH_CAMPAIGN_LABEL.en} · ${sigPricing.discountPercent}% Off`}
+                                </div>
+                              )}
                             </div>
-                            {sig.price !== null && (
-                              <div className="px-3.5 py-2 bg-[#111113] text-white rounded-xl font-mono-num text-xl font-bold shrink-0 leading-none inline-flex items-center gap-1.5">
-                                <bdi dir="ltr">{sig.price}</bdi>
-                                <SaudiRiyalSymbol className="h-[0.75em] w-auto text-white/90" />
+                            {sigPricing && (
+                              <div className="px-3.5 py-2 bg-[#111113] text-white rounded-xl font-mono-num font-bold shrink-0 leading-none inline-flex items-baseline gap-2">
+                                {sigPricing.isDiscounted && (
+                                  <bdi
+                                    dir="ltr"
+                                    className="text-xs font-semibold text-white/60 line-through"
+                                  >
+                                    {formatSar(sigPricing.originalPrice)}
+                                  </bdi>
+                                )}
+                                <span className="text-xl inline-flex items-center gap-1.5">
+                                  <bdi dir="ltr">{formatSar(sigPricing.finalPrice)}</bdi>
+                                  <SaudiRiyalSymbol className="h-[0.75em] w-auto text-white/90" />
+                                </span>
                               </div>
                             )}
                           </div>
@@ -1458,8 +1522,13 @@ export function CustomerMenuView({
                               60
                             </bdi>
                             <span>{t(lang, 'ml')}):</span>{' '}
+                            {defaultSaucePriceInfo.isDiscounted && (
+                              <bdi dir="ltr" className="font-mono-num text-[#71717A] line-through">
+                                {formatSar(defaultSaucePriceInfo.originalPrice)}
+                              </bdi>
+                            )}
                             <bdi dir="ltr" className="font-mono-num font-semibold text-[#111113]">
-                              {defaultToppingPrice}
+                              {formatSar(defaultSaucePriceInfo.finalPrice)}
                             </bdi>
                             <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
                           </span>
@@ -1622,65 +1691,132 @@ export function CustomerMenuView({
 
                             {/* Price Footer (Single Price OR Dual Small/Large Quick-Add) */}
                             {hasDualSize ? (
-                              <div className="pt-3 border-t border-[#F2F2F4] grid grid-cols-2 gap-2.5">
-                                <button
-                                  type="button"
-                                  disabled={!orderingEnabled || !product.available}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleQuickAddProduct(product, 'small');
-                                  }}
-                                  className="text-start bg-[#FAFAFA] hover:bg-[#111113] hover:text-white disabled:opacity-60 border border-[#E6E6E8] hover:border-[#111113] rounded-lg px-3 py-2 transition-colors cursor-pointer group/size"
-                                >
-                                  <div className="flex items-center justify-between gap-1 text-[11px] text-[#71717A] group-hover/size:text-white/75">
-                                    <span className="inline-flex items-center gap-1 flex-wrap">
-                                      <span className="font-semibold text-[#111113] group-hover/size:text-white">
-                                        {lang === 'ar' ? 'صغير' : 'Small'}
-                                      </span>
-                                      <span>({smallPortionLabel})</span>
-                                    </span>
-                                    {orderingEnabled && product.available && (
-                                      <Plus className="w-3.5 h-3.5 shrink-0" />
+                              (() => {
+                                const smallP = resolveItemPricing(product.price ?? 0, promoBoard, {
+                                  isSignatureCup: product.id === SIGNATURE_PRODUCT_ID,
+                                });
+                                const largeP = resolveItemPricing(
+                                  product.largePrice ?? product.price ?? 0,
+                                  promoBoard,
+                                  { isSignatureCup: product.id === SIGNATURE_PRODUCT_ID }
+                                );
+                                return (
+                                  <div className="pt-3 border-t border-[#F2F2F4] space-y-2">
+                                    {smallP.isDiscounted && (
+                                      <div className="text-[11px] font-bold text-emerald-700">
+                                        {lang === 'ar'
+                                          ? `${LAUNCH_CAMPAIGN_LABEL.ar} · خصم ${smallP.discountPercent}%`
+                                          : `${LAUNCH_CAMPAIGN_LABEL.en} · ${smallP.discountPercent}% Off`}
+                                      </div>
                                     )}
+                                    <div className="grid grid-cols-2 gap-2.5">
+                                      <button
+                                        type="button"
+                                        disabled={!orderingEnabled || !product.available}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleQuickAddProduct(product, 'small');
+                                        }}
+                                        className="text-start bg-[#FAFAFA] hover:bg-[#111113] hover:text-white disabled:opacity-60 border border-[#E6E6E8] hover:border-[#111113] rounded-lg px-3 py-2 transition-colors cursor-pointer group/size"
+                                      >
+                                        <div className="flex items-center justify-between gap-1 text-[11px] text-[#71717A] group-hover/size:text-white/75">
+                                          <span className="inline-flex items-center gap-1 flex-wrap">
+                                            <span className="font-semibold text-[#111113] group-hover/size:text-white">
+                                              {lang === 'ar' ? 'صغير' : 'Small'}
+                                            </span>
+                                            <span>({smallPortionLabel})</span>
+                                          </span>
+                                          {orderingEnabled && product.available && (
+                                            <Plus className="w-3.5 h-3.5 shrink-0" />
+                                          )}
+                                        </div>
+                                        <div className="font-mono-num text-base font-bold mt-0.5 inline-flex items-baseline gap-1.5 flex-wrap">
+                                          {smallP.isDiscounted && (
+                                            <bdi
+                                              dir="ltr"
+                                              className="text-xs font-medium text-[#71717A] group-hover/size:text-white/60 line-through"
+                                            >
+                                              {formatSar(smallP.originalPrice)}
+                                            </bdi>
+                                          )}
+                                          <span className="inline-flex items-center gap-1">
+                                            <bdi dir="ltr">{formatSar(smallP.finalPrice)}</bdi>
+                                            <SaudiRiyalSymbol className="h-[0.8em] w-auto opacity-80" />
+                                          </span>
+                                        </div>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={!orderingEnabled || !product.available}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleQuickAddProduct(product, 'large');
+                                        }}
+                                        className="text-start bg-[#FAFAFA] hover:bg-[#111113] hover:text-white disabled:opacity-60 border border-[#E6E6E8] hover:border-[#111113] rounded-lg px-3 py-2 transition-colors cursor-pointer group/size"
+                                      >
+                                        <div className="flex items-center justify-between gap-1 text-[11px] text-[#71717A] group-hover/size:text-white/75">
+                                          <span className="inline-flex items-center gap-1 flex-wrap">
+                                            <span className="font-semibold text-[#111113] group-hover/size:text-white">
+                                              {lang === 'ar' ? 'كبير' : 'Large'}
+                                            </span>
+                                            <span>({largePortionLabel})</span>
+                                          </span>
+                                          {orderingEnabled && product.available && (
+                                            <Plus className="w-3.5 h-3.5 shrink-0" />
+                                          )}
+                                        </div>
+                                        <div className="font-mono-num text-base font-bold mt-0.5 inline-flex items-baseline gap-1.5 flex-wrap">
+                                          {largeP.isDiscounted && (
+                                            <bdi
+                                              dir="ltr"
+                                              className="text-xs font-medium text-[#71717A] group-hover/size:text-white/60 line-through"
+                                            >
+                                              {formatSar(largeP.originalPrice)}
+                                            </bdi>
+                                          )}
+                                          <span className="inline-flex items-center gap-1">
+                                            <bdi dir="ltr">{formatSar(largeP.finalPrice)}</bdi>
+                                            <SaudiRiyalSymbol className="h-[0.8em] w-auto opacity-80" />
+                                          </span>
+                                        </div>
+                                      </button>
+                                    </div>
                                   </div>
-                                  <div className="font-mono-num text-base font-bold mt-0.5 inline-flex items-center gap-1">
-                                    <bdi dir="ltr">{product.price}</bdi>
-                                    <SaudiRiyalSymbol className="h-[0.8em] w-auto opacity-80" />
-                                  </div>
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={!orderingEnabled || !product.available}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleQuickAddProduct(product, 'large');
-                                  }}
-                                  className="text-start bg-[#FAFAFA] hover:bg-[#111113] hover:text-white disabled:opacity-60 border border-[#E6E6E8] hover:border-[#111113] rounded-lg px-3 py-2 transition-colors cursor-pointer group/size"
-                                >
-                                  <div className="flex items-center justify-between gap-1 text-[11px] text-[#71717A] group-hover/size:text-white/75">
-                                    <span className="inline-flex items-center gap-1 flex-wrap">
-                                      <span className="font-semibold text-[#111113] group-hover/size:text-white">
-                                        {lang === 'ar' ? 'كبير' : 'Large'}
-                                      </span>
-                                      <span>({largePortionLabel})</span>
-                                    </span>
-                                    {orderingEnabled && product.available && (
-                                      <Plus className="w-3.5 h-3.5 shrink-0" />
-                                    )}
-                                  </div>
-                                  <div className="font-mono-num text-base font-bold mt-0.5 inline-flex items-center gap-1">
-                                    <bdi dir="ltr">{product.largePrice}</bdi>
-                                    <SaudiRiyalSymbol className="h-[0.8em] w-auto opacity-80" />
-                                  </div>
-                                </button>
-                              </div>
+                                );
+                              })()
                             ) : (
                               <div className="pt-3 border-t border-[#F2F2F4] flex items-center justify-between gap-2">
                                 {product.price !== null ? (
-                                  <div className="font-mono-num text-xl font-bold text-[#111113] inline-flex items-center gap-1.5">
-                                    <bdi dir="ltr">{product.price}</bdi>
-                                    <SaudiRiyalSymbol className="h-[0.75em] w-auto text-[#5C5C62]" />
-                                  </div>
+                                  (() => {
+                                    const singleP = resolveItemPricing(product.price, promoBoard, {
+                                      isSignatureCup: product.id === SIGNATURE_PRODUCT_ID,
+                                    });
+                                    return (
+                                      <div className="flex flex-col">
+                                        <div className="font-mono-num text-xl font-bold text-[#111113] inline-flex items-baseline gap-1.5">
+                                          {singleP.isDiscounted && (
+                                            <bdi
+                                              dir="ltr"
+                                              className="text-xs font-semibold text-[#71717A] line-through"
+                                            >
+                                              {formatSar(singleP.originalPrice)}
+                                            </bdi>
+                                          )}
+                                          <span className="inline-flex items-center gap-1">
+                                            <bdi dir="ltr">{formatSar(singleP.finalPrice)}</bdi>
+                                            <SaudiRiyalSymbol className="h-[0.75em] w-auto text-[#5C5C62]" />
+                                          </span>
+                                        </div>
+                                        {singleP.isDiscounted && (
+                                          <span className="text-[11px] font-bold text-emerald-700">
+                                            {lang === 'ar'
+                                              ? `${LAUNCH_CAMPAIGN_LABEL.ar} (-${singleP.discountPercent}%)`
+                                              : `${LAUNCH_CAMPAIGN_LABEL.en} (-${singleP.discountPercent}%)`}
+                                          </span>
+                                        )}
+                                      </div>
+                                    );
+                                  })()
                                 ) : (
                                   <span className="text-xs font-semibold text-[#5C5C62]">
                                     {t(lang, 'priceAtCounter')}
@@ -2171,7 +2307,7 @@ export function CustomerMenuView({
                   </bdi>
                 </div>
                 <span className="font-mono-num text-sm sm:text-base font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1">
-                  <bdi dir="ltr">{cartTotal}</bdi>
+                  <bdi dir="ltr">{formatSar(cartTotal)}</bdi>
                   <SaudiRiyalSymbol className="h-[0.88em] w-auto" />
                 </span>
               </button>
@@ -2247,6 +2383,7 @@ export function CustomerMenuView({
         products={products}
         modifiers={modifiers}
         defaultToppingPrice={defaultToppingPrice}
+        promoBoard={promoBoard}
         lang={lang}
         orderingEnabled={orderingEnabled}
         initialCupId={
@@ -2264,7 +2401,8 @@ export function CustomerMenuView({
         <OrderCartDrawer
           open={cartOpen}
           lang={lang}
-          cart={cart}
+          cart={effectiveCart}
+          promoBoard={promoBoard}
           activeReceipt={activeReceipt}
           initialViewMode={cartDrawerMode}
           loyaltyMember={loyaltyMember}

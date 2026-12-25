@@ -126,6 +126,10 @@ export interface PromoBoardConfig {
   tickerSpeed?: PromoTickerSpeed;
   autoRotateSec: number;
   slides: PromoSlide[];
+  launchDiscountEnabled?: boolean;
+  launchDiscountPercent?: number;
+  keptPriceModeEnabled?: boolean;
+  keptSignaturePrice?: number;
 }
 
 export interface MenuSettings {
@@ -166,6 +170,7 @@ export interface OrderSauceRef {
   nameAr: string;
   nameEn: string;
   price: number;
+  originalPrice?: number;
 }
 
 export interface OrderLineItem {
@@ -180,8 +185,10 @@ export interface OrderLineItem {
   bowlChoice?: OrderChoiceRef | null;
   extraSauces?: OrderSauceRef[];
   unitPrice: number;
+  originalUnitPrice?: number;
   quantity: number;
   lineTotal: number;
+  originalLineTotal?: number;
 }
 
 export interface LoyaltyMemberProfile {
@@ -208,6 +215,11 @@ export interface CustomerOrder {
   customerPhone: string;
   notes: string;
   items: OrderLineItem[];
+  subtotalBeforeDiscount?: number;
+  launchDiscountPercent?: number;
+  launchDiscountAmount?: number;
+  launchCampaignLabelAr?: string;
+  launchCampaignLabelEn?: string;
   totalAmount: number;
   currency: 'SAR';
   status: OrderStatus;
@@ -234,6 +246,7 @@ export interface CartItem {
   bowlChoice?: OrderChoiceRef | null;
   extraSauces?: OrderSauceRef[];
   unitPrice: number;
+  originalUnitPrice?: number;
   quantity: number;
 }
 

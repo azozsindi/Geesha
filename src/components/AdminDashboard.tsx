@@ -1669,6 +1669,7 @@ export function AdminDashboard({
             promoBoard={settings?.promoBoard}
             categories={categories}
             products={products}
+            defaultToppingPrice={settings?.defaultToppingPrice ?? 3}
           />
         )}
 

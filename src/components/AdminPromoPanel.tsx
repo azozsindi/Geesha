@@ -6,7 +6,9 @@ import {
   Eye,
   EyeOff,
   Image as ImageIcon,
+  Lock,
   Megaphone,
+  Percent,
   Plus,
   Save,
   Trash2,
@@ -26,6 +28,16 @@ import {
 import { buildDefaultPromoBoard } from '../catalog/defaultMenu';
 import { compressImageFile } from '../lib/imageUtils';
 import { updatePromoBoardSettings } from '../lib/menuService';
+import {
+  DEFAULT_KEPT_SIGNATURE_PRICE,
+  DEFAULT_LAUNCH_DISCOUNT_PERCENT,
+  KEPT_CAMPAIGN_TAGLINE,
+  LAUNCH_CAMPAIGN_LABEL,
+  SIGNATURE_PRODUCT_ID,
+  clampDiscountPercent,
+  formatSar,
+  resolveItemPricing,
+} from '../lib/pricing';
 import { PromoShowcaseBoard } from './PromoShowcaseBoard';
 import { PromoTickerBar } from './PromoTickerBar';
 
@@ -34,6 +46,7 @@ interface AdminPromoPanelProps {
   promoBoard?: PromoBoardConfig | null;
   categories: MenuCategory[];
   products: MenuProduct[];
+  defaultToppingPrice?: number;
   onSaved?: (saved: PromoBoardConfig) => void;
 }
 
@@ -151,6 +164,7 @@ export function AdminPromoPanel({
   promoBoard,
   categories,
   products,
+  defaultToppingPrice = 3,
   onSaved,
 }: AdminPromoPanelProps) {
   const initialBoard = useMemo<PromoBoardConfig>(
@@ -210,10 +224,13 @@ export function AdminPromoPanel({
     setNotice({ type, text });
   };
 
-  // Master ON / OFF toggle persists immediately so owner can open/close ads in 1 tap
-  const handleToggleMasterEnabled = async () => {
-    const nextEnabled = !draft.enabled;
-    const nextBoard: PromoBoardConfig = { ...draft, enabled: nextEnabled };
+  // Persist campaign toggle / percentage updates immediately so live menu reflects changes right away
+  const persistPromoUpdate = async (
+    nextBoard: PromoBoardConfig,
+    successAr: string,
+    successEn: string
+  ) => {
+    const prevSnapshot = draft;
     setDraft(nextBoard);
     setToggling(true);
     setNotice(null);
@@ -222,29 +239,89 @@ export function AdminPromoPanel({
       setDraft(structuredClone(saved));
       setDirty(false);
       onSaved?.(saved);
-      showTempNotice(
-        'success',
-        nextEnabled
-          ? lang === 'ar'
-            ? 'تم تفعيل لوحة الإعلانات والعروض وهي ظاهرة الآن للعملاء.'
-            : 'Promotional board enabled and now visible to customers.'
-          : lang === 'ar'
-          ? 'تم إيقاف لوحة الإعلانات وإخفاؤها عن العملاء.'
-          : 'Promotional board turned off and hidden from customers.'
-      );
+      showTempNotice('success', lang === 'ar' ? successAr : successEn);
     } catch (err) {
-      setDraft((prev) => ({ ...prev, enabled: !nextEnabled }));
+      setDraft(prevSnapshot);
       showTempNotice(
         'error',
         err instanceof Error
           ? err.message
           : lang === 'ar'
-          ? 'تعذّر تحديث حالة الإعلانات.'
-          : 'Could not update promotional board status.'
+          ? 'تعذّر حفظ التعديل. حاول مرة أخرى.'
+          : 'Could not save change. Please try again.'
       );
     } finally {
       setToggling(false);
     }
+  };
+
+  const handleToggleLaunchDiscount = async () => {
+    const nextEnabled = !(draft.launchDiscountEnabled === true && draft.keptPriceModeEnabled !== true);
+    const pct = clampDiscountPercent(draft.launchDiscountPercent ?? DEFAULT_LAUNCH_DISCOUNT_PERCENT);
+    const nextBoard: PromoBoardConfig = {
+      ...draft,
+      launchDiscountEnabled: nextEnabled,
+      launchDiscountPercent: pct,
+      keptPriceModeEnabled: nextEnabled ? false : draft.keptPriceModeEnabled,
+    };
+    await persistPromoUpdate(
+      nextBoard,
+      nextEnabled
+        ? `تم تفعيل خصم الافتتاح (${pct}%) فعلياً على كامل المنيو والسلة والطلبات.`
+        : 'تم إيقاف خصم الافتتاح وعادت جميع الأسعار إلى أصلها فوراً.',
+      nextEnabled
+        ? `Grand Opening ${pct}% discount is now LIVE across the menu, cart, and orders.`
+        : 'Launch discount turned off — all menu prices restored to their base prices immediately.'
+    );
+  };
+
+  const handleSaveLaunchPercent = async () => {
+    const pct = clampDiscountPercent(draft.launchDiscountPercent ?? DEFAULT_LAUNCH_DISCOUNT_PERCENT);
+    const nextBoard: PromoBoardConfig = {
+      ...draft,
+      launchDiscountPercent: pct,
+    };
+    await persistPromoUpdate(
+      nextBoard,
+      `تم تحديث نسبة خصم الافتتاح إلى ${pct}% بنجاح.`,
+      `Launch discount percentage updated to ${pct}%.`
+    );
+  };
+
+  const handleToggleKeptMode = async () => {
+    const nextKept = draft.keptPriceModeEnabled !== true;
+    const keptPrice = draft.keptSignaturePrice ?? DEFAULT_KEPT_SIGNATURE_PRICE;
+    const nextBoard: PromoBoardConfig = {
+      ...draft,
+      keptPriceModeEnabled: nextKept,
+      keptSignaturePrice: keptPrice,
+      // Turning on permanent "ثبّتناه" automatically disables temporary launch discount to prevent double-discounting
+      launchDiscountEnabled: nextKept ? false : draft.launchDiscountEnabled,
+    };
+    await persistPromoUpdate(
+      nextBoard,
+      nextKept
+        ? `تم تفعيل وضع «ثبّتناه» — كوب قيشا الآن ${formatSar(keptPrice)} ر.س بسعر دائم مع الشريط العلوي.`
+        : 'تم إيقاف وضع «ثبّتناه».',
+      nextKept
+        ? `"We Kept It" mode is now ON — Signature Cup is permanently ${formatSar(keptPrice)} SAR with the top banner.`
+        : '"We Kept It" mode turned OFF.'
+    );
+  };
+
+  // Master ON / OFF toggle persists immediately so owner can open/close ticker in 1 tap
+  const handleToggleMasterEnabled = async () => {
+    const nextEnabled = !draft.enabled;
+    const nextBoard: PromoBoardConfig = { ...draft, enabled: nextEnabled };
+    await persistPromoUpdate(
+      nextBoard,
+      nextEnabled
+        ? 'تم تفعيل الشريط المتحرك أعلى المنيو.'
+        : 'تم إيقاف الشريط العام (تبقى حملة الخصم أو ثبّتناه تتحكم في الشريط إذا كانت مفعّلة).',
+      nextEnabled
+        ? 'Top announcement ticker enabled.'
+        : 'General ticker turned off (active launch discount or Kept-It campaign still shows its banner).'
+    );
   };
 
   const handleSaveAll = async () => {
@@ -355,9 +432,310 @@ export function AdminPromoPanel({
     }
   };
 
+  const launchPctValue = clampDiscountPercent(
+    draft.launchDiscountPercent ?? DEFAULT_LAUNCH_DISCOUNT_PERCENT
+  );
+  const keptModeOn = draft.keptPriceModeEnabled === true;
+  const launchDiscountOn = draft.launchDiscountEnabled === true && !keptModeOn;
+  const sigProduct = products.find((p) => p.id === SIGNATURE_PRODUCT_ID);
+  const sampleDrink = products.find((p) => p.id === 'prod_drink_hibiscus') ?? products.find((p) => p.categoryId === 'cat_drinks');
+  const sigPreviewPrice = resolveItemPricing(sigProduct?.price ?? 30, draft, {
+    isSignatureCup: true,
+  });
+  const drinkPreviewPrice = resolveItemPricing(sampleDrink?.price ?? 14, draft);
+  const saucePreviewPrice = resolveItemPricing(defaultToppingPrice, draft);
+
   return (
     <div className="space-y-6">
-      {/* Master Control Header Card */}
+      {notice && (
+        <div
+          className={`px-4 py-3 rounded-xl border text-xs sm:text-sm font-medium flex items-center justify-between gap-3 ${
+            notice.type === 'success'
+              ? 'bg-white border-[#111113] text-[#111113]'
+              : 'bg-[#111113] border-[#111113] text-white'
+          }`}
+        >
+          <span>{notice.text}</span>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            className="cursor-pointer opacity-70 hover:opacity-100"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* GRAND OPENING LAUNCH DISCOUNT CONTROL CARD */}
+      <div className="bg-white border-2 border-[#111113] rounded-xl p-5 sm:p-6 space-y-5">
+        <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="flex items-center flex-wrap gap-2">
+              <Percent className="w-5 h-5 text-[#111113] shrink-0" />
+              <h2 className="text-base sm:text-lg font-bold text-[#111113]">
+                {lang === 'ar'
+                  ? 'خطة الافتتاح — خصم فعلي على كامل المنيو (سعر إطلاق خاص)'
+                  : 'Grand Opening Plan — Real Menu-Wide Discount (Special Launch Price)'}
+              </h2>
+              <span
+                className={`px-2.5 py-0.5 rounded-md text-xs font-bold ${
+                  launchDiscountOn
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-[#F4F4F5] text-[#52525B]'
+                }`}
+              >
+                {launchDiscountOn
+                  ? lang === 'ar'
+                    ? `مفعّل الآن (-${launchPctValue}%)`
+                    : `ACTIVE (-${launchPctValue}%)`
+                  : lang === 'ar'
+                  ? 'متوقف'
+                  : 'OFF'}
+              </span>
+            </div>
+            <p className="text-xs sm:text-sm text-[#5C5C62] leading-relaxed">
+              {lang === 'ar'
+                ? 'يُطبّق الخصم فعلياً على جميع أصناف المنيو (كوب قيشا، المشروبات، لقمتنا، والإضافات/الصلصات) في العرض والسلة وإجمالي الطلب والأدمن. إيقافه يعيد كل الأسعار لأصلها فوراً دون تعديل أسعار المنتجات المحفوظة.'
+                : 'Applies a real discount to every product and sauce across the menu, cart, submitted orders, and Admin. Turning it off immediately restores all original base prices without touching product records.'}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={launchDiscountOn}
+            disabled={toggling || saving}
+            onClick={() => void handleToggleLaunchDiscount()}
+            className={`inline-flex items-center gap-3 px-4 py-2.5 rounded-lg border text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60 ${
+              launchDiscountOn
+                ? 'bg-[#111113] text-white border-[#111113] hover:bg-[#27272A]'
+                : 'bg-[#FAFAFA] text-[#111113] border-[#D4D4D8] hover:border-[#111113]'
+            }`}
+          >
+            <span
+              className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
+                launchDiscountOn ? 'bg-emerald-500' : 'bg-[#D4D4D8]'
+              }`}
+            >
+              <span
+                className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${
+                  launchDiscountOn
+                    ? lang === 'ar'
+                      ? '-translate-x-4.5'
+                      : 'translate-x-4.5'
+                    : lang === 'ar'
+                    ? '-translate-x-1'
+                    : 'translate-x-1'
+                }`}
+              />
+            </span>
+            <span>
+              {toggling
+                ? '...'
+                : launchDiscountOn
+                ? lang === 'ar'
+                  ? 'خصم الافتتاح مفعّل — اضغط للإيقاف'
+                  : 'Launch Discount ON — Turn Off'
+                : lang === 'ar'
+                ? 'تفعيل خصم الافتتاح'
+                : 'Enable Launch Discount'}
+            </span>
+          </button>
+        </div>
+
+        <div className="pt-4 border-t border-[#F0F0F2] grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
+          <div className="lg:col-span-5 flex items-end gap-2.5">
+            <div className="flex-1 space-y-1.5">
+              <label className="text-xs font-bold text-[#111113]">
+                {lang === 'ar' ? 'نسبة خصم الافتتاح (%)' : 'Launch Discount Percentage (%)'}
+              </label>
+              <div className="relative">
+                <input
+                  type="number"
+                  min={1}
+                  max={90}
+                  step={1}
+                  dir="ltr"
+                  value={draft.launchDiscountPercent ?? DEFAULT_LAUNCH_DISCOUNT_PERCENT}
+                  onChange={(e) => {
+                    const v = clampDiscountPercent(e.target.value);
+                    setDraft((prev) => ({ ...prev, launchDiscountPercent: v }));
+                    setDirty(true);
+                  }}
+                  className="w-full px-3.5 py-2 text-sm font-mono-num font-bold bg-[#FAFAFA] border border-[#E6E6E8] rounded-lg focus:outline-none focus:bg-white focus:border-[#111113]"
+                />
+                <span className="absolute top-1/2 -translate-y-1/2 end-3 text-xs font-bold text-[#71717A]">
+                  %
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={toggling || saving}
+              onClick={() => void handleSaveLaunchPercent()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#111113] hover:bg-[#27272A] disabled:opacity-50 text-white text-xs sm:text-sm font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap h-[38px]"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>{lang === 'ar' ? 'حفظ النسبة' : 'Apply %'}</span>
+            </button>
+          </div>
+
+          <div className="lg:col-span-7 bg-[#FAFAFA] border border-[#E6E6E8] rounded-xl p-3.5 space-y-2 text-xs">
+            <div className="font-bold text-[#111113]">
+              {lang === 'ar'
+                ? 'معاينة الأسعار الحية (قبل ← بعد) + الولاء:'
+                : 'Live Price Preview (Before → After) & Loyalty:'}
+            </div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[#3F3F46]">
+              <span>
+                <strong>{lang === 'ar' ? 'كوب قيشا:' : 'Signature Cup:'}</strong>{' '}
+                {sigPreviewPrice.isDiscounted ? (
+                  <>
+                    <bdi dir="ltr" className="font-mono-num line-through text-[#71717A]">
+                      {formatSar(sigPreviewPrice.originalPrice)}
+                    </bdi>{' '}
+                    ←{' '}
+                    <bdi dir="ltr" className="font-mono-num font-bold text-emerald-700">
+                      {formatSar(sigPreviewPrice.finalPrice)}
+                    </bdi>{' '}
+                    {lang === 'ar' ? 'ر.س' : 'SAR'}
+                  </>
+                ) : (
+                  <bdi dir="ltr" className="font-mono-num font-bold text-[#111113]">
+                    {formatSar(sigPreviewPrice.finalPrice)} {lang === 'ar' ? 'ر.س' : 'SAR'}
+                  </bdi>
+                )}
+              </span>
+              <span>
+                <strong>{lang === 'ar' ? 'كركدية:' : 'Hibiscus:'}</strong>{' '}
+                {drinkPreviewPrice.isDiscounted ? (
+                  <>
+                    <bdi dir="ltr" className="font-mono-num line-through text-[#71717A]">
+                      {formatSar(drinkPreviewPrice.originalPrice)}
+                    </bdi>{' '}
+                    ←{' '}
+                    <bdi dir="ltr" className="font-mono-num font-bold text-emerald-700">
+                      {formatSar(drinkPreviewPrice.finalPrice)}
+                    </bdi>{' '}
+                    {lang === 'ar' ? 'ر.س' : 'SAR'}
+                  </>
+                ) : (
+                  <bdi dir="ltr" className="font-mono-num font-bold text-[#111113]">
+                    {formatSar(drinkPreviewPrice.finalPrice)} {lang === 'ar' ? 'ر.س' : 'SAR'}
+                  </bdi>
+                )}
+              </span>
+              <span>
+                <strong>{lang === 'ar' ? 'الصلصات:' : 'Sauces:'}</strong>{' '}
+                {saucePreviewPrice.isDiscounted ? (
+                  <>
+                    <bdi dir="ltr" className="font-mono-num line-through text-[#71717A]">
+                      {formatSar(saucePreviewPrice.originalPrice)}
+                    </bdi>{' '}
+                    ←{' '}
+                    <bdi dir="ltr" className="font-mono-num font-bold text-emerald-700">
+                      {formatSar(saucePreviewPrice.finalPrice)}
+                    </bdi>{' '}
+                    {lang === 'ar' ? 'ر.س' : 'SAR'}
+                  </>
+                ) : (
+                  <bdi dir="ltr" className="font-mono-num font-bold text-[#111113]">
+                    {formatSar(saucePreviewPrice.finalPrice)} {lang === 'ar' ? 'ر.س' : 'SAR'}
+                  </bdi>
+                )}
+              </span>
+            </div>
+            <div className="text-[11px] text-[#52525B]">
+              {lang === 'ar'
+                ? `الولاء (5 + 1 مجاناً): خصم الكوب المجاني يُحسب بسعر الكوب الفعلي بعد الخصم (${formatSar(sigPreviewPrice.finalPrice)} ر.س). اسم الحملة: «${LAUNCH_CAMPAIGN_LABEL.ar}».`
+                : `Loyalty (5 + 1 Free): free cup discount uses the effective discounted cup price (${formatSar(sigPreviewPrice.finalPrice)} SAR). Campaign label: "${LAUNCH_CAMPAIGN_LABEL.en}".`}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* FUTURE "ثبّتناه" ("WE KEPT IT") PERMANENT 24 SAR SIGNATURE CUP MODE CARD */}
+      <div className="bg-white border border-[#E6E6E8] rounded-xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="flex items-center flex-wrap gap-2">
+              <Lock className="w-4 h-4 text-[#111113] shrink-0" />
+              <h2 className="text-base font-bold text-[#111113]">
+                {lang === 'ar'
+                  ? 'وضع «ثبّتناه» (للمستقبل — تثبيت سعر كوب قيشا 24 ر.س دائماً)'
+                  : '"We Kept It" Mode (Future — Lock Signature Cup at 24 SAR Permanently)'}
+              </h2>
+              <span
+                className={`px-2.5 py-0.5 rounded-md text-xs font-bold ${
+                  keptModeOn ? 'bg-[#111113] text-white' : 'bg-[#F4F4F5] text-[#52525B]'
+                }`}
+              >
+                {keptModeOn
+                  ? lang === 'ar'
+                    ? 'مفعّل الآن'
+                    : 'ACTIVE'
+                  : lang === 'ar'
+                  ? 'مطفأ — جاهز للتفعيل لاحقاً'
+                  : 'OFF — Ready for later'}
+              </span>
+            </div>
+            <p className="text-xs sm:text-sm text-[#5C5C62] leading-relaxed">
+              {lang === 'ar'
+                ? 'عند تفعيله لاحقاً: يثبّت سعر كوب قيشا السيقنتشر عند 24 ر.س كسعر دائم (ويوقف خصم الافتتاح المؤقت تلقائياً)، ويعرض في الشريط المتحرك أعلى الصفحة:'
+                : 'When activated later: permanently fixes Signature Cup at 24 SAR (auto-disabling the temporary launch discount) and displays in the top moving ticker:'}
+            </p>
+            <div className="inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-lg bg-[#111113] text-white text-xs font-semibold">
+              <bdi dir="ltr">{KEPT_CAMPAIGN_TAGLINE.en}</bdi>
+              <span className="text-[#E8C98F]">·</span>
+              <span>{KEPT_CAMPAIGN_TAGLINE.ar}</span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={keptModeOn}
+            disabled={toggling || saving}
+            onClick={() => void handleToggleKeptMode()}
+            className={`inline-flex items-center gap-3 px-4 py-2.5 rounded-lg border text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60 ${
+              keptModeOn
+                ? 'bg-[#111113] text-white border-[#111113] hover:bg-[#27272A]'
+                : 'bg-[#FAFAFA] text-[#111113] border-[#D4D4D8] hover:border-[#111113]'
+            }`}
+          >
+            <span
+              className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
+                keptModeOn ? 'bg-emerald-500' : 'bg-[#D4D4D8]'
+              }`}
+            >
+              <span
+                className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${
+                  keptModeOn
+                    ? lang === 'ar'
+                      ? '-translate-x-4.5'
+                      : 'translate-x-4.5'
+                    : lang === 'ar'
+                    ? '-translate-x-1'
+                    : 'translate-x-1'
+                }`}
+              />
+            </span>
+            <span>
+              {toggling
+                ? '...'
+                : keptModeOn
+                ? lang === 'ar'
+                  ? 'وضع «ثبّتناه» مفعّل — اضغط للإيقاف'
+                  : '"We Kept It" ON — Turn Off'
+                : lang === 'ar'
+                ? 'تفعيل وضع «ثبّتناه»'
+                : 'Enable "We Kept It"'}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {/* Master Control Header Card (Future Slides Board & Ticker Settings) */}
       <div className="bg-white border border-[#E6E6E8] rounded-xl p-5 sm:p-6 space-y-5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1">
@@ -365,14 +743,14 @@ export function AdminPromoPanel({
               <Megaphone className="w-5 h-5 text-[#111113] shrink-0" />
               <h2 className="text-base sm:text-lg font-bold text-[#111113]">
                 {lang === 'ar'
-                  ? 'لوحة الإعلانات وعروض الافتتاح'
-                  : 'Announcements & Promotional Board'}
+                  ? 'إعدادات الشريط المتحرك ولوحة الإعلانات (محفوظة للمستقبل)'
+                  : 'Moving Ticker & Saved Offer Slides (Reserved for Future)'}
               </h2>
             </div>
             <p className="text-xs sm:text-sm text-[#5C5C62] leading-relaxed">
               {lang === 'ar'
-                ? 'فعّل أو أقفل لوحة العروض في المنيو بضغطة واحدة، وأضف عروض الافتتاح أو الخصومات بصورة وألوان احترافية.'
-                : 'Turn the customer promotional board on or off with one tap, and customize grand opening offers or seasonal specials.'}
+                ? 'في هذه المرحلة يظهر للعميل الشريط المتحرك أعلى الصفحة فقط، بينما لوحة الشرائح مخفية عن المنيو ومحفوظة هنا لإعادة استخدامها مستقبلاً (مثل Pop-up).'
+                : 'Customers currently see only the top moving ticker bar. The slide showcase board is hidden from the customer menu and preserved here for future reuse (e.g. Pop-up).'}
             </p>
           </div>
 
@@ -411,11 +789,11 @@ export function AdminPromoPanel({
                   ? '...'
                   : draft.enabled
                   ? lang === 'ar'
-                    ? 'الإعلانات مفعّلة — اضغط للإيقاف'
-                    : 'Board Active — Turn Off'
+                    ? 'الشريط العام مفعّل — اضغط للإيقاف'
+                    : 'General Ticker ON — Turn Off'
                   : lang === 'ar'
-                  ? 'الإعلانات مقفلة — اضغط للتفعيل'
-                  : 'Board Off — Turn On'}
+                  ? 'الشريط العام مقفل — اضغط للتفعيل'
+                  : 'General Ticker OFF — Turn On'}
               </span>
             </button>
 
@@ -487,25 +865,6 @@ export function AdminPromoPanel({
             </select>
           </label>
         </div>
-
-        {notice && (
-          <div
-            className={`px-4 py-3 rounded-lg border text-xs sm:text-sm font-medium flex items-center justify-between gap-3 ${
-              notice.type === 'success'
-                ? 'bg-[#FAFAFA] border-[#111113] text-[#111113]'
-                : 'bg-[#111113] border-[#111113] text-white'
-            }`}
-          >
-            <span>{notice.text}</span>
-            <button
-              type="button"
-              onClick={() => setNotice(null)}
-              className="cursor-pointer opacity-70 hover:opacity-100"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        )}
       </div>
 
       {/* Moving Ticker Banner Settings Card */}
@@ -538,18 +897,11 @@ export function AdminPromoPanel({
               <span>{lang === 'ar' ? 'إظهار البانر المتحرك' : 'Show Moving Banner'}</span>
             </label>
 
-            <label className="inline-flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={draft.showShowcaseBoard !== false}
-                onChange={(e) => {
-                  setDraft((prev) => ({ ...prev, showShowcaseBoard: e.target.checked }));
-                  setDirty(true);
-                }}
-                className="w-4 h-4 accent-[#111113] rounded cursor-pointer"
-              />
-              <span>{lang === 'ar' ? 'إظهار لوحة العروض الكبيرة' : 'Show Showcase Board'}</span>
-            </label>
+            <span className="px-2.5 py-1 rounded-md bg-[#F4F4F5] text-[#52525B] text-[11px] font-semibold">
+              {lang === 'ar'
+                ? 'لوحة الشرائح: مخفية عن العميل حالياً (محفوظة للمستقبل)'
+                : 'Slides Board: Hidden from customers (saved for future)'}
+            </span>
           </div>
         </div>
 

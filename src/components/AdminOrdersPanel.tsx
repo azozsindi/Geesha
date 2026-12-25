@@ -24,6 +24,7 @@ import {
   formatFoodSizeLabel,
   getRiyadhDayKey,
 } from '../lib/formatters';
+import { LAUNCH_CAMPAIGN_LABEL, formatSar } from '../lib/pricing';
 
 function buildWhatsAppReadyHref(order: CustomerOrder, lang: Language): string | null {
   const digits = (order.customerPhone || '').replace(/\D/g, '');
@@ -441,16 +442,35 @@ export function AdminOrdersPanel({
                     </div>
 
                     <div className="text-end shrink-0">
-                      <div className="font-mono-num text-xl font-bold text-[#111113] inline-flex items-center gap-1.5">
-                        <span>{order.totalAmount}</span>
-                        <SaudiRiyalSymbol className="h-[0.75em] w-auto text-[#5C5C62]" />
+                      <div className="font-mono-num text-xl font-bold text-[#111113] inline-flex items-baseline gap-1.5">
+                        {order.subtotalBeforeDiscount !== undefined &&
+                          order.subtotalBeforeDiscount > order.totalAmount && (
+                            <span className="text-xs font-semibold text-[#71717A] line-through">
+                              {formatSar(order.subtotalBeforeDiscount)}
+                            </span>
+                          )}
+                        <span className="inline-flex items-center gap-1">
+                          <span>{formatSar(order.totalAmount)}</span>
+                          <SaudiRiyalSymbol className="h-[0.75em] w-auto text-[#5C5C62]" />
+                        </span>
                       </div>
                     </div>
                   </div>
 
-                  {/* Loyalty Reward & Stamps Status */}
-                  {(order.loyaltyMemberPhone || (order.loyaltyRedeemedFreeCups ?? 0) > 0) && (
+                  {/* Launch Discount & Loyalty Reward Badges */}
+                  {((order.launchDiscountAmount ?? 0) > 0 ||
+                    order.loyaltyMemberPhone ||
+                    (order.loyaltyRedeemedFreeCups ?? 0) > 0) && (
                     <div className="flex flex-wrap items-center gap-2">
+                      {(order.launchDiscountAmount ?? 0) > 0 && (
+                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border bg-[#FAFAFA] text-[#111113] border-[#E6E6E8]">
+                          <span>
+                            {lang === 'ar'
+                              ? `${order.launchCampaignLabelAr || LAUNCH_CAMPAIGN_LABEL.ar} (-${order.launchDiscountPercent ?? 20}%): -${formatSar(order.launchDiscountAmount ?? 0)} ر.س`
+                              : `${order.launchCampaignLabelEn || LAUNCH_CAMPAIGN_LABEL.en} (-${order.launchDiscountPercent ?? 20}%): -${formatSar(order.launchDiscountAmount ?? 0)} SAR`}
+                          </span>
+                        </div>
+                      )}
                       {(order.loyaltyRedeemedFreeCups ?? 0) > 0 && (
                         <div
                           className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border ${
@@ -462,8 +482,8 @@ export function AdminOrdersPanel({
                           <Gift className="w-3.5 h-3.5 shrink-0" />
                           <span>
                             {lang === 'ar'
-                              ? `مكافأة ولاء: كوب قيشا مجاني (-${order.loyaltyDiscountAmount ?? 0} ر.س)`
-                              : `Loyalty Reward: Free Signature Cup (-${order.loyaltyDiscountAmount ?? 0} SAR)`}
+                              ? `مكافأة ولاء: كوب قيشا مجاني (-${formatSar(order.loyaltyDiscountAmount ?? 0)} ر.س)`
+                              : `Loyalty Reward: Free Signature Cup (-${formatSar(order.loyaltyDiscountAmount ?? 0)} SAR)`}
                             {order.loyaltyFreeCupRefunded
                               ? lang === 'ar'
                                 ? ' · تم استرجاعه'
@@ -599,9 +619,17 @@ export function AdminOrdersPanel({
                             )}
                           </div>
 
-                          <div className="font-mono-num text-xs font-bold text-[#111113] shrink-0 mt-0.5 inline-flex items-center gap-1">
-                            <span>{line.lineTotal}</span>
-                            <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
+                          <div className="font-mono-num text-xs font-bold text-[#111113] shrink-0 mt-0.5 inline-flex items-baseline gap-1.5">
+                            {line.originalLineTotal !== undefined &&
+                              line.originalLineTotal > line.lineTotal && (
+                                <span className="text-[11px] font-medium text-[#71717A] line-through">
+                                  {formatSar(line.originalLineTotal)}
+                                </span>
+                              )}
+                            <span className="inline-flex items-center gap-1">
+                              <span>{formatSar(line.lineTotal)}</span>
+                              <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
+                            </span>
                           </div>
                         </div>
                       );

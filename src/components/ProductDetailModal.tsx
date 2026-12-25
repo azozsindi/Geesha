@@ -7,6 +7,7 @@ import type {
   MenuModifier,
   MenuProduct,
   OrderItemSize,
+  PromoBoardConfig,
 } from '../types/menu';
 import { t } from '../i18n/translations';
 import {
@@ -28,6 +29,13 @@ import {
   formatMenuDescription,
   formatProductPortion,
 } from '../lib/formatters';
+import {
+  LAUNCH_CAMPAIGN_LABEL,
+  SIGNATURE_PRODUCT_ID,
+  formatSar,
+  resolveItemPricing,
+  roundSar,
+} from '../lib/pricing';
 
 interface ProductDetailModalProps {
   product: MenuProduct | null;
@@ -35,6 +43,7 @@ interface ProductDetailModalProps {
   products?: MenuProduct[];
   modifiers: MenuModifier[];
   defaultToppingPrice: number;
+  promoBoard?: PromoBoardConfig | null;
   lang: Language;
   orderingEnabled?: boolean;
   initialCupId?: string;
@@ -49,6 +58,7 @@ export function ProductDetailModal({
   products = [],
   modifiers,
   defaultToppingPrice,
+  promoBoard = null,
   lang,
   orderingEnabled = true,
   initialCupId,
@@ -165,19 +175,39 @@ export function ProductDetailModal({
     });
   };
 
-  const basePrice = hasDualSize
+  const isSigProduct = product.id === SIGNATURE_PRODUCT_ID;
+  const smallPriceInfo = resolveItemPricing(product.price ?? 0, promoBoard, {
+    isSignatureCup: isSigProduct,
+  });
+  const largePriceInfo = resolveItemPricing(product.largePrice ?? product.price ?? 0, promoBoard, {
+    isSignatureCup: isSigProduct,
+  });
+  const activeBasePriceInfo = hasDualSize
     ? selectedSize === 'large'
-      ? product.largePrice ?? product.price ?? 0
-      : product.price ?? 0
-    : product.price ?? 0;
+      ? largePriceInfo
+      : smallPriceInfo
+    : smallPriceInfo;
+  const defaultSaucePriceInfo = resolveItemPricing(defaultToppingPrice, promoBoard);
 
   const chosenSauces = toppings.filter((m) => selectedSauceIds.includes(m.id));
-  const saucesTotal = chosenSauces.reduce(
-    (sum, s) => sum + (s.price ?? defaultToppingPrice),
-    0
+  const saucesFinalTotal = roundSar(
+    chosenSauces.reduce(
+      (sum, s) => sum + resolveItemPricing(s.price ?? defaultToppingPrice, promoBoard).finalPrice,
+      0
+    )
   );
-  const unitPrice = Number((basePrice + saucesTotal).toFixed(2));
-  const totalPrice = Number((unitPrice * quantity).toFixed(2));
+  const saucesOriginalTotal = roundSar(
+    chosenSauces.reduce(
+      (sum, s) =>
+        sum + resolveItemPricing(s.price ?? defaultToppingPrice, promoBoard).originalPrice,
+      0
+    )
+  );
+  const unitPrice = roundSar(activeBasePriceInfo.finalPrice + saucesFinalTotal);
+  const originalUnitPrice = roundSar(activeBasePriceInfo.originalPrice + saucesOriginalTotal);
+  const totalPrice = roundSar(unitPrice * quantity);
+  const originalTotalPrice = roundSar(originalUnitPrice * quantity);
+  const hasLineDiscount = originalTotalPrice > totalPrice;
 
   const canOrder = orderingEnabled && Boolean(onAddToCart) && product.available && product.price !== null;
 
@@ -227,14 +257,19 @@ export function ProductDetailModal({
         : null,
       extraSauces:
         chosenSauces.length > 0
-          ? chosenSauces.map((s) => ({
-              id: s.id,
-              nameAr: formatDisplayName(s.nameAr),
-              nameEn: formatDisplayName(s.nameEn),
-              price: s.price ?? defaultToppingPrice,
-            }))
+          ? chosenSauces.map((s) => {
+              const sp = resolveItemPricing(s.price ?? defaultToppingPrice, promoBoard);
+              return {
+                id: s.id,
+                nameAr: formatDisplayName(s.nameAr),
+                nameEn: formatDisplayName(s.nameEn),
+                price: sp.finalPrice,
+                originalPrice: sp.originalPrice,
+              };
+            })
           : undefined,
       unitPrice,
+      originalUnitPrice,
       quantity,
     });
     onClose();
@@ -353,12 +388,31 @@ export function ProductDetailModal({
             </div>
 
             {!hasDualSize && (
-              <div className="shrink-0 text-end">
+              <div className="shrink-0 text-end space-y-1">
                 {product.price !== null ? (
-                  <div className="font-mono-num text-2xl font-bold text-[#111113] inline-flex items-center gap-1.5">
-                    <bdi dir="ltr">{product.price}</bdi>
-                    <SaudiRiyalSymbol className="h-[0.75em] w-auto text-[#5C5C62]" />
-                  </div>
+                  <>
+                    <div className="font-mono-num text-2xl font-bold text-[#111113] inline-flex items-baseline justify-end gap-2 flex-wrap">
+                      {smallPriceInfo.isDiscounted && (
+                        <bdi
+                          dir="ltr"
+                          className="text-sm font-semibold text-[#71717A] line-through decoration-[#71717A]"
+                        >
+                          {formatSar(smallPriceInfo.originalPrice)}
+                        </bdi>
+                      )}
+                      <span className="inline-flex items-center gap-1.5">
+                        <bdi dir="ltr">{formatSar(smallPriceInfo.finalPrice)}</bdi>
+                        <SaudiRiyalSymbol className="h-[0.75em] w-auto text-[#5C5C62]" />
+                      </span>
+                    </div>
+                    {smallPriceInfo.isDiscounted && (
+                      <div className="text-[11px] font-bold text-emerald-700">
+                        {lang === 'ar'
+                          ? `${LAUNCH_CAMPAIGN_LABEL.ar} (-${smallPriceInfo.discountPercent}%)`
+                          : `${LAUNCH_CAMPAIGN_LABEL.en} (-${smallPriceInfo.discountPercent}%)`}
+                      </div>
+                    )}
+                  </>
                 ) : (
                   <div className="text-xs font-semibold text-[#5C5C62]">
                     {t(lang, 'priceAtCounter')}
@@ -371,8 +425,17 @@ export function ProductDetailModal({
           {/* Dual Size Selection (Small / Large) */}
           {hasDualSize && (
             <div className="space-y-2">
-              <div className="text-xs font-bold text-[#111113]">
-                {lang === 'ar' ? 'اختر الحجم' : 'Choose Size'}
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-bold text-[#111113]">
+                  {lang === 'ar' ? 'اختر الحجم' : 'Choose Size'}
+                </div>
+                {smallPriceInfo.isDiscounted && (
+                  <span className="text-[11px] font-bold text-emerald-700">
+                    {lang === 'ar'
+                      ? `${LAUNCH_CAMPAIGN_LABEL.ar} (-${smallPriceInfo.discountPercent}%)`
+                      : `${LAUNCH_CAMPAIGN_LABEL.en} (-${smallPriceInfo.discountPercent}%)`}
+                  </span>
+                )}
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <button
@@ -392,13 +455,25 @@ export function ProductDetailModal({
                     <span className="font-semibold">{lang === 'ar' ? 'صغير' : 'Small'}</span>
                     <span className="opacity-85">({smallPortionLabel})</span>
                   </div>
-                  <div className="font-mono-num text-xl font-bold mt-1 inline-flex items-center gap-1.5">
-                    <bdi dir="ltr">{product.price}</bdi>
-                    <SaudiRiyalSymbol
-                      className={`h-[0.75em] w-auto ${
-                        selectedSize === 'small' ? 'text-white/85' : 'text-[#5C5C62]'
-                      }`}
-                    />
+                  <div className="font-mono-num text-xl font-bold mt-1 inline-flex items-baseline gap-1.5 flex-wrap">
+                    {smallPriceInfo.isDiscounted && (
+                      <bdi
+                        dir="ltr"
+                        className={`text-xs font-semibold line-through ${
+                          selectedSize === 'small' ? 'text-white/60' : 'text-[#71717A]'
+                        }`}
+                      >
+                        {formatSar(smallPriceInfo.originalPrice)}
+                      </bdi>
+                    )}
+                    <span className="inline-flex items-center gap-1">
+                      <bdi dir="ltr">{formatSar(smallPriceInfo.finalPrice)}</bdi>
+                      <SaudiRiyalSymbol
+                        className={`h-[0.75em] w-auto ${
+                          selectedSize === 'small' ? 'text-white/85' : 'text-[#5C5C62]'
+                        }`}
+                      />
+                    </span>
                   </div>
                 </button>
 
@@ -419,13 +494,25 @@ export function ProductDetailModal({
                     <span className="font-semibold">{lang === 'ar' ? 'كبير' : 'Large'}</span>
                     <span className="opacity-85">({largePortionLabel})</span>
                   </div>
-                  <div className="font-mono-num text-xl font-bold mt-1 inline-flex items-center gap-1.5">
-                    <bdi dir="ltr">{product.largePrice}</bdi>
-                    <SaudiRiyalSymbol
-                      className={`h-[0.75em] w-auto ${
-                        selectedSize === 'large' ? 'text-white/85' : 'text-[#5C5C62]'
-                      }`}
-                    />
+                  <div className="font-mono-num text-xl font-bold mt-1 inline-flex items-baseline gap-1.5 flex-wrap">
+                    {largePriceInfo.isDiscounted && (
+                      <bdi
+                        dir="ltr"
+                        className={`text-xs font-semibold line-through ${
+                          selectedSize === 'large' ? 'text-white/60' : 'text-[#71717A]'
+                        }`}
+                      >
+                        {formatSar(largePriceInfo.originalPrice)}
+                      </bdi>
+                    )}
+                    <span className="inline-flex items-center gap-1">
+                      <bdi dir="ltr">{formatSar(largePriceInfo.finalPrice)}</bdi>
+                      <SaudiRiyalSymbol
+                        className={`h-[0.75em] w-auto ${
+                          selectedSize === 'large' ? 'text-white/85' : 'text-[#5C5C62]'
+                        }`}
+                      />
+                    </span>
                   </div>
                 </button>
               </div>
@@ -603,16 +690,26 @@ export function ProductDetailModal({
                 <h3 className="text-sm font-bold text-[#111113]">
                   {lang === 'ar' ? 'إضافة علب صلصات (اختياري)' : 'Add Extra Sauce Cups (Optional)'}
                 </h3>
-                <span className="text-[11px] font-medium text-[#71717A] inline-flex items-center gap-1">
-                  <bdi dir="ltr" className="font-mono-num">
-                    +{defaultToppingPrice}
-                  </bdi>
-                  <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
+                <span className="text-[11px] font-medium text-[#71717A] inline-flex items-center gap-1.5">
+                  {defaultSaucePriceInfo.isDiscounted && (
+                    <bdi dir="ltr" className="font-mono-num line-through opacity-75">
+                      +{formatSar(defaultSaucePriceInfo.originalPrice)}
+                    </bdi>
+                  )}
+                  <span className="inline-flex items-center gap-1 font-semibold text-[#111113]">
+                    <bdi dir="ltr" className="font-mono-num">
+                      +{formatSar(defaultSaucePriceInfo.finalPrice)}
+                    </bdi>
+                    <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
+                  </span>
                 </span>
               </div>
               <div className="space-y-2">
                 {toppings.map((mod) => {
-                  const topPrice = mod.price ?? defaultToppingPrice;
+                  const saucePriceInfo = resolveItemPricing(
+                    mod.price ?? defaultToppingPrice,
+                    promoBoard
+                  );
                   const ingredients = SAUCE_INGREDIENTS_META[mod.id];
                   const sauceAllergen = SAUCE_ALLERGENS_META[mod.id];
                   const active = selectedSauceIds.includes(mod.id);
@@ -653,9 +750,21 @@ export function ProductDetailModal({
                         )}
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
-                        <span className="font-mono-num text-xs font-semibold inline-flex items-center gap-1">
-                          <bdi dir="ltr">+{topPrice}</bdi>
-                          <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
+                        <span className="font-mono-num text-xs font-semibold inline-flex items-baseline gap-1">
+                          {saucePriceInfo.isDiscounted && (
+                            <bdi
+                              dir="ltr"
+                              className={`text-[11px] line-through ${
+                                active ? 'text-white/60' : 'text-[#71717A]'
+                              }`}
+                            >
+                              {formatSar(saucePriceInfo.originalPrice)}
+                            </bdi>
+                          )}
+                          <span className="inline-flex items-center gap-0.5">
+                            <bdi dir="ltr">+{formatSar(saucePriceInfo.finalPrice)}</bdi>
+                            <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
+                          </span>
                         </span>
                         <span
                           className={`w-5 h-5 rounded border flex items-center justify-center ${
@@ -705,13 +814,20 @@ export function ProductDetailModal({
                 className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#111113] text-white text-sm font-bold rounded-lg hover:bg-[#27272A] transition-colors cursor-pointer whitespace-nowrap"
               >
                 <ShoppingBag className="w-4 h-4 shrink-0" />
-                <span className="inline-flex items-center gap-1.5">
+                <span className="inline-flex items-baseline gap-1.5">
                   <span>{lang === 'ar' ? 'إضافة للطلب' : 'Add to Order'}</span>
                   <span aria-hidden="true">·</span>
-                  <bdi dir="ltr" className="font-mono-num">
-                    {totalPrice}
-                  </bdi>
-                  <SaudiRiyalSymbol className="h-[0.92em] w-auto" />
+                  {hasLineDiscount && (
+                    <bdi dir="ltr" className="font-mono-num text-xs text-white/60 line-through">
+                      {formatSar(originalTotalPrice)}
+                    </bdi>
+                  )}
+                  <span className="inline-flex items-center gap-1">
+                    <bdi dir="ltr" className="font-mono-num">
+                      {formatSar(totalPrice)}
+                    </bdi>
+                    <SaudiRiyalSymbol className="h-[0.92em] w-auto" />
+                  </span>
                 </span>
               </button>
             </>

@@ -31,6 +31,15 @@ import {
   type PromoTickerSpeed,
 } from '../src/types/menu.ts';
 import {
+  DEFAULT_KEPT_SIGNATURE_PRICE,
+  DEFAULT_LAUNCH_DISCOUNT_PERCENT,
+  LAUNCH_CAMPAIGN_LABEL,
+  clampDiscountPercent,
+  getActiveLaunchDiscountPercent,
+  resolveItemPricing,
+  roundSar,
+} from '../src/lib/pricing.ts';
+import {
   isRemoteStoreConfigured,
   remoteStoreGetJson,
   remoteStoreSetJson,
@@ -76,6 +85,7 @@ interface MenuStore {
   publishedModifiers: MenuModifier[];
   settings: MenuSettings;
   dailySpecialSeeded?: boolean;
+  launchPlanMigrated?: boolean;
 }
 
 interface AuthedRequest extends Request {
@@ -985,6 +995,62 @@ function normalizeCatalogStore(store: MenuStore): boolean {
   cleanModifiers(store.modifiers);
   cleanModifiers(store.publishedModifiers);
   cleanSettings(store.settings);
+
+  // One-time Grand Opening Launch Plan migration:
+  // - Signature Cup base price 24 -> 30 SAR (with 20% launch discount => 24 SAR)
+  // - Enable real 20% launch discount across entire menu, hide showcase board, keep ticker ON, prepare "ثبّتناه" OFF
+  if (!store.launchPlanMigrated) {
+    const upgradeSigPrice = (list: MenuProduct[]) => {
+      for (const p of list) {
+        if (p.id === LOYALTY_SIGNATURE_PRODUCT_ID && p.price === 24) {
+          p.price = 30;
+        }
+      }
+    };
+    upgradeSigPrice(store.products);
+    upgradeSigPrice(store.publishedProducts);
+
+    const basePromo = store.settings.promoBoard ?? buildDefaultPromoBoard();
+    store.settings = {
+      ...store.settings,
+      publishedVersion: (store.settings.publishedVersion || 1) + 1,
+      promoBoard: {
+        ...basePromo,
+        enabled: true,
+        showShowcaseBoard: false,
+        tickerEnabled: true,
+        tickerTextAr:
+          'سعر إطلاق خاص — خصم 20% بمناسبة الافتتاح على كامل المنيو · كوب قيشا 24 ر.س بدلاً من 30 ر.س · اشترِ 5 أكواب والسادس مجاناً',
+        tickerTextEn:
+          'Special Launch Price — 20% off the entire menu for our grand opening · Signature Cup 24 SAR (was 30 SAR) · Buy 5 Cups, Get the 6th FREE',
+        launchDiscountEnabled: true,
+        launchDiscountPercent: DEFAULT_LAUNCH_DISCOUNT_PERCENT,
+        keptPriceModeEnabled: false,
+        keptSignaturePrice: DEFAULT_KEPT_SIGNATURE_PRICE,
+      },
+    };
+    store.launchPlanMigrated = true;
+    changed = true;
+  } else if (store.settings.promoBoard) {
+    const pb = store.settings.promoBoard;
+    if (pb.launchDiscountPercent === undefined) {
+      pb.launchDiscountPercent = DEFAULT_LAUNCH_DISCOUNT_PERCENT;
+      changed = true;
+    }
+    if (pb.keptSignaturePrice === undefined) {
+      pb.keptSignaturePrice = DEFAULT_KEPT_SIGNATURE_PRICE;
+      changed = true;
+    }
+    if (pb.keptPriceModeEnabled === undefined) {
+      pb.keptPriceModeEnabled = false;
+      changed = true;
+    }
+    if (pb.launchDiscountEnabled === undefined) {
+      pb.launchDiscountEnabled = false;
+      changed = true;
+    }
+  }
+
   return changed;
 }
 
@@ -2068,10 +2134,36 @@ export function createApiApp(): Express {
             ? (req.body.tickerSpeed as PromoTickerSpeed)
             : 'normal';
 
+        const prevPromo = store.settings.promoBoard;
+        const keptPriceModeEnabled =
+          req.body?.keptPriceModeEnabled !== undefined
+            ? Boolean(req.body.keptPriceModeEnabled)
+            : Boolean(prevPromo?.keptPriceModeEnabled);
+        const requestedLaunchEnabled =
+          req.body?.launchDiscountEnabled !== undefined
+            ? Boolean(req.body.launchDiscountEnabled)
+            : Boolean(prevPromo?.launchDiscountEnabled);
+        // Never allow temporary launch discount to double-stack on top of permanent "ثبّتناه" mode
+        const launchDiscountEnabled = keptPriceModeEnabled ? false : requestedLaunchEnabled;
+        const launchDiscountPercent = clampDiscountPercent(
+          req.body?.launchDiscountPercent ??
+            prevPromo?.launchDiscountPercent ??
+            DEFAULT_LAUNCH_DISCOUNT_PERCENT
+        );
+        const rawKeptSigPrice = Number(
+          req.body?.keptSignaturePrice ??
+            prevPromo?.keptSignaturePrice ??
+            DEFAULT_KEPT_SIGNATURE_PRICE
+        );
+        const keptSignaturePrice =
+          Number.isFinite(rawKeptSigPrice) && rawKeptSigPrice > 0 && rawKeptSigPrice <= 1000
+            ? roundSar(rawKeptSigPrice)
+            : DEFAULT_KEPT_SIGNATURE_PRICE;
+
         const nextPromoBoard: PromoBoardConfig = {
           enabled: rawEnabled,
           showShowcaseBoard:
-            req.body?.showShowcaseBoard !== undefined ? Boolean(req.body.showShowcaseBoard) : true,
+            req.body?.showShowcaseBoard !== undefined ? Boolean(req.body.showShowcaseBoard) : false,
           tickerEnabled:
             req.body?.tickerEnabled !== undefined ? Boolean(req.body.tickerEnabled) : true,
           tickerTextAr: clampString(req.body?.tickerTextAr, 360),
@@ -2079,10 +2171,15 @@ export function createApiApp(): Express {
           tickerSpeed,
           autoRotateSec: safeRotate,
           slides: sanitizedSlides,
+          launchDiscountEnabled,
+          launchDiscountPercent,
+          keptPriceModeEnabled,
+          keptSignaturePrice,
         };
 
         store.settings = {
           ...store.settings,
+          publishedVersion: (store.settings.publishedVersion || 1) + 1,
           promoBoard: nextPromoBoard,
           updatedBy: adminId,
           updatedAt: now,
@@ -2360,6 +2457,8 @@ export function createApiApp(): Express {
       (m) => m.active && m.isApproved
     );
     const defaultToppingPrice = menuStore.settings.defaultToppingPrice ?? 3;
+    const activePromoBoard = menuStore.settings.promoBoard;
+    const activeLaunchPct = getActiveLaunchDiscountPercent(activePromoBoard);
 
     const validatedLines: OrderLineItem[] = [];
 
@@ -2384,7 +2483,8 @@ export function createApiApp(): Express {
           res.status(400).json({ error: 'ITEM_UNAVAILABLE' });
           return;
         }
-        const unitPrice = sauce.price ?? defaultToppingPrice;
+        const rawUnitPrice = sauce.price ?? defaultToppingPrice;
+        const priced = resolveItemPricing(rawUnitPrice, activePromoBoard);
         validatedLines.push({
           lineId: generateSafeId('line'),
           kind: 'sauce',
@@ -2393,9 +2493,11 @@ export function createApiApp(): Express {
           nameEn: sauce.nameEn,
           size: 'standard',
           sizeLabel: '60 ml',
-          unitPrice,
+          unitPrice: priced.finalPrice,
+          originalUnitPrice: priced.originalPrice,
           quantity: rawQty,
-          lineTotal: Number((unitPrice * rawQty).toFixed(2)),
+          lineTotal: roundSar(priced.finalPrice * rawQty),
+          originalLineTotal: roundSar(priced.originalPrice * rawQty),
         });
         continue;
       }
@@ -2449,7 +2551,8 @@ export function createApiApp(): Express {
       // Resolve optional cup/bowl choices (e.g. Signature Cup) strictly from published modifiers
       let cupChoice: { id: string; nameAr: string; nameEn: string } | null = null;
       let bowlChoice: { id: string; nameAr: string; nameEn: string } | null = null;
-      let extraUnitPrice = 0;
+      let extraFinalPrice = 0;
+      let extraOriginalPrice = 0;
 
       if (typeof entry.cupModifierId === 'string' && entry.cupModifierId.trim()) {
         const cupMod = publishedModifiers.find(
@@ -2460,7 +2563,9 @@ export function createApiApp(): Express {
         );
         if (cupMod) {
           cupChoice = { id: cupMod.id, nameAr: cupMod.nameAr, nameEn: cupMod.nameEn };
-          extraUnitPrice += cupMod.price ?? 0;
+          const modPriced = resolveItemPricing(cupMod.price ?? 0, activePromoBoard);
+          extraFinalPrice += modPriced.finalPrice;
+          extraOriginalPrice += modPriced.originalPrice;
         }
       }
 
@@ -2473,7 +2578,9 @@ export function createApiApp(): Express {
         );
         if (bowlMod) {
           bowlChoice = { id: bowlMod.id, nameAr: bowlMod.nameAr, nameEn: bowlMod.nameEn };
-          extraUnitPrice += bowlMod.price ?? 0;
+          const modPriced = resolveItemPricing(bowlMod.price ?? 0, activePromoBoard);
+          extraFinalPrice += modPriced.finalPrice;
+          extraOriginalPrice += modPriced.originalPrice;
         }
       }
 
@@ -2490,19 +2597,26 @@ export function createApiApp(): Express {
         for (const sId of uniqueIds) {
           const sauceMod = publishedModifiers.find((m) => m.id === sId && m.type === 'topping');
           if (sauceMod) {
-            const sPrice = sauceMod.price ?? defaultToppingPrice;
+            const rawSPrice = sauceMod.price ?? defaultToppingPrice;
+            const sPriced = resolveItemPricing(rawSPrice, activePromoBoard);
             extraSauces.push({
               id: sauceMod.id,
               nameAr: sauceMod.nameAr,
               nameEn: sauceMod.nameEn,
-              price: sPrice,
+              price: sPriced.finalPrice,
+              originalPrice: sPriced.originalPrice,
             });
-            extraUnitPrice += sPrice;
+            extraFinalPrice += sPriced.finalPrice;
+            extraOriginalPrice += sPriced.originalPrice;
           }
         }
       }
 
-      const unitPrice = Number((basePrice + extraUnitPrice).toFixed(2));
+      const basePriced = resolveItemPricing(basePrice, activePromoBoard, {
+        isSignatureCup: product.id === LOYALTY_SIGNATURE_PRODUCT_ID,
+      });
+      const unitPrice = roundSar(basePriced.finalPrice + extraFinalPrice);
+      const originalUnitPrice = roundSar(basePriced.originalPrice + extraOriginalPrice);
       validatedLines.push({
         lineId: generateSafeId('line'),
         kind: 'product',
@@ -2515,14 +2629,20 @@ export function createApiApp(): Express {
         bowlChoice,
         extraSauces: extraSauces.length > 0 ? extraSauces : undefined,
         unitPrice,
+        originalUnitPrice,
         quantity: rawQty,
-        lineTotal: Number((unitPrice * rawQty).toFixed(2)),
+        lineTotal: roundSar(unitPrice * rawQty),
+        originalLineTotal: roundSar(originalUnitPrice * rawQty),
       });
     }
 
-    let totalAmount = Number(
-      validatedLines.reduce((sum, line) => sum + line.lineTotal, 0).toFixed(2)
+    const subtotalBeforeDiscount = roundSar(
+      validatedLines.reduce((sum, line) => sum + (line.originalLineTotal ?? line.lineTotal), 0)
     );
+    let totalAmount = roundSar(
+      validatedLines.reduce((sum, line) => sum + line.lineTotal, 0)
+    );
+    const launchDiscountAmount = roundSar(Math.max(0, subtotalBeforeDiscount - totalAmount));
 
     // Optional Loyalty Integration (Signature Cup 5 + 1 Free — verified members only)
     const verifiedLoyaltyPhone = await resolveVerifiedLoyaltyPhone(req, true);
@@ -2561,13 +2681,15 @@ export function createApiApp(): Express {
       }
 
       const sigProduct = publishedProducts.find((p) => p.id === LOYALTY_SIGNATURE_PRODUCT_ID);
-      const baseSigPrice = sigProduct?.price ?? 24;
+      const effectiveSigPrice = resolveItemPricing(sigProduct?.price ?? 30, activePromoBoard, {
+        isSignatureCup: true,
+      }).finalPrice;
       const firstSigLine = signatureLines[0];
-      loyaltyDiscountAmount = Number(
-        Math.min(baseSigPrice, firstSigLine.unitPrice, totalAmount).toFixed(2)
+      loyaltyDiscountAmount = roundSar(
+        Math.min(effectiveSigPrice, firstSigLine.unitPrice, totalAmount)
       );
       loyaltyRedeemedFreeCups = 1;
-      totalAmount = Math.max(0, Number((totalAmount - loyaltyDiscountAmount).toFixed(2)));
+      totalAmount = roundSar(Math.max(0, totalAmount - loyaltyDiscountAmount));
       updatedLoyaltyMember = redeemedMember;
     } else if (isVerifiedLoyaltyMatch && verifiedLoyaltyPhone) {
       updatedLoyaltyMember = await updateLoyaltyMemberProfileName(
@@ -2593,6 +2715,15 @@ export function createApiApp(): Express {
       customerPhone,
       notes,
       items: validatedLines,
+      ...(launchDiscountAmount > 0 && activeLaunchPct > 0
+        ? {
+            subtotalBeforeDiscount,
+            launchDiscountPercent: activeLaunchPct,
+            launchDiscountAmount,
+            launchCampaignLabelAr: LAUNCH_CAMPAIGN_LABEL.ar,
+            launchCampaignLabelEn: LAUNCH_CAMPAIGN_LABEL.en,
+          }
+        : {}),
       totalAmount,
       currency: 'SAR',
       status: 'new',

@@ -18,6 +18,7 @@ import type {
   Language,
   LoyaltyMemberProfile,
   OrderStatus,
+  PromoBoardConfig,
   SubmittedOrderReceipt,
 } from '../types/menu';
 import { fetchOrderTrackingStatus, submitCustomerOrder } from '../lib/orderService';
@@ -37,11 +38,18 @@ import {
   maskSaudiPhone,
   normalizeSaudiPhone,
 } from '../lib/formatters';
+import {
+  LAUNCH_CAMPAIGN_LABEL,
+  formatSar,
+  getActiveLaunchDiscountPercent,
+  roundSar,
+} from '../lib/pricing';
 
 interface OrderCartDrawerProps {
   open: boolean;
   lang: Language;
   cart: CartItem[];
+  promoBoard?: PromoBoardConfig | null;
   activeReceipt: SubmittedOrderReceipt | null;
   initialViewMode?: 'cart' | 'receipt';
   loyaltyMember?: LoyaltyMemberProfile | null;
@@ -106,6 +114,7 @@ export function OrderCartDrawer({
   open,
   lang,
   cart,
+  promoBoard = null,
   activeReceipt,
   initialViewMode = 'cart',
   loyaltyMember = null,
@@ -159,11 +168,16 @@ export function OrderCartDrawer({
   }, [open, initialViewMode, activeReceipt, cart.length]);
 
   const totalCount = cart.reduce((sum, item) => sum + item.quantity, 0);
-  const totalAmount = Number(
-    cart.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0).toFixed(2)
+  const originalSubtotal = roundSar(
+    cart.reduce((sum, item) => sum + (item.originalUnitPrice ?? item.unitPrice) * item.quantity, 0)
   );
+  const totalAmount = roundSar(
+    cart.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0)
+  );
+  const launchDiscountSavings = roundSar(Math.max(0, originalSubtotal - totalAmount));
+  const activeLaunchPct = getActiveLaunchDiscountPercent(promoBoard);
 
-  // Signature Cup Loyalty calculations (exclusively prod_signature)
+  // Signature Cup Loyalty calculations (exclusively prod_signature — free cup discount is always at discounted cup price)
   const signatureCartItems = cart.filter(
     (item) => item.kind === 'product' && item.itemId === 'prod_signature'
   );
@@ -177,12 +191,12 @@ export function OrderCartDrawer({
     ? firstSigItem.extraSauces.reduce((s, e) => s + e.price, 0)
     : 0;
   const baseSignatureCupPrice = firstSigItem
-    ? Math.max(0, Number((firstSigItem.unitPrice - firstSigExtraSaucesPrice).toFixed(2)))
+    ? roundSar(Math.max(0, firstSigItem.unitPrice - firstSigExtraSaucesPrice))
     : 24;
   const estimatedLoyaltyDiscount = isRedeemingFreeCup
-    ? Number(Math.min(baseSignatureCupPrice, totalAmount).toFixed(2))
+    ? roundSar(Math.min(baseSignatureCupPrice, totalAmount))
     : 0;
-  const finalPayableTotal = Math.max(0, Number((totalAmount - estimatedLoyaltyDiscount).toFixed(2)));
+  const finalPayableTotal = roundSar(Math.max(0, totalAmount - estimatedLoyaltyDiscount));
   const paidSignatureCupsInCart = Math.max(
     0,
     signatureCupCountInCart - (isRedeemingFreeCup ? 1 : 0)
@@ -742,14 +756,36 @@ export function OrderCartDrawer({
                         </div>
                       )}
                     </div>
-                    <div className="font-mono-num text-sm font-bold text-[#111113] shrink-0 inline-flex items-center gap-1">
-                      <bdi dir="ltr">{line.lineTotal}</bdi>
-                      <SaudiRiyalSymbol className="h-[0.9em] w-auto" />
+                    <div className="font-mono-num text-sm font-bold text-[#111113] shrink-0 inline-flex items-baseline gap-1.5">
+                      {line.originalLineTotal !== undefined && line.originalLineTotal > line.lineTotal && (
+                        <bdi dir="ltr" className="text-xs font-medium text-[#71717A] line-through">
+                          {formatSar(line.originalLineTotal)}
+                        </bdi>
+                      )}
+                      <span className="inline-flex items-center gap-1">
+                        <bdi dir="ltr">{formatSar(line.lineTotal)}</bdi>
+                        <SaudiRiyalSymbol className="h-[0.9em] w-auto" />
+                      </span>
                     </div>
                   </div>
                 );
               })}
             </div>
+
+            {activeReceipt.order.launchDiscountAmount !== undefined &&
+              activeReceipt.order.launchDiscountAmount > 0 && (
+                <div className="rounded-xl bg-[#FAFAFA] border border-[#E6E6E8] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-[#111113]">
+                  <span className="font-bold">
+                    {lang === 'ar'
+                      ? `${activeReceipt.order.launchCampaignLabelAr || LAUNCH_CAMPAIGN_LABEL.ar} (خصم ${activeReceipt.order.launchDiscountPercent ?? 20}%)`
+                      : `${activeReceipt.order.launchCampaignLabelEn || LAUNCH_CAMPAIGN_LABEL.en} (${activeReceipt.order.launchDiscountPercent ?? 20}% off)`}
+                  </span>
+                  <span className="font-mono-num font-bold text-emerald-700 inline-flex items-center gap-1">
+                    <bdi dir="ltr">-{formatSar(activeReceipt.order.launchDiscountAmount)}</bdi>
+                    <SaudiRiyalSymbol className="h-[0.9em] w-auto" />
+                  </span>
+                </div>
+              )}
 
             {activeReceipt.order.loyaltyDiscountAmount &&
               activeReceipt.order.loyaltyDiscountAmount > 0 && (
@@ -763,7 +799,7 @@ export function OrderCartDrawer({
                     </span>
                   </span>
                   <span className="font-mono-num font-bold inline-flex items-center gap-1">
-                    <bdi dir="ltr">-{activeReceipt.order.loyaltyDiscountAmount}</bdi>
+                    <bdi dir="ltr">-{formatSar(activeReceipt.order.loyaltyDiscountAmount)}</bdi>
                     <SaudiRiyalSymbol className="h-[0.9em] w-auto" />
                   </span>
                 </div>
@@ -795,7 +831,7 @@ export function OrderCartDrawer({
                 </div>
               </div>
               <div className="font-mono-num text-xl font-bold text-[#111113] inline-flex items-center gap-1.5">
-                <bdi dir="ltr">{activeReceipt.order.totalAmount}</bdi>
+                <bdi dir="ltr">{formatSar(activeReceipt.order.totalAmount)}</bdi>
                 <SaudiRiyalSymbol className="h-[0.78em] w-auto" />
               </div>
             </div>
@@ -924,9 +960,16 @@ export function OrderCartDrawer({
                           </div>
                         )}
 
-                        <div className="font-mono-num text-xs font-bold text-[#111113] mt-1 inline-flex items-center gap-1">
-                          <bdi dir="ltr">{Number((item.unitPrice * item.quantity).toFixed(2))}</bdi>
-                          <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
+                        <div className="font-mono-num text-xs font-bold text-[#111113] mt-1 inline-flex items-baseline gap-1.5">
+                          {(item.originalUnitPrice ?? item.unitPrice) > item.unitPrice && (
+                            <bdi dir="ltr" className="text-[11px] font-medium text-[#71717A] line-through">
+                              {formatSar((item.originalUnitPrice ?? item.unitPrice) * item.quantity)}
+                            </bdi>
+                          )}
+                          <span className="inline-flex items-center gap-1">
+                            <bdi dir="ltr">{formatSar(item.unitPrice * item.quantity)}</bdi>
+                            <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
+                          </span>
                         </div>
                       </div>
 
@@ -1012,8 +1055,8 @@ export function OrderCartDrawer({
                             </div>
                             <div className={isRedeemingFreeCup ? 'text-emerald-100' : 'text-emerald-800'}>
                               {lang === 'ar'
-                                ? `خصم ${baseSignatureCupPrice} ر.س (رصيدك: ${loyaltyMember.freeCupsAvailable})`
-                                : `Save ${baseSignatureCupPrice} SAR (Available: ${loyaltyMember.freeCupsAvailable})`}
+                                ? `خصم ${formatSar(baseSignatureCupPrice)} ر.س (رصيدك: ${loyaltyMember.freeCupsAvailable})`
+                                : `Save ${formatSar(baseSignatureCupPrice)} SAR (Available: ${loyaltyMember.freeCupsAvailable})`}
                             </div>
                           </div>
                         </div>
@@ -1182,12 +1225,26 @@ export function OrderCartDrawer({
             </div>
 
             {/* Submit Footer */}
-            <div className="px-5 py-4 bg-[#FAFAFA] border-t border-[#E6E6E8] space-y-3 shrink-0">
+            <div className="px-5 py-4 bg-[#FAFAFA] border-t border-[#E6E6E8] space-y-2.5 shrink-0">
+              {launchDiscountSavings > 0 && (
+                <div className="flex items-center justify-between gap-2 text-xs text-emerald-700 font-semibold">
+                  <span>
+                    {lang === 'ar'
+                      ? `${LAUNCH_CAMPAIGN_LABEL.ar} (خصم ${activeLaunchPct || 20}%)`
+                      : `${LAUNCH_CAMPAIGN_LABEL.en} (${activeLaunchPct || 20}% off)`}
+                  </span>
+                  <span className="font-mono-num inline-flex items-center gap-1">
+                    <bdi dir="ltr">-{formatSar(launchDiscountSavings)}</bdi>
+                    <SaudiRiyalSymbol className="h-[0.9em] w-auto" />
+                  </span>
+                </div>
+              )}
+
               {estimatedLoyaltyDiscount > 0 && (
                 <div className="flex items-center justify-between gap-2 text-xs text-emerald-700 font-semibold">
                   <span>{lang === 'ar' ? 'خصم كوب قيشا المجاني' : 'Free Signature Cup Reward'}</span>
                   <span className="font-mono-num inline-flex items-center gap-1">
-                    <bdi dir="ltr">-{estimatedLoyaltyDiscount}</bdi>
+                    <bdi dir="ltr">-{formatSar(estimatedLoyaltyDiscount)}</bdi>
                     <SaudiRiyalSymbol className="h-[0.9em] w-auto" />
                   </span>
                 </div>
@@ -1213,9 +1270,16 @@ export function OrderCartDrawer({
                   <span aria-hidden="true">·</span>
                   <span>{lang === 'ar' ? 'الدفع عند الاستلام' : 'Pay at pickup'}</span>
                 </div>
-                <div className="font-mono-num text-xl font-bold text-[#111113] inline-flex items-center gap-1.5 shrink-0">
-                  <bdi dir="ltr">{finalPayableTotal}</bdi>
-                  <SaudiRiyalSymbol className="h-[0.78em] w-auto" />
+                <div className="font-mono-num text-xl font-bold text-[#111113] inline-flex items-baseline gap-2 shrink-0">
+                  {originalSubtotal > finalPayableTotal && (
+                    <bdi dir="ltr" className="text-sm font-semibold text-[#71717A] line-through">
+                      {formatSar(originalSubtotal)}
+                    </bdi>
+                  )}
+                  <span className="inline-flex items-center gap-1.5">
+                    <bdi dir="ltr">{formatSar(finalPayableTotal)}</bdi>
+                    <SaudiRiyalSymbol className="h-[0.78em] w-auto" />
+                  </span>
                 </div>
               </div>
 
@@ -1234,7 +1298,7 @@ export function OrderCartDrawer({
                   <>
                     <span>{lang === 'ar' ? 'إرسال الطلب الآن —' : 'Submit Order —'}</span>
                     <bdi dir="ltr" className="font-mono-num">
-                      {finalPayableTotal}
+                      {formatSar(finalPayableTotal)}
                     </bdi>
                     <SaudiRiyalSymbol className="h-[0.92em] w-auto" />
                   </>

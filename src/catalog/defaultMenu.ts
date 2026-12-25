@@ -456,7 +456,7 @@ export function buildDefaultProducts(ownerUid = 'system'): MenuProduct[] {
         'كوب 700 مل + صحن من اختيارك. المشروب: كركدية / موهيتو إنرجي / آيس تي (خوخ أو باشن فروت) — الصحن: بان كيك / لحوح / بطاطس.',
       descriptionEn:
         '700 ml Cup + Bowl. Drink: Hibiscus / Energy Mojito / Iced Tea (Peach or Passion Fruit) — Bowl: Pancake / Lahoh / Fries.',
-      price: 24,
+      price: 30,
       largePrice: null,
       volumeMl: null,
       volumeApprox: false,
@@ -894,15 +894,19 @@ export function buildDefaultModifiers(ownerUid = 'system'): MenuModifier[] {
 
 export function buildDefaultPromoBoard() {
   return {
-    enabled: false,
-    showShowcaseBoard: true,
+    enabled: true,
+    showShowcaseBoard: false,
     tickerEnabled: true,
     tickerTextAr:
-      'عروض الافتتاح في قيشا بايتز · كوب قيشا المزدوج 24 ريال · اشترِ 5 أكواب والسادس مجاناً · اطلب أونلاين واستلم مباشرة من الشباك',
+      'سعر إطلاق خاص — خصم 20% بمناسبة الافتتاح على كامل المنيو · كوب قيشا 24 ر.س بدلاً من 30 ر.س · اشترِ 5 أكواب والسادس مجاناً',
     tickerTextEn:
-      "Grand Opening Specials at Geesha's Bite · 2-in-1 Signature Cup 24 SAR · Buy 5 Cups, Get the 6th FREE · Order Online & Pick Up at the Window",
+      'Special Launch Price — 20% off the entire menu for our grand opening · Signature Cup 24 SAR (was 30 SAR) · Buy 5 Cups, Get the 6th FREE',
     tickerSpeed: 'normal' as const,
     autoRotateSec: 6,
+    launchDiscountEnabled: true,
+    launchDiscountPercent: 20,
+    keptPriceModeEnabled: false,
+    keptSignaturePrice: 24,
     slides: [
       {
         id: 'promo_grand_opening',

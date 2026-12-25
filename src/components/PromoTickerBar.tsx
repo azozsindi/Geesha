@@ -1,6 +1,14 @@
 import { useMemo, useState } from 'react';
 import { Pause, Play, X } from 'lucide-react';
 import type { Language, PromoBoardConfig, PromoTickerSpeed } from '../types/menu';
+import {
+  KEPT_CAMPAIGN_TAGLINE,
+  LAUNCH_CAMPAIGN_LABEL,
+  formatSar,
+  getActiveLaunchDiscountPercent,
+  getKeptSignaturePrice,
+  isKeptPriceModeActive,
+} from '../lib/pricing';
 
 interface PromoTickerBarProps {
   lang: Language;
@@ -19,6 +27,36 @@ const SPEED_DURATION_SEC: Record<PromoTickerSpeed, number> = {
 
 function buildTickerMessages(lang: Language, promoBoard?: PromoBoardConfig | null): string[] {
   if (!promoBoard) return [];
+
+  // Mode 1: Permanent "We Kept It" ("ثبّتناه") campaign
+  if (isKeptPriceModeActive(promoBoard)) {
+    const keptPrice = formatSar(getKeptSignaturePrice(promoBoard));
+    return lang === 'ar'
+      ? [
+          KEPT_CAMPAIGN_TAGLINE.ar,
+          KEPT_CAMPAIGN_TAGLINE.en,
+          `كوب قيشا الآن ${keptPrice} ر.س بسعر دائم`,
+        ]
+      : [
+          KEPT_CAMPAIGN_TAGLINE.en,
+          KEPT_CAMPAIGN_TAGLINE.ar,
+          `Signature Cup is now ${keptPrice} SAR permanently`,
+        ];
+  }
+
+  // Mode 2: Active Grand Opening real menu-wide discount
+  const launchPct = getActiveLaunchDiscountPercent(promoBoard);
+  if (launchPct > 0) {
+    return lang === 'ar'
+      ? [
+          `${LAUNCH_CAMPAIGN_LABEL.ar} — خصم ${launchPct}% بمناسبة الافتتاح على كامل المنيو`,
+          'ولاء كوب قيشا · اشترِ 5 أكواب والسادس مجاناً',
+        ]
+      : [
+          `${LAUNCH_CAMPAIGN_LABEL.en} — ${launchPct}% off the entire menu for our grand opening`,
+          'Signature Cup Loyalty · Buy 5 cups, get the 6th FREE',
+        ];
+  }
 
   const rawCustom =
     lang === 'ar'
@@ -67,8 +105,10 @@ export function PromoTickerBar({
   const messages = useMemo(() => buildTickerMessages(lang, promoBoard), [lang, promoBoard]);
 
   if (!promoBoard) return null;
-  if (!forceShow && !promoBoard.enabled) return null;
-  if (promoBoard.tickerEnabled === false && !forceShow) return null;
+  const hasActivePricingCampaign =
+    isKeptPriceModeActive(promoBoard) || getActiveLaunchDiscountPercent(promoBoard) > 0;
+  if (!forceShow && !hasActivePricingCampaign && !promoBoard.enabled) return null;
+  if (!forceShow && !hasActivePricingCampaign && promoBoard.tickerEnabled === false) return null;
   if (messages.length === 0) return null;
 
   const durationSec = SPEED_DURATION_SEC[promoBoard.tickerSpeed ?? 'normal'] ?? 24;
