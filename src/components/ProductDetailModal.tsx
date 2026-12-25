@@ -303,13 +303,47 @@ export function ProductDetailModal({
       aria-label={productName}
     >
       <div
-        className="w-full sm:max-w-xl bg-white rounded-t-2xl sm:rounded-2xl border border-[#E6E6E8] overflow-hidden max-h-[90dvh] flex flex-col overscroll-contain"
+        className="w-full sm:max-w-xl bg-white rounded-t-2xl sm:rounded-2xl border border-[#E6E6E8] overflow-hidden max-h-[92dvh] sm:max-h-[90dvh] flex flex-col overscroll-contain"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="relative shrink-0 bg-[#EAE4DA]">
-          {isSignature ? (
-            <div className="bg-[#EAE4DA] flex flex-col items-center justify-center gap-2 px-4 py-3">
-              <div className="w-36 sm:w-48 aspect-[4/5] rounded-xl overflow-hidden bg-[#EAE4DA]">
+        {/* Slim Non-Scrolling Modal Header Bar (always accessible close button, never overlaps price/photo) */}
+        <div className="px-4 sm:px-6 py-3 bg-white border-b border-[#F0F0F2] flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center flex-wrap gap-1.5 text-xs text-[#5C5C62] min-w-0">
+            {catName && <span className="font-semibold text-[#111113] truncate">{catName}</span>}
+            {singlePortion && (
+              <>
+                {catName && <span aria-hidden="true">·</span>}
+                <span className="font-mono-num whitespace-nowrap">{singlePortion}</span>
+              </>
+            )}
+            <span aria-hidden="true">·</span>
+            <span
+              className={
+                product.available
+                  ? 'text-emerald-700 font-semibold whitespace-nowrap'
+                  : 'text-[#71717A] line-through whitespace-nowrap'
+              }
+            >
+              {product.available ? t(lang, 'available') : t(lang, 'unavailable')}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t(lang, 'close')}
+            className="w-9 h-9 rounded-full bg-[#FAFAFA] text-[#111113] border border-[#E6E6E8] flex items-center justify-center hover:bg-[#111113] hover:text-white transition-colors cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Unified Scrollable Content Area */}
+        <div className="flex-1 min-h-0 px-4 pt-4 pb-8 sm:px-6 sm:pt-5 sm:pb-8 overflow-y-auto overscroll-contain space-y-4">
+          {/* Compact 4:5 Product Photo + Title, Live Choice Summary & Price */}
+          <div className="flex items-start gap-3.5 sm:gap-4">
+            <div className="relative w-24 sm:w-28 aspect-[4/5] rounded-xl overflow-hidden bg-[#EAE4DA] border border-[#E6E6E8] shrink-0">
+              {isSignature ? (
                 <ProductImage
                   src={signatureComboPhoto}
                   alt={
@@ -326,32 +360,7 @@ export function ProductDetailModal({
                   sizesPreset="modal"
                   className="w-full h-full"
                 />
-              </div>
-              {(activeCupMod || activeBowlMod) && (
-                <div className="w-full flex items-center justify-center">
-                  <div className="px-3 py-1 rounded-lg bg-[#111113] text-white text-xs font-semibold inline-flex items-center gap-1.5 max-w-full truncate">
-                    {activeCupMod && (
-                      <span className="truncate">
-                        {lang === 'ar'
-                          ? `المشروب: ${formatDisplayName(activeCupMod.nameAr)}`
-                          : `Drink: ${formatDisplayName(activeCupMod.nameEn)}`}
-                      </span>
-                    )}
-                    {activeCupMod && activeBowlMod && <span aria-hidden="true">·</span>}
-                    {activeBowlMod && (
-                      <span className="truncate">
-                        {lang === 'ar'
-                          ? `الصحن: ${formatDisplayName(activeBowlMod.nameAr)}`
-                          : `Bowl: ${formatDisplayName(activeBowlMod.nameEn)}`}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="relative bg-[#EAE4DA] flex items-center justify-center px-4 py-3">
-              <div className="w-36 sm:w-48 aspect-[4/5] rounded-xl overflow-hidden bg-[#EAE4DA]">
+              ) : (
                 <ProductImage
                   key={resolvedVariantPhoto}
                   src={resolvedVariantPhoto}
@@ -362,83 +371,78 @@ export function ProductDetailModal({
                   sizesPreset="modal"
                   className="w-full h-full"
                 />
-              </div>
-              {activeHeroBadge && (
-                <div className="absolute bottom-3 start-3 px-3 py-1 rounded-lg bg-[#111113]/85 backdrop-blur-sm text-white text-xs font-semibold">
-                  {activeHeroBadge}
+              )}
+            </div>
+
+            <div className="flex-1 min-w-0 space-y-1.5">
+              <h2 className="text-xl sm:text-2xl font-bold text-[#111113] leading-snug">
+                {productName}
+              </h2>
+
+              {!hasDualSize && (
+                <div className="space-y-0.5">
+                  {product.price !== null ? (
+                    <>
+                      <div className="font-mono-num text-xl sm:text-2xl font-bold text-[#111113] inline-flex items-baseline gap-2 flex-wrap">
+                        {smallPriceInfo.isDiscounted && (
+                          <bdi
+                            dir="ltr"
+                            className="text-sm font-semibold text-[#71717A] line-through decoration-[#71717A]"
+                          >
+                            {formatSar(smallPriceInfo.originalPrice)}
+                          </bdi>
+                        )}
+                        <span className="inline-flex items-center gap-1.5">
+                          <bdi dir="ltr">{formatSar(smallPriceInfo.finalPrice)}</bdi>
+                          <SaudiRiyalSymbol className="h-[0.75em] w-auto text-[#5C5C62]" />
+                        </span>
+                      </div>
+                      {smallPriceInfo.isDiscounted && (
+                        <div className="text-[11px] font-bold text-emerald-700">
+                          {lang === 'ar'
+                            ? `${LAUNCH_CAMPAIGN_LABEL.ar} (-${smallPriceInfo.discountPercent}%)`
+                            : `${LAUNCH_CAMPAIGN_LABEL.en} (-${smallPriceInfo.discountPercent}%)`}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div className="text-xs font-semibold text-[#5C5C62]">
+                      {t(lang, 'priceAtCounter')}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {isSignature && (activeCupMod || activeBowlMod) && (
+                <div className="pt-1">
+                  <div className="px-2.5 py-1 rounded-lg bg-[#111113] text-white text-[11px] sm:text-xs font-semibold inline-flex items-center flex-wrap gap-x-1.5 gap-y-0.5 max-w-full">
+                    {activeCupMod && (
+                      <span>
+                        {lang === 'ar'
+                          ? `المشروب: ${formatDisplayName(activeCupMod.nameAr)}`
+                          : `Drink: ${formatDisplayName(activeCupMod.nameEn)}`}
+                      </span>
+                    )}
+                    {activeCupMod && activeBowlMod && <span aria-hidden="true">·</span>}
+                    {activeBowlMod && (
+                      <span>
+                        {lang === 'ar'
+                          ? `الصحن: ${formatDisplayName(activeBowlMod.nameAr)}`
+                          : `Bowl: ${formatDisplayName(activeBowlMod.nameEn)}`}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {!isSignature && activeHeroBadge && (
+                <div className="pt-0.5">
+                  <span className="inline-block px-2.5 py-1 rounded-lg bg-[#F4F4F5] border border-[#E6E6E8] text-[#111113] text-[11px] sm:text-xs font-semibold">
+                    {activeHeroBadge}
+                  </span>
                 </div>
               )}
             </div>
-          )}
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t(lang, 'close')}
-            className="absolute top-3 end-3 w-10 h-10 rounded-full bg-white/95 text-[#111113] border border-[#E6E6E8] flex items-center justify-center hover:bg-[#111113] hover:text-white transition-colors cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        <div className="flex-1 min-h-0 px-5 pt-5 pb-8 sm:px-6 sm:pt-6 sm:pb-8 overflow-y-auto overscroll-contain space-y-5">
-          {/* Header & Price */}
-          <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0">
-              <div className="flex items-center flex-wrap gap-2 text-xs text-[#5C5C62] mb-1">
-                {catName && <span>{catName}</span>}
-                {singlePortion && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span className="font-mono-num">{singlePortion}</span>
-                  </>
-                )}
-                <span aria-hidden="true">·</span>
-                <span
-                  className={
-                    product.available
-                      ? 'text-[#111113] font-semibold'
-                      : 'text-[#71717A] line-through'
-                  }
-                >
-                  {product.available ? t(lang, 'available') : t(lang, 'unavailable')}
-                </span>
-              </div>
-              <h2 className="text-2xl font-bold text-[#111113] leading-snug">{productName}</h2>
-            </div>
-
-            {!hasDualSize && (
-              <div className="shrink-0 text-end space-y-1">
-                {product.price !== null ? (
-                  <>
-                    <div className="font-mono-num text-2xl font-bold text-[#111113] inline-flex items-baseline justify-end gap-2 flex-wrap">
-                      {smallPriceInfo.isDiscounted && (
-                        <bdi
-                          dir="ltr"
-                          className="text-sm font-semibold text-[#71717A] line-through decoration-[#71717A]"
-                        >
-                          {formatSar(smallPriceInfo.originalPrice)}
-                        </bdi>
-                      )}
-                      <span className="inline-flex items-center gap-1.5">
-                        <bdi dir="ltr">{formatSar(smallPriceInfo.finalPrice)}</bdi>
-                        <SaudiRiyalSymbol className="h-[0.75em] w-auto text-[#5C5C62]" />
-                      </span>
-                    </div>
-                    {smallPriceInfo.isDiscounted && (
-                      <div className="text-[11px] font-bold text-emerald-700">
-                        {lang === 'ar'
-                          ? `${LAUNCH_CAMPAIGN_LABEL.ar} (-${smallPriceInfo.discountPercent}%)`
-                          : `${LAUNCH_CAMPAIGN_LABEL.en} (-${smallPriceInfo.discountPercent}%)`}
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <div className="text-xs font-semibold text-[#5C5C62]">
-                    {t(lang, 'priceAtCounter')}
-                  </div>
-                )}
-              </div>
-            )}
           </div>
 
           {/* Dual Size Selection (Small / Large) */}
@@ -460,7 +464,7 @@ export function ProductDetailModal({
                 <button
                   type="button"
                   onClick={() => setSelectedSize('small')}
-                  className={`text-start rounded-xl p-3.5 border transition-colors cursor-pointer ${
+                  className={`text-start rounded-xl p-3 border transition-colors cursor-pointer ${
                     selectedSize === 'small'
                       ? 'bg-[#111113] text-white border-[#111113]'
                       : 'bg-[#FAFAFA] text-[#111113] border-[#E6E6E8] hover:border-[#111113]'
@@ -499,7 +503,7 @@ export function ProductDetailModal({
                 <button
                   type="button"
                   onClick={() => setSelectedSize('large')}
-                  className={`text-start rounded-xl p-3.5 border transition-colors cursor-pointer ${
+                  className={`text-start rounded-xl p-3 border transition-colors cursor-pointer ${
                     selectedSize === 'large'
                       ? 'bg-[#111113] text-white border-[#111113]'
                       : 'bg-[#FAFAFA] text-[#111113] border-[#E6E6E8] hover:border-[#111113]'
@@ -539,14 +543,14 @@ export function ProductDetailModal({
           )}
 
           {desc && (
-            <p className="text-sm text-[#3F3F46] leading-relaxed border-t border-[#F0F0F2] pt-4">
+            <p className="text-sm text-[#3F3F46] leading-relaxed border-t border-[#F0F0F2] pt-3">
               {desc}
             </p>
           )}
 
-          {/* Allergen Notice */}
+          {/* Allergen Notice — always fully visible above the sticky footer on initial open */}
           {allergen && (
-            <div className="flex items-start gap-2.5 p-3.5 bg-[#FAFAFA] border border-[#E6E6E8] rounded-xl text-xs text-[#3F3F46]">
+            <div className="flex items-start gap-2.5 p-3 sm:p-3.5 bg-[#FAFAFA] border border-[#E6E6E8] rounded-xl text-xs text-[#3F3F46] leading-relaxed">
               <AlertCircle className="w-4 h-4 text-[#111113] shrink-0 mt-0.5" />
               <div>
                 <span className="font-bold text-[#111113] me-1">
