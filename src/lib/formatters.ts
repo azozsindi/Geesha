@@ -249,12 +249,32 @@ export function formatMenuDescription(
       .replace(/Cup\s*:/g, 'Drink:');
   }
 
+  // Strip redundant "500 مل" / "500 ml" from drink descriptions since drink cards already show 500 ml in the portion badge
+  if (productId && productId.startsWith('prod_drink_')) {
+    result = result
+      // Handle "(500 مل — يحتوي على الكافيين)." or "(500 ml — contains caffeine)." cleanly
+      .replace(
+        /\s*\(\s*(?:بحجم\s*|حجم\s*)?500\s*(?:مل|ml)\s*[—–\-·]\s*([^)]+)\)\.?/gi,
+        ' · $1'
+      )
+      // Handle standalone "(500 مل)." or "(500 ml)."
+      .replace(/\s*\(\s*(?:بحجم\s*|حجم\s*)?500\s*(?:مل|ml)\s*\)\.?/gi, '')
+      // Handle "— حجم 500 مل" / "— 500 ml" (Unicode-safe boundary since \b is ASCII-only)
+      .replace(/\s*(?:[—–\-]\s*)?(?:بحجم\s*|حجم\s*)?500\s*(?:مل|ml)(?=$|[\s.،·)؛])/gi, '')
+      .replace(/\s*·\s*·\s*/g, ' · ')
+      .replace(/^\s*·\s*|\s*·\s*$/g, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+  }
+
   // Ensure a space after colons when followed by text (not URLs or time like 4:00)
   result = result.replace(/:(?=[^\s/\d])/g, ': ');
 
   if (lang === 'ar') {
     // Fix legacy "(500 مل)." -> "— حجم 500 مل" to prevent RTL bidi parenthesis+period inversion "(مل500.)"
     result = result.replace(/\s*\(\s*(\d+)\s*مل\s*\)\s*\.?/g, ' — \u2067حجم \u2066$1\u2069 مل\u2069');
+    // Deduplicate accidental repeated "— حجم 500 مل"
+    result = result.replace(/(\s*—\s*\u2067?حجم\s*\u2066?\d+\u2069?\s*مل\u2069?){2,}/g, '$1');
     // Isolate remaining "(... مل ...)" or "(... جم)" or "(... قطعة)" cleanly in RTL
     result = result.replace(/(\d+)\s*(مل|جم|قطعة|قطع)/g, '\u2066$1\u2069 $2');
     // Isolate order numbers like #110

@@ -190,6 +190,7 @@ export function CustomerMenuView({
   const [activeCategoryId, setActiveCategoryId] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedProduct, setSelectedProduct] = useState<MenuProduct | null>(null);
+  const [editingCartItem, setEditingCartItem] = useState<CartItem | null>(null);
   const [cart, setCart] = useState<CartItem[]>(() => (mode === 'preview' ? [] : readStoredCart()));
   const [cartOpen, setCartOpen] = useState(false);
   const [cartDrawerMode, setCartDrawerMode] = useState<'cart' | 'receipt'>('cart');
@@ -419,7 +420,7 @@ export function CustomerMenuView({
         barStyle === 'sticky'
           ? categoryBarRef.current?.getBoundingClientRect().height ?? 0
           : 0;
-      const offset = headerHeight + barHeight + 12;
+      const offset = headerHeight + barHeight + 24;
       const targetTop = Math.max(
         0,
         anchor.getBoundingClientRect().top + window.scrollY - offset
@@ -475,6 +476,52 @@ export function CustomerMenuView({
   const handleRemoveCartItem = useCallback((cartKey: string) => {
     setCart((prev) => prev.filter((item) => item.cartKey !== cartKey));
   }, []);
+
+  const handleOpenEditCartItem = useCallback(
+    (cartItem: CartItem) => {
+      if (cartItem.kind !== 'product') return;
+      const prod = products.find((p) => p.id === cartItem.itemId);
+      if (!prod) return;
+      setEditingCartItem(cartItem);
+      setSelectedProduct(prod);
+    },
+    [products]
+  );
+
+  const handleSaveEditedCartItem = useCallback(
+    (updated: CartItem) => {
+      if (!editingCartItem) {
+        handleAddToCart(updated);
+        return;
+      }
+      const oldKey = editingCartItem.cartKey;
+      setCart((prev) => {
+        const oldIdx = prev.findIndex((i) => i.cartKey === oldKey);
+        if (oldIdx === -1) return [...prev, updated];
+
+        // If the updated customization matches another existing line, merge into that line and remove the old one
+        const duplicateIdx = prev.findIndex(
+          (i, idx) => idx !== oldIdx && i.cartKey === updated.cartKey
+        );
+        if (duplicateIdx !== -1) {
+          return prev
+            .map((item, idx) =>
+              idx === duplicateIdx
+                ? { ...updated, quantity: Math.min(20, item.quantity + updated.quantity) }
+                : item
+            )
+            .filter((_, idx) => idx !== oldIdx);
+        }
+
+        const next = [...prev];
+        next[oldIdx] = updated;
+        return next;
+      });
+      setEditingCartItem(null);
+      triggerAddedToast(lang === 'ar' ? updated.nameAr : updated.nameEn);
+    },
+    [editingCartItem, handleAddToCart, lang, triggerAddedToast]
+  );
 
   const promoBoard = storeSettings?.promoBoard ?? null;
   const activeLaunchPct = getActiveLaunchDiscountPercent(promoBoard);
@@ -672,10 +719,14 @@ export function CustomerMenuView({
     lang === 'ar' ? storeSettings?.locationAr?.trim() || '' : storeSettings?.locationEn?.trim() || '';
   const locationText = isPlaceholderLocation(rawLocation) ? '' : rawLocation;
   const mapsUrl = storeSettings?.mapsUrl?.trim() || '';
-  const workingHoursText =
+  const rawWorkingHours =
     lang === 'ar'
       ? storeSettings?.workingHoursAr?.trim() || ''
       : storeSettings?.workingHoursEn?.trim() || '';
+  const workingHoursText = rawWorkingHours
+    .replace(/\s*\(?(?:هذه\s+)?أوقات مؤقتة قابلة للتعديل من (?:لوحة )?الإدارة\.?\)?/g, '')
+    .replace(/\s*\(?(?:temporary|placeholder)[^)]*Admin[^)]*\)?\.?/gi, '')
+    .trim();
   const instagramHandle = storeSettings?.instagramHandle?.trim() || '';
   const tiktokHandle = storeSettings?.tiktokHandle?.trim() || '';
   const snapchatHandle = storeSettings?.snapchatHandle?.trim() || '';
@@ -736,9 +787,8 @@ export function CustomerMenuView({
       {/* Admin-Controlled Moving Offers Ticker Banner (Slim, non-sticky, touch-pausable, dismissible) */}
       {!tickerDismissed &&
         promoBoard &&
-        (keptModeActive ||
-          activeLaunchPct > 0 ||
-          (promoBoard.enabled && promoBoard.tickerEnabled !== false)) && (
+        promoBoard.tickerEnabled !== false &&
+        (keptModeActive || activeLaunchPct > 0 || promoBoard.enabled) && (
           <PromoTickerBar
             lang={lang}
             promoBoard={promoBoard}
@@ -751,43 +801,46 @@ export function CustomerMenuView({
           />
         )}
 
-      {/* Menu Title + Quick Search + Category Bar */}
-      <section ref={categoryBarRef} className="bg-white border-b border-[#E6E6E8] md:sticky md:top-16 z-20">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-2.5 sm:py-3.5 space-y-2.5 sm:space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3">
-            <div>
-              <h1 className="text-base sm:text-xl font-bold tracking-tight text-[#111113]">
-                {lang === 'ar' ? 'قائمة الطعام' : 'Our Menu'}
-              </h1>
-              <p className="hidden sm:block text-xs text-[#3F3F46] mt-0.5">
-                {lang === 'ar'
-                  ? 'اختر أصنافك وأرسل طلبك مباشرة إلى الفود ترك، والدفع عند الاستلام.'
-                  : 'Pick your items and send your order straight to our food truck — pay at pickup.'}
-              </p>
-            </div>
-
-            <div className="relative sm:w-72">
-              <Search className="w-4 h-4 text-[#71717A] absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={t(lang, 'searchPlaceholder')}
-                className="w-full ps-9 pe-8 py-2 text-sm bg-[#FAFAFA] border border-[#E6E6E8] rounded-lg text-[#111113] placeholder:text-[#71717A] focus:outline-none focus:bg-white focus:border-[#111113]"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  aria-label={t(lang, 'close')}
-                  className="absolute top-1/2 -translate-y-1/2 end-2.5 text-[#71717A] hover:text-[#111113] cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </div>
+      {/* Menu Title Intro (non-sticky so sticky chrome stays slim and never clips product cards) */}
+      <div className="bg-white border-b border-[#F0F0F2]">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-3 pb-2 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3">
+          <div>
+            <h1 className="text-base sm:text-xl font-bold tracking-tight text-[#111113]">
+              {lang === 'ar' ? 'قائمة الطعام' : 'Our Menu'}
+            </h1>
+            <p className="hidden sm:block text-xs text-[#3F3F46] mt-0.5">
+              {lang === 'ar'
+                ? 'اختر أصنافك وأرسل طلبك مباشرة إلى الفود ترك، والدفع عند الاستلام.'
+                : 'Pick your items and send your order straight to our food truck — pay at pickup.'}
+            </p>
           </div>
 
+          <div className="relative sm:w-72">
+            <Search className="w-4 h-4 text-[#71717A] absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={t(lang, 'searchPlaceholder')}
+              className="w-full ps-9 pe-8 py-2 text-sm bg-[#FAFAFA] border border-[#E6E6E8] rounded-lg text-[#111113] placeholder:text-[#71717A] focus:outline-none focus:bg-white focus:border-[#111113]"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label={t(lang, 'close')}
+                className="absolute top-1/2 -translate-y-1/2 end-2.5 text-[#71717A] hover:text-[#111113] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Slim Sticky Category Bar */}
+      <section ref={categoryBarRef} className="bg-white/95 backdrop-blur-sm border-b border-[#E6E6E8] md:sticky md:top-16 z-20">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-2 sm:py-2.5">
           {/* Horizontal Category Tabs */}
           <div
             className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
@@ -1076,7 +1129,11 @@ export function CustomerMenuView({
               )}
             </div>
 
-            <div ref={menuResultsRef} id="menu-results" className="space-y-8 sm:space-y-10">
+            <div
+              ref={menuResultsRef}
+              id="menu-results"
+              className="space-y-8 sm:space-y-10 scroll-mt-24 md:scroll-mt-36"
+            >
             {categoriesToRender.map((category, categoryIndex) => {
               // 1. SAUCE CUPS SECTION — 10 Separate Individual Cards (60 ml · 3 SAR)
               if (category.id === 'cat_toppings') {
@@ -1095,26 +1152,24 @@ export function CustomerMenuView({
                 }
 
                 return (
-                  <section key={category.id} className="space-y-4">
+                  <section key={category.id} className="space-y-4 scroll-mt-24 md:scroll-mt-36">
                     <div className="flex items-baseline justify-between gap-3 pb-2.5 border-b border-[#E6E6E8]">
                       <div>
                         <h2 className="text-lg sm:text-xl font-bold text-[#111113]">{catTitle}</h2>
                         {catSub && <p className="text-xs sm:text-sm text-[#3F3F46] mt-0.5">{catSub}</p>}
                       </div>
-                      <span className="font-mono-num text-sm font-bold text-[#111113] shrink-0 inline-flex items-baseline gap-1.5 whitespace-nowrap">
-                        <span className="inline-flex items-center gap-1">
-                          <bdi dir="ltr">60</bdi>
-                          <span>{t(lang, 'ml')}</span>
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        {defaultSaucePriceInfo.isDiscounted && (
-                          <bdi dir="ltr" className="text-xs font-medium text-[#71717A] line-through">
-                            {formatSar(defaultSaucePriceInfo.originalPrice)}
-                          </bdi>
-                        )}
-                        <span className="inline-flex items-center gap-1">
-                          <bdi dir="ltr">{formatSar(defaultSaucePriceInfo.finalPrice)}</bdi>
-                          <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
+                      <span className="inline-flex items-center gap-1 text-xs text-[#52525B] tabular-nums shrink-0 whitespace-nowrap">
+                        <bdi dir="ltr" className="font-mono-num font-semibold">
+                          {filteredSauces.length}
+                        </bdi>
+                        <span>
+                          {lang === 'ar'
+                            ? filteredSauces.length >= 3 && filteredSauces.length <= 10
+                              ? 'أصناف'
+                              : 'صنف'
+                            : filteredSauces.length === 1
+                            ? 'item'
+                            : 'items'}
                         </span>
                       </span>
                     </div>
@@ -1342,25 +1397,26 @@ export function CustomerMenuView({
                     : null;
 
                 return (
-                  <section key={category.id} className="space-y-4">
+                  <section key={category.id} className="space-y-4 scroll-mt-24 md:scroll-mt-36">
                     <div className="flex items-baseline justify-between gap-2 pb-2.5 border-b border-[#E6E6E8]">
                       <div>
                         <h2 className="text-lg sm:text-xl font-bold text-[#111113]">{catTitle}</h2>
                         {catSub && <p className="text-xs sm:text-sm text-[#3F3F46] mt-0.5">{catSub}</p>}
                       </div>
-                      {sigPricing && (
-                        <span className="font-mono-num text-base font-bold text-[#111113] shrink-0 inline-flex items-baseline gap-1.5">
-                          {sigPricing.isDiscounted && (
-                            <bdi dir="ltr" className="text-xs font-medium text-[#71717A] line-through">
-                              {formatSar(sigPricing.originalPrice)}
-                            </bdi>
-                          )}
-                          <span className="inline-flex items-center gap-1">
-                            <bdi dir="ltr">{formatSar(sigPricing.finalPrice)}</bdi>
-                            <SaudiRiyalSymbol className="h-[0.85em] w-auto" />
-                          </span>
+                      <span className="inline-flex items-center gap-1 text-xs text-[#52525B] tabular-nums shrink-0 whitespace-nowrap">
+                        <bdi dir="ltr" className="font-mono-num font-semibold">
+                          {catProducts.length}
+                        </bdi>
+                        <span>
+                          {lang === 'ar'
+                            ? catProducts.length >= 3 && catProducts.length <= 10
+                              ? 'أصناف'
+                              : 'صنف'
+                            : catProducts.length === 1
+                            ? 'item'
+                            : 'items'}
                         </span>
-                      )}
+                      </span>
                     </div>
 
                     <article
@@ -1555,7 +1611,7 @@ export function CustomerMenuView({
               const isDrinksSection = category.id === 'cat_drinks';
 
               return (
-                <section key={category.id} className="space-y-4">
+                <section key={category.id} className="space-y-4 scroll-mt-24 md:scroll-mt-36">
                   <div className="flex items-baseline justify-between gap-2 pb-2.5 border-b border-[#E6E6E8]">
                     <div>
                       <h2 className="text-lg sm:text-xl font-bold text-[#111113]">{catTitle}</h2>
@@ -1973,10 +2029,10 @@ export function CustomerMenuView({
               </div>
             </section>
 
-            {/* Contact, Location, Working Hours, Maps & Social Section — Always visible with clear editable placeholders when empty */}
+            {/* Contact, Location, Working Hours, Maps & Social Section */}
             <section
               id="contact-info"
-              className="bg-white border border-[#E6E6E8] rounded-2xl p-5 sm:p-6 space-y-4"
+              className="bg-white border border-[#E6E6E8] rounded-2xl p-5 sm:p-6 space-y-4 scroll-mt-24 md:scroll-mt-36"
             >
               <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#F0F0F2]">
                 <div>
@@ -1995,50 +2051,37 @@ export function CustomerMenuView({
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs sm:text-sm">
                 {/* Location & Google Maps Directions */}
-                <div className="rounded-xl bg-[#FAFAFA] border border-[#E6E6E8] p-4 space-y-2">
-                  <div className="flex items-center gap-2 font-bold text-[#111113]">
-                    <MapPin className="w-4 h-4 shrink-0" />
-                    <span>{lang === 'ar' ? 'موقع الفود ترك' : 'Food Truck Location'}</span>
-                  </div>
-                  {locationText ? (
-                    <p className="text-[#27272A] leading-relaxed">{locationText}</p>
-                  ) : mapsUrl ? (
-                    <p className="text-[#27272A] leading-relaxed">
-                      {lang === 'ar'
-                        ? 'اضغط أدناه لفتح موقع فود ترك قيشا بايتز مباشرة في خرائط قوقل.'
-                        : "Tap below to open Geesha's Bite food truck location directly in Google Maps."}
-                    </p>
-                  ) : (
-                    <p className="text-[#52525B] leading-relaxed">
-                      {lang === 'ar'
-                        ? '[المدينة والحي — يُضاف من لوحة الإدارة ▸ النشر والاستعادة]'
-                        : '[City & District — set from Admin ▸ Publish & Contact]'}
-                    </p>
-                  )}
-                  {mapsUrl ? (
-                    <a
-                      href={mapsUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#111113] hover:bg-[#27272A] text-white text-xs font-bold rounded-lg transition-colors"
-                    >
-                      <MapPin className="w-3.5 h-3.5 shrink-0" />
-                      <span>
-                        {lang === 'ar' ? 'الاتجاهات عبر خرائط قوقل' : 'Directions on Google Maps'}
-                      </span>
-                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                    </a>
-                  ) : (
-                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#52525B] pt-0.5">
-                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                      <span>
+                {(locationText || mapsUrl) && (
+                  <div className="rounded-xl bg-[#FAFAFA] border border-[#E6E6E8] p-4 space-y-2">
+                    <div className="flex items-center gap-2 font-bold text-[#111113]">
+                      <MapPin className="w-4 h-4 shrink-0" />
+                      <span>{lang === 'ar' ? 'موقع الفود ترك' : 'Food Truck Location'}</span>
+                    </div>
+                    {locationText ? (
+                      <p className="text-[#27272A] leading-relaxed">{locationText}</p>
+                    ) : (
+                      <p className="text-[#27272A] leading-relaxed">
                         {lang === 'ar'
-                          ? 'رابط خرائط قوقل: يُضاف من لوحة الإدارة'
-                          : 'Google Maps link: add in Admin settings'}
-                      </span>
-                    </span>
-                  )}
-                </div>
+                          ? 'اضغط أدناه لفتح موقع فود ترك قيشا بايتز مباشرة في خرائط قوقل.'
+                          : "Tap below to open Geesha's Bite food truck location directly in Google Maps."}
+                      </p>
+                    )}
+                    {mapsUrl && (
+                      <a
+                        href={mapsUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#111113] hover:bg-[#27272A] text-white text-xs font-bold rounded-lg transition-colors"
+                      >
+                        <MapPin className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {lang === 'ar' ? 'الاتجاهات عبر خرائط قوقل' : 'Directions on Google Maps'}
+                        </span>
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                      </a>
+                    )}
+                  </div>
+                )}
 
                 {/* Working Hours */}
                 <div className="rounded-xl bg-[#FAFAFA] border border-[#E6E6E8] p-4 space-y-2">
@@ -2046,123 +2089,94 @@ export function CustomerMenuView({
                     <Clock className="w-4 h-4 shrink-0" />
                     <span>{lang === 'ar' ? 'ساعات العمل' : 'Working Hours'}</span>
                   </div>
-                  {workingHoursText ? (
-                    <p className="text-[#27272A] leading-relaxed">{workingHoursText}</p>
-                  ) : (
-                    <p className="text-[#52525B] leading-relaxed">
-                      {lang === 'ar'
-                        ? 'يومياً: 4:00 عصراً – 12:00 منتصف الليل (أوقات مؤقتة قابلة للتعديل من الإدارة)'
-                        : 'Daily: 4:00 PM – 12:00 AM (placeholder editable in Admin)'}
-                    </p>
-                  )}
+                  <p className="text-[#27272A] leading-relaxed">
+                    {workingHoursText ||
+                      (lang === 'ar'
+                        ? 'يومياً: 4:00 عصراً – 12:00 منتصف الليل'
+                        : 'Daily: 4:00 PM – 12:00 AM')}
+                  </p>
                 </div>
 
                 {/* Phone & WhatsApp */}
-                <div className="rounded-xl bg-[#FAFAFA] border border-[#E6E6E8] p-4 space-y-2">
-                  <div className="flex items-center gap-2 font-bold text-[#111113]">
-                    <Phone className="w-4 h-4 shrink-0" />
-                    <span>{lang === 'ar' ? 'الهاتف والواتساب' : 'Phone & WhatsApp'}</span>
-                  </div>
-                  <div className="space-y-2">
-                    {contactPhone ? (
-                      <div>
+                {(contactPhone || whatsappHref) && (
+                  <div className="rounded-xl bg-[#FAFAFA] border border-[#E6E6E8] p-4 space-y-2">
+                    <div className="flex items-center gap-2 font-bold text-[#111113]">
+                      <Phone className="w-4 h-4 shrink-0" />
+                      <span>{lang === 'ar' ? 'الهاتف والواتساب' : 'Phone & WhatsApp'}</span>
+                    </div>
+                    <div className="space-y-2">
+                      {contactPhone && (
+                        <div>
+                          <a
+                            href={`tel:${contactPhone.replace(/\s+/g, '')}`}
+                            className="inline-flex items-center gap-1.5 font-mono-num font-semibold text-[#111113] hover:underline"
+                          >
+                            <bdi dir="ltr">{contactPhone}</bdi>
+                          </a>
+                        </div>
+                      )}
+                      {whatsappHref && (
                         <a
-                          href={`tel:${contactPhone.replace(/\s+/g, '')}`}
-                          className="inline-flex items-center gap-1.5 font-mono-num font-semibold text-[#111113] hover:underline"
+                          href={whatsappHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg transition-colors"
                         >
-                          <bdi dir="ltr">{contactPhone}</bdi>
+                          <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                          <span>{lang === 'ar' ? 'تواصل عبر واتساب' : 'Chat on WhatsApp'}</span>
                         </a>
-                      </div>
-                    ) : (
-                      <p className="text-[#52525B] leading-relaxed">
-                        <bdi dir="ltr" className="font-mono-num">
-                          05XXXXXXXX
-                        </bdi>{' '}
-                        <span>
-                          {lang === 'ar'
-                            ? '(رقم مؤقت — يُحدَّث من الإدارة)'
-                            : '(placeholder — update in Admin)'}
-                        </span>
-                      </p>
-                    )}
-                    {whatsappHref ? (
-                      <a
-                        href={whatsappHref}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg transition-colors"
-                      >
-                        <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-                        <span>{lang === 'ar' ? 'تواصل عبر واتساب' : 'Chat on WhatsApp'}</span>
-                      </a>
-                    ) : (
-                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#52525B]">
-                        <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-                        <span>
-                          {lang === 'ar'
-                            ? 'واتساب: يُفعَّل فور إضافة الرقم'
-                            : 'WhatsApp activates once number is set'}
-                        </span>
-                      </span>
-                    )}
+                      )}
+                    </div>
                   </div>
-                </div>
-              </div>
-
-              <div className="pt-3 border-t border-[#F0F0F2] flex flex-wrap items-center gap-2 text-xs">
-                <span className="font-semibold text-[#3F3F46] me-1">
-                  {lang === 'ar' ? 'حساباتنا:' : 'Follow us:'}
-                </span>
-                {hasSocialLinks ? (
-                  <>
-                    {instagramHandle && (
-                      <a
-                        href={`https://instagram.com/${encodeURIComponent(instagramHandle)}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E6E6E8] bg-[#FAFAFA] hover:border-[#111113] font-semibold text-[#111113] transition-colors"
-                      >
-                        <span>{lang === 'ar' ? 'إنستغرام' : 'Instagram'}</span>
-                        <bdi dir="ltr" className="text-[#52525B]">
-                          @{instagramHandle}
-                        </bdi>
-                      </a>
-                    )}
-                    {tiktokHandle && (
-                      <a
-                        href={`https://tiktok.com/@${encodeURIComponent(tiktokHandle)}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E6E6E8] bg-[#FAFAFA] hover:border-[#111113] font-semibold text-[#111113] transition-colors"
-                      >
-                        <span>{lang === 'ar' ? 'تيك توك' : 'TikTok'}</span>
-                        <bdi dir="ltr" className="text-[#52525B]">
-                          @{tiktokHandle}
-                        </bdi>
-                      </a>
-                    )}
-                    {snapchatHandle && (
-                      <a
-                        href={`https://www.snapchat.com/add/${encodeURIComponent(snapchatHandle)}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E6E6E8] bg-[#FAFAFA] hover:border-[#111113] font-semibold text-[#111113] transition-colors"
-                      >
-                        <span>{lang === 'ar' ? 'سناب شات' : 'Snapchat'}</span>
-                        <bdi dir="ltr" className="text-[#52525B]">
-                          @{snapchatHandle}
-                        </bdi>
-                      </a>
-                    )}
-                  </>
-                ) : (
-                  <span className="text-[#52525B]">
-                    {lang === 'ar'
-                      ? 'إنستغرام · تيك توك · سناب شات (تُضاف أسماء الحسابات من لوحة الإدارة)'
-                      : 'Instagram · TikTok · Snapchat (add handles in Admin settings)'}
-                  </span>
                 )}
               </div>
+
+              {hasSocialLinks && (
+                <div className="pt-3 border-t border-[#F0F0F2] flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-semibold text-[#3F3F46] me-1">
+                    {lang === 'ar' ? 'حساباتنا:' : 'Follow us:'}
+                  </span>
+                  {instagramHandle && (
+                    <a
+                      href={`https://instagram.com/${encodeURIComponent(instagramHandle)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E6E6E8] bg-[#FAFAFA] hover:border-[#111113] font-semibold text-[#111113] transition-colors"
+                    >
+                      <span>{lang === 'ar' ? 'إنستغرام' : 'Instagram'}</span>
+                      <bdi dir="ltr" className="text-[#52525B]">
+                        @{instagramHandle}
+                      </bdi>
+                    </a>
+                  )}
+                  {tiktokHandle && (
+                    <a
+                      href={`https://tiktok.com/@${encodeURIComponent(tiktokHandle)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E6E6E8] bg-[#FAFAFA] hover:border-[#111113] font-semibold text-[#111113] transition-colors"
+                    >
+                      <span>{lang === 'ar' ? 'تيك توك' : 'TikTok'}</span>
+                      <bdi dir="ltr" className="text-[#52525B]">
+                        @{tiktokHandle}
+                      </bdi>
+                    </a>
+                  )}
+                  {snapchatHandle && (
+                    <a
+                      href={`https://www.snapchat.com/add/${encodeURIComponent(snapchatHandle)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E6E6E8] bg-[#FAFAFA] hover:border-[#111113] font-semibold text-[#111113] transition-colors"
+                    >
+                      <span>{lang === 'ar' ? 'سناب شات' : 'Snapchat'}</span>
+                      <bdi dir="ltr" className="text-[#52525B]">
+                        @{snapchatHandle}
+                      </bdi>
+                    </a>
+                  )}
+                </div>
+              )}
             </section>
           </>
         )}
@@ -2386,14 +2400,34 @@ export function CustomerMenuView({
         promoBoard={promoBoard}
         lang={lang}
         orderingEnabled={orderingEnabled}
+        zIndexClass={editingCartItem ? 'z-[60]' : 'z-50'}
+        initialSize={
+          editingCartItem && (editingCartItem.size === 'small' || editingCartItem.size === 'large')
+            ? editingCartItem.size
+            : undefined
+        }
         initialCupId={
-          selectedProduct?.id === 'prod_signature' ? sigPreviewCupId || undefined : undefined
+          editingCartItem?.cupChoice?.id ??
+          (selectedProduct?.id === 'prod_signature' ? sigPreviewCupId || undefined : undefined)
         }
         initialBowlId={
-          selectedProduct?.id === 'prod_signature' ? sigPreviewBowlId || undefined : undefined
+          editingCartItem?.bowlChoice?.id ??
+          (selectedProduct?.id === 'prod_signature' ? sigPreviewBowlId || undefined : undefined)
         }
-        onAddToCart={handleAddToCart}
-        onClose={() => setSelectedProduct(null)}
+        initialSauceIds={editingCartItem?.extraSauces?.map((s) => s.id)}
+        initialQuantity={editingCartItem?.quantity}
+        submitLabel={
+          editingCartItem
+            ? lang === 'ar'
+              ? 'حفظ التعديل'
+              : 'Save Changes'
+            : undefined
+        }
+        onAddToCart={editingCartItem ? handleSaveEditedCartItem : handleAddToCart}
+        onClose={() => {
+          setSelectedProduct(null);
+          setEditingCartItem(null);
+        }}
       />
 
       {/* Slide-Over Cart, Checkout & Live Receipt Drawer */}
@@ -2412,6 +2446,7 @@ export function CustomerMenuView({
             setLoyaltyAuthOpen(true);
           }}
           onClose={() => setCartOpen(false)}
+          onEditItem={handleOpenEditCartItem}
           onUpdateQty={handleUpdateCartQty}
           onRemoveItem={handleRemoveCartItem}
           onClearCart={() => setCart([])}

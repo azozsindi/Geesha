@@ -83,6 +83,7 @@ export function AdminSalesSummary({
     let activeCount = 0;
     let cancelledCount = 0;
     let totalItemsSold = 0;
+    let extraSaucesSold = 0;
     let cashierCompletedCount = 0;
     let cashierCashRevenue = 0;
     let cashierCardRevenue = 0;
@@ -188,6 +189,8 @@ export function AdminSalesSummary({
 
         // Attribute attached extra sauces to their own sauce entries so base item revenue stays pure
         for (const sauce of extraSauces) {
+          totalItemsSold += line.quantity;
+          extraSaucesSold += line.quantity;
           const sauceRevenue = Number(((Number(sauce.price) || 0) * line.quantity).toFixed(2));
           const sauceKey = `topping:${sauce.id}:`;
           const existingSauce = itemMap.get(sauceKey);
@@ -227,6 +230,7 @@ export function AdminSalesSummary({
       cashierCashRevenue,
       cashierCardRevenue,
       totalItemsSold,
+      extraSaucesSold,
       avgOrderValue,
       topItems,
     };
@@ -271,7 +275,7 @@ export function AdminSalesSummary({
               ? `طلبات الكاشير المُسلّمة: ${stats.cashierCompletedCount} (شبكة: ${formatMoney(stats.cashierCardRevenue)} ر.س · كاش: ${formatMoney(stats.cashierCashRevenue)} ر.س)`
               : '',
             `متوسط الطلب المُسلّم: ${formatMoney(stats.avgOrderValue)} ر.س`,
-            `إجمالي الأصناف: ${stats.totalItemsSold}`,
+            `إجمالي الوحدات المباعة (شامل الصوصات الإضافية): ${stats.totalItemsSold}`,
             topLines ? `\nالأكثر مبيعاً:\n${topLines}` : '',
           ]
             .filter(Boolean)
@@ -288,7 +292,7 @@ export function AdminSalesSummary({
               ? `Delivered Cashier Orders: ${stats.cashierCompletedCount} (Card: ${formatMoney(stats.cashierCardRevenue)} SAR · Cash: ${formatMoney(stats.cashierCashRevenue)} SAR)`
               : '',
             `Avg Delivered Order: ${formatMoney(stats.avgOrderValue)} SAR`,
-            `Items Ordered: ${stats.totalItemsSold}`,
+            `Total Units Sold (incl. extra sauces): ${stats.totalItemsSold}`,
             topLines ? `\nTop Selling Items:\n${topLines}` : '',
           ]
             .filter(Boolean)
@@ -467,9 +471,13 @@ export function AdminSalesSummary({
             {stats.totalItemsSold}
           </div>
           <div className="text-[11px] text-[#5C5C62]">
-            {lang === 'ar'
-              ? `${stats.topItems.length} أصناف مختلفة`
-              : `${stats.topItems.length} distinct items`}
+            {stats.extraSaucesSold > 0
+              ? lang === 'ar'
+                ? `${stats.topItems.length} أصناف مختلفة · شامل ${stats.extraSaucesSold} صوص إضافي`
+                : `${stats.topItems.length} distinct items · incl. ${stats.extraSaucesSold} extra sauces`
+              : lang === 'ar'
+              ? `${stats.topItems.length} أصناف مختلفة · شامل الصوصات الإضافية`
+              : `${stats.topItems.length} distinct items · incl. extra sauces`}
           </div>
         </div>
       </div>

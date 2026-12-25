@@ -46,8 +46,12 @@ interface ProductDetailModalProps {
   promoBoard?: PromoBoardConfig | null;
   lang: Language;
   orderingEnabled?: boolean;
+  initialSize?: 'small' | 'large';
   initialCupId?: string;
   initialBowlId?: string;
+  initialSauceIds?: string[];
+  initialQuantity?: number;
+  submitLabel?: string;
   zIndexClass?: string;
   onAddToCart?: (item: CartItem) => void;
   onClose: () => void;
@@ -62,8 +66,12 @@ export function ProductDetailModal({
   promoBoard = null,
   lang,
   orderingEnabled = true,
+  initialSize,
   initialCupId,
   initialBowlId,
+  initialSauceIds,
+  initialQuantity,
+  submitLabel,
   zIndexClass = 'z-50',
   onAddToCart,
   onClose,
@@ -95,21 +103,30 @@ export function ProductDetailModal({
   const [lastSelectedSauceId, setLastSelectedSauceId] = useState<string | null>(null);
   const [quantity, setQuantity] = useState(1);
 
+  const initialSauceKey = initialSauceIds ? initialSauceIds.join(',') : '';
+
   useEffect(() => {
     if (!product) return;
-    setSelectedSize('small');
+    setSelectedSize(initialSize === 'large' ? 'large' : 'small');
     const matchedCup =
       initialCupId && flavors.some((f) => f.id === initialCupId) ? initialCupId : flavors[0]?.id ?? '';
     const matchedBowl =
       initialBowlId && options.some((o) => o.id === initialBowlId)
         ? initialBowlId
         : options[0]?.id ?? '';
+    const validSauces = initialSauceIds
+      ? initialSauceIds.filter((id) => toppings.some((t) => t.id === id))
+      : [];
     setSelectedCupId(matchedCup);
     setSelectedBowlId(matchedBowl);
-    setSelectedSauceIds([]);
-    setLastSelectedSauceId(null);
-    setQuantity(1);
-  }, [product, flavors, options, initialCupId, initialBowlId]);
+    setSelectedSauceIds(validSauces);
+    setLastSelectedSauceId(validSauces.length > 0 ? validSauces[validSauces.length - 1] : null);
+    setQuantity(
+      typeof initialQuantity === 'number' && initialQuantity >= 1
+        ? Math.min(20, Math.floor(initialQuantity))
+        : 1
+    );
+  }, [product, flavors, options, toppings, initialSize, initialCupId, initialBowlId, initialSauceKey, initialQuantity]);
 
   useBodyScrollLock(Boolean(product));
   useEscapeKey(Boolean(product), onClose);
@@ -291,8 +308,8 @@ export function ProductDetailModal({
       >
         <div className="relative shrink-0 bg-[#EAE4DA]">
           {isSignature ? (
-            <div className="bg-[#EAE4DA] flex flex-col items-center justify-center gap-2.5 px-4 py-3.5">
-              <div className="w-48 sm:w-56 aspect-[4/5] rounded-xl overflow-hidden bg-[#EAE4DA]">
+            <div className="bg-[#EAE4DA] flex flex-col items-center justify-center gap-2 px-4 py-3">
+              <div className="w-36 sm:w-48 aspect-[4/5] rounded-xl overflow-hidden bg-[#EAE4DA]">
                 <ProductImage
                   src={signatureComboPhoto}
                   alt={
@@ -312,7 +329,7 @@ export function ProductDetailModal({
               </div>
               {(activeCupMod || activeBowlMod) && (
                 <div className="w-full flex items-center justify-center">
-                  <div className="px-3 py-1.5 rounded-lg bg-[#111113] text-white text-xs font-semibold inline-flex items-center gap-1.5 max-w-full truncate">
+                  <div className="px-3 py-1 rounded-lg bg-[#111113] text-white text-xs font-semibold inline-flex items-center gap-1.5 max-w-full truncate">
                     {activeCupMod && (
                       <span className="truncate">
                         {lang === 'ar'
@@ -333,8 +350,8 @@ export function ProductDetailModal({
               )}
             </div>
           ) : (
-            <div className="relative bg-[#EAE4DA] flex items-center justify-center px-4 py-3.5">
-              <div className="w-48 sm:w-56 aspect-[4/5] rounded-xl overflow-hidden bg-[#EAE4DA]">
+            <div className="relative bg-[#EAE4DA] flex items-center justify-center px-4 py-3">
+              <div className="w-36 sm:w-48 aspect-[4/5] rounded-xl overflow-hidden bg-[#EAE4DA]">
                 <ProductImage
                   key={resolvedVariantPhoto}
                   src={resolvedVariantPhoto}
@@ -363,7 +380,7 @@ export function ProductDetailModal({
           </button>
         </div>
 
-        <div className="p-5 sm:p-6 overflow-y-auto overscroll-contain space-y-5">
+        <div className="flex-1 min-h-0 px-5 pt-5 pb-8 sm:px-6 sm:pt-6 sm:pb-8 overflow-y-auto overscroll-contain space-y-5">
           {/* Header & Price */}
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
@@ -785,7 +802,7 @@ export function ProductDetailModal({
         </div>
 
         {/* Sticky Add-to-Order Footer */}
-        <div className="px-5 sm:px-6 py-4 bg-[#FAFAFA] border-t border-[#E6E6E8] flex items-center justify-between gap-3 shrink-0">
+        <div className="px-5 sm:px-6 pt-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] bg-[#FAFAFA] border-t border-[#E6E6E8] flex items-center justify-between gap-3 shrink-0">
           {canOrder ? (
             <>
               <div className="flex items-center gap-1.5 bg-white border border-[#E6E6E8] rounded-lg p-1 shrink-0">
@@ -817,7 +834,7 @@ export function ProductDetailModal({
               >
                 <ShoppingBag className="w-4 h-4 shrink-0" />
                 <span className="inline-flex items-baseline gap-1.5">
-                  <span>{lang === 'ar' ? 'إضافة للطلب' : 'Add to Order'}</span>
+                  <span>{submitLabel || (lang === 'ar' ? 'إضافة للطلب' : 'Add to Order')}</span>
                   <span aria-hidden="true">·</span>
                   {hasLineDiscount && (
                     <bdi dir="ltr" className="font-mono-num text-xs text-white/60 line-through">

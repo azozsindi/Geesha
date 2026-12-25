@@ -1328,9 +1328,12 @@ export function AdminDashboard({
 
   return (
     <div className="min-h-[calc(100vh-64px)] bg-[#FAFAFA] flex flex-col lg:flex-row">
-      {/* Sidebar Navigation */}
+      {/* Sidebar Navigation — wraps cleanly on mobile/tablet so no tabs are ever horizontally clipped */}
       <aside className="lg:w-64 bg-white border-b lg:border-b-0 lg:border-e border-[#E6E6E8] shrink-0 no-print">
-        <div className="p-4 lg:p-5 flex lg:flex-col gap-2 overflow-x-auto lg:overflow-visible no-scrollbar">
+        <nav
+          aria-label={t(lang, 'adminTitle')}
+          className="p-3 sm:p-4 lg:p-5 flex flex-wrap lg:flex-col gap-1.5 sm:gap-2"
+        >
           <div className="hidden lg:block pb-4 mb-2 border-b border-[#F0F0F2]">
             <div className="text-sm font-bold text-[#111113]">{t(lang, 'adminTitle')}</div>
             <div className="text-xs text-[#71717A] truncate mt-0.5" dir="ltr">
@@ -1345,14 +1348,15 @@ export function AdminDashboard({
               <button
                 key={item.id}
                 type="button"
+                aria-current={active ? 'page' : undefined}
                 onClick={() => setActiveTab(item.id)}
-                className={`inline-flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 lg:w-full ${
+                className={`inline-flex items-center justify-between gap-2 px-3 py-2 lg:px-3.5 lg:py-2.5 rounded-lg text-xs sm:text-sm font-medium transition-colors cursor-pointer whitespace-nowrap lg:w-full ${
                   active
                     ? 'bg-[#111113] text-white'
-                    : 'text-[#5C5C62] hover:bg-[#F3F3F5] hover:text-[#111113]'
+                    : 'text-[#5C5C62] bg-[#FAFAFA] lg:bg-transparent border border-[#ECECEE] lg:border-transparent hover:bg-[#F3F3F5] hover:text-[#111113]'
                 }`}
               >
-                <span className="inline-flex items-center gap-2.5">
+                <span className="inline-flex items-center gap-2">
                   <Icon className="w-4 h-4 shrink-0" />
                   <span>{item.label}</span>
                 </span>
@@ -1379,7 +1383,7 @@ export function AdminDashboard({
                 setConfirmNewPwdInput('');
                 setPasswordModalOpen(true);
               }}
-              className="lg:hidden inline-flex items-center gap-2 px-3.5 py-2.5 rounded-lg text-sm font-medium text-[#5C5C62] hover:bg-[#F3F3F5] hover:text-[#111113] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="lg:hidden inline-flex items-center gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm font-medium text-[#5C5C62] bg-[#FAFAFA] border border-[#ECECEE] hover:bg-[#F3F3F5] hover:text-[#111113] transition-colors cursor-pointer whitespace-nowrap"
             >
               <KeyRound className="w-4 h-4 shrink-0" />
               <span>{lang === 'ar' ? 'تغيير كلمة المرور' : 'Change Password'}</span>
@@ -1434,7 +1438,7 @@ export function AdminDashboard({
               <span>{t(lang, 'signOut')}</span>
             </button>
           </div>
-        </div>
+        </nav>
       </aside>
 
       {/* Main Content Area */}
@@ -1564,6 +1568,8 @@ export function AdminDashboard({
             <button
               type="button"
               onClick={() => setFeedback(null)}
+              aria-label={t(lang, 'close')}
+              title={t(lang, 'close')}
               className="cursor-pointer opacity-70 hover:opacity-100"
             >
               <X className="w-4 h-4" />
@@ -1943,6 +1949,7 @@ export function AdminDashboard({
                             <div className="flex items-center justify-end gap-1">
                               <button
                                 type="button"
+                                aria-label={`${t(lang, 'moveUp')}: ${formatDisplayName(lang === 'ar' ? prod.nameAr : prod.nameEn)}`}
                                 title={t(lang, 'moveUp')}
                                 disabled={idxInCat <= 0}
                                 onClick={() =>
@@ -1954,6 +1961,7 @@ export function AdminDashboard({
                               </button>
                               <button
                                 type="button"
+                                aria-label={`${t(lang, 'moveDown')}: ${formatDisplayName(lang === 'ar' ? prod.nameAr : prod.nameEn)}`}
                                 title={t(lang, 'moveDown')}
                                 disabled={idxInCat >= sameCatProds.length - 1}
                                 onClick={() =>
@@ -1965,6 +1973,7 @@ export function AdminDashboard({
                               </button>
                               <button
                                 type="button"
+                                aria-label={`${prod.visible ? (lang === 'ar' ? 'إخفاء المنتج' : 'Hide product') : (lang === 'ar' ? 'إظهار المنتج' : 'Show product')}: ${formatDisplayName(lang === 'ar' ? prod.nameAr : prod.nameEn)}`}
                                 title={prod.visible ? t(lang, 'visibleLabel') : t(lang, 'hiddenLabel')}
                                 onClick={() =>
                                   updateProduct(prod.id, { visible: !prod.visible }, user.uid)
@@ -1979,6 +1988,7 @@ export function AdminDashboard({
                               </button>
                               <button
                                 type="button"
+                                aria-label={`${t(lang, 'editProduct')}: ${formatDisplayName(lang === 'ar' ? prod.nameAr : prod.nameEn)}`}
                                 title={t(lang, 'editProduct')}
                                 onClick={() => openEditProductModal(prod)}
                                 className="p-1.5 text-[#5C5C62] hover:text-[#111113] cursor-pointer"
@@ -1987,6 +1997,7 @@ export function AdminDashboard({
                               </button>
                               <button
                                 type="button"
+                                aria-label={`${t(lang, 'deleteProduct')}: ${formatDisplayName(lang === 'ar' ? prod.nameAr : prod.nameEn)}`}
                                 title={t(lang, 'deleteProduct')}
                                 onClick={() =>
                                   setConfirmDialog({
@@ -2087,6 +2098,8 @@ export function AdminDashboard({
                       <button
                         type="button"
                         disabled={idx === 0}
+                        aria-label={`${t(lang, 'moveUp')}: ${formatCategoryName(lang === 'ar' ? cat.nameAr : cat.nameEn, lang)}`}
+                        title={t(lang, 'moveUp')}
                         onClick={() => swapCategoryOrder(cat, categories[idx - 1], user.uid)}
                         className="p-2 text-[#5C5C62] hover:text-[#111113] disabled:opacity-25 cursor-pointer"
                       >
@@ -2095,6 +2108,8 @@ export function AdminDashboard({
                       <button
                         type="button"
                         disabled={idx === categories.length - 1}
+                        aria-label={`${t(lang, 'moveDown')}: ${formatCategoryName(lang === 'ar' ? cat.nameAr : cat.nameEn, lang)}`}
+                        title={t(lang, 'moveDown')}
                         onClick={() => swapCategoryOrder(cat, categories[idx + 1], user.uid)}
                         className="p-2 text-[#5C5C62] hover:text-[#111113] disabled:opacity-25 cursor-pointer"
                       >
@@ -2102,6 +2117,8 @@ export function AdminDashboard({
                       </button>
                       <button
                         type="button"
+                        aria-label={`${cat.visible ? (lang === 'ar' ? 'إخفاء القسم' : 'Hide category') : (lang === 'ar' ? 'إظهار القسم' : 'Show category')}: ${formatCategoryName(lang === 'ar' ? cat.nameAr : cat.nameEn, lang)}`}
+                        title={cat.visible ? t(lang, 'visibleLabel') : t(lang, 'hiddenLabel')}
                         onClick={() =>
                           updateCategory(cat.id, { visible: !cat.visible }, user.uid)
                         }
@@ -2111,6 +2128,8 @@ export function AdminDashboard({
                       </button>
                       <button
                         type="button"
+                        aria-label={`${t(lang, 'editCategory')}: ${formatCategoryName(lang === 'ar' ? cat.nameAr : cat.nameEn, lang)}`}
+                        title={t(lang, 'editCategory')}
                         onClick={() => openEditCategoryModal(cat)}
                         className="p-2 text-[#5C5C62] hover:text-[#111113] cursor-pointer"
                       >
@@ -2118,6 +2137,8 @@ export function AdminDashboard({
                       </button>
                       <button
                         type="button"
+                        aria-label={`${t(lang, 'deleteCategory')}: ${formatCategoryName(lang === 'ar' ? cat.nameAr : cat.nameEn, lang)}`}
+                        title={t(lang, 'deleteCategory')}
                         onClick={() => {
                           if (count > 0) {
                             showNotice('error', t(lang, 'categoryHasProductsError'));
@@ -2297,6 +2318,8 @@ export function AdminDashboard({
                         </button>
                         <button
                           type="button"
+                          aria-label={`${t(lang, 'editModifier')}: ${formatDisplayName(lang === 'ar' ? mod.nameAr : mod.nameEn)}`}
+                          title={t(lang, 'editModifier')}
                           onClick={() => openEditModifierModal(mod)}
                           className="p-1.5 text-[#5C5C62] hover:text-[#111113] cursor-pointer"
                         >
@@ -2304,6 +2327,8 @@ export function AdminDashboard({
                         </button>
                         <button
                           type="button"
+                          aria-label={`${t(lang, 'deleteModifier')}: ${formatDisplayName(lang === 'ar' ? mod.nameAr : mod.nameEn)}`}
+                          title={t(lang, 'deleteModifier')}
                           onClick={() =>
                             setConfirmDialog({
                               title: t(lang, 'deleteModifier'),

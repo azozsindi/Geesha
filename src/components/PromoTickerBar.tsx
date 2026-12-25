@@ -105,10 +105,10 @@ export function PromoTickerBar({
   const messages = useMemo(() => buildTickerMessages(lang, promoBoard), [lang, promoBoard]);
 
   if (!promoBoard) return null;
+  if (!forceShow && promoBoard.tickerEnabled === false) return null;
   const hasActivePricingCampaign =
     isKeptPriceModeActive(promoBoard) || getActiveLaunchDiscountPercent(promoBoard) > 0;
   if (!forceShow && !hasActivePricingCampaign && !promoBoard.enabled) return null;
-  if (!forceShow && !hasActivePricingCampaign && promoBoard.tickerEnabled === false) return null;
   if (messages.length === 0) return null;
 
   const durationSec = SPEED_DURATION_SEC[promoBoard.tickerSpeed ?? 'normal'] ?? 24;

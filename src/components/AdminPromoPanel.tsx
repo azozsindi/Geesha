@@ -121,14 +121,14 @@ function buildPresetSlide(
       active: true,
       eyebrowAr: 'عرض خاص اليوم',
       eyebrowEn: 'Limited Offer',
-      titleAr: 'خصم خاص لفترة محدودة على الطلبات',
-      titleEn: 'Limited-Time Special Offer',
-      subtitleAr: 'استفد من عرض اليوم عند الطلب عبر المنيو الإلكتروني والاستلام من الشباك.',
-      subtitleEn: 'Enjoy today’s special offer when ordering directly from our digital menu.',
-      highlightAr: 'خصم 15%',
-      highlightEn: '15% OFF',
-      validUntilAr: 'العرض سارٍ حتى نهاية الأسبوع',
-      validUntilEn: 'Valid through this weekend',
+      titleAr: 'سعر إطلاق خاص — خصم 20% على كامل المنيو',
+      titleEn: 'Special Launch Price — 20% Off Entire Menu',
+      subtitleAr: 'استفد من عرض الافتتاح عند الطلب عبر المنيو الإلكتروني والاستلام من الشباك.',
+      subtitleEn: 'Enjoy our grand opening offer when ordering directly from our digital menu.',
+      highlightAr: 'خصم 20%',
+      highlightEn: '20% OFF',
+      validUntilAr: 'العرض سارٍ لفترة محدودة',
+      validUntilEn: 'Limited-time offer',
       ctaLabelAr: 'تصفّح لقمتنا',
       ctaLabelEn: 'Browse Bites',
       ctaTargetType: 'category',
@@ -309,18 +309,24 @@ export function AdminPromoPanel({
     );
   };
 
-  // Master ON / OFF toggle persists immediately so owner can open/close ticker in 1 tap
+  const isTickerVisibleLive = draft.tickerEnabled !== false;
+
+  // Single unified ON / OFF toggle for the top moving ticker bar (keeps enabled & tickerEnabled in sync)
   const handleToggleMasterEnabled = async () => {
-    const nextEnabled = !draft.enabled;
-    const nextBoard: PromoBoardConfig = { ...draft, enabled: nextEnabled };
+    const nextVisible = !isTickerVisibleLive;
+    const nextBoard: PromoBoardConfig = {
+      ...draft,
+      enabled: nextVisible,
+      tickerEnabled: nextVisible,
+    };
     await persistPromoUpdate(
       nextBoard,
-      nextEnabled
-        ? 'تم تفعيل الشريط المتحرك أعلى المنيو.'
-        : 'تم إيقاف الشريط العام (تبقى حملة الخصم أو ثبّتناه تتحكم في الشريط إذا كانت مفعّلة).',
-      nextEnabled
-        ? 'Top announcement ticker enabled.'
-        : 'General ticker turned off (active launch discount or Kept-It campaign still shows its banner).'
+      nextVisible
+        ? 'تم إظهار الشريط المتحرك أعلى منيو العملاء.'
+        : 'تم إخفاء الشريط المتحرك عن منيو العملاء (تبقى الأسعار والخصومات الفعالة كما هي).',
+      nextVisible
+        ? 'Top moving ticker bar is now visible on the customer menu.'
+        : 'Top moving ticker bar hidden from customers (active menu discounts remain intact).'
     );
   };
 
@@ -459,6 +465,8 @@ export function AdminPromoPanel({
           <button
             type="button"
             onClick={() => setNotice(null)}
+            aria-label={lang === 'ar' ? 'إغلاق الإشعار' : 'Dismiss notice'}
+            title={lang === 'ar' ? 'إغلاق' : 'Close'}
             className="cursor-pointer opacity-70 hover:opacity-100"
           >
             <X className="w-4 h-4" />
@@ -758,23 +766,23 @@ export function AdminPromoPanel({
             <button
               type="button"
               role="switch"
-              aria-checked={draft.enabled}
+              aria-checked={isTickerVisibleLive}
               disabled={toggling || saving}
               onClick={() => void handleToggleMasterEnabled()}
               className={`inline-flex items-center gap-3 px-4 py-2.5 rounded-lg border text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60 ${
-                draft.enabled
+                isTickerVisibleLive
                   ? 'bg-[#111113] text-white border-[#111113] hover:bg-[#27272A]'
                   : 'bg-[#FAFAFA] text-[#111113] border-[#D4D4D8] hover:border-[#111113]'
               }`}
             >
               <span
                 className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
-                  draft.enabled ? 'bg-emerald-500' : 'bg-[#D4D4D8]'
+                  isTickerVisibleLive ? 'bg-emerald-500' : 'bg-[#D4D4D8]'
                 }`}
               >
                 <span
                   className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${
-                    draft.enabled
+                    isTickerVisibleLive
                       ? lang === 'ar'
                         ? '-translate-x-4.5'
                         : 'translate-x-4.5'
@@ -787,13 +795,13 @@ export function AdminPromoPanel({
               <span>
                 {toggling
                   ? '...'
-                  : draft.enabled
+                  : isTickerVisibleLive
                   ? lang === 'ar'
-                    ? 'الشريط العام مفعّل — اضغط للإيقاف'
-                    : 'General Ticker ON — Turn Off'
+                    ? 'الشريط المتحرك مفعّل — اضغط للإخفاء'
+                    : 'Moving Ticker ON — Hide'
                   : lang === 'ar'
-                  ? 'الشريط العام مقفل — اضغط للتفعيل'
-                  : 'General Ticker OFF — Turn On'}
+                  ? 'الشريط المتحرك مخفي — اضغط للإظهار'
+                  : 'Moving Ticker OFF — Show'}
               </span>
             </button>
 
@@ -821,13 +829,21 @@ export function AdminPromoPanel({
         <div className="pt-4 border-t border-[#F0F0F2] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[#5C5C62]">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
             <span className="font-semibold text-[#111113]">
-              {draft.enabled
-                ? lang === 'ar'
-                  ? 'الحالة: ظاهرة الآن في منيو العملاء'
-                  : 'Status: Live on customer menu'
+              {isTickerVisibleLive
+                ? keptModeOn
+                  ? lang === 'ar'
+                    ? 'الحالة: الشريط المتحرك ظاهر الآن (يعرض حملة «ثبّتناه»)'
+                    : 'Status: Ticker LIVE (showing "We Kept It" campaign)'
+                  : launchDiscountOn
+                  ? lang === 'ar'
+                    ? `الحالة: الشريط المتحرك ظاهر الآن (يعرض خصم الافتتاح ${launchPctValue}%)`
+                    : `Status: Ticker LIVE (showing ${launchPctValue}% Launch Offer)`
+                  : lang === 'ar'
+                  ? 'الحالة: الشريط المتحرك ظاهر الآن في منيو العملاء'
+                  : 'Status: Ticker LIVE on customer menu'
                 : lang === 'ar'
-                ? 'الحالة: مخفية عن العملاء حالياً'
-                : 'Status: Hidden from customers'}
+                ? 'الحالة: الشريط المتحرك مخفي عن العملاء حالياً'
+                : 'Status: Ticker hidden from customers'}
             </span>
             <span aria-hidden="true">·</span>
             <span className="tabular-nums">
@@ -883,20 +899,7 @@ export function AdminPromoPanel({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-4 shrink-0 text-xs font-semibold text-[#111113]">
-            <label className="inline-flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={draft.tickerEnabled !== false}
-                onChange={(e) => {
-                  setDraft((prev) => ({ ...prev, tickerEnabled: e.target.checked }));
-                  setDirty(true);
-                }}
-                className="w-4 h-4 accent-[#111113] rounded cursor-pointer"
-              />
-              <span>{lang === 'ar' ? 'إظهار البانر المتحرك' : 'Show Moving Banner'}</span>
-            </label>
-
+          <div className="flex flex-wrap items-center gap-3 shrink-0 text-xs font-semibold text-[#111113]">
             <span className="px-2.5 py-1 rounded-md bg-[#F4F4F5] text-[#52525B] text-[11px] font-semibold">
               {lang === 'ar'
                 ? 'لوحة الشرائح: مخفية عن العميل حالياً (محفوظة للمستقبل)'
@@ -1087,6 +1090,15 @@ export function AdminPromoPanel({
                           <button
                             type="button"
                             onClick={() => handleToggleSlideActive(slide.id)}
+                            aria-label={
+                              slide.active
+                                ? lang === 'ar'
+                                  ? `إخفاء الإعلان: ${label}`
+                                  : `Hide slide: ${label}`
+                                : lang === 'ar'
+                                ? `إظهار الإعلان: ${label}`
+                                : `Show slide: ${label}`
+                            }
                             title={
                               slide.active
                                 ? lang === 'ar'
@@ -1108,6 +1120,7 @@ export function AdminPromoPanel({
                             type="button"
                             disabled={idx === 0}
                             onClick={() => handleMoveSlide(idx, -1)}
+                            aria-label={lang === 'ar' ? `تحريك لأعلى: ${label}` : `Move up: ${label}`}
                             title={lang === 'ar' ? 'تحريك لأعلى' : 'Move up'}
                             className="p-1.5 rounded-md text-[#5C5C62] hover:text-[#111113] hover:bg-[#F0F0F2] disabled:opacity-30 cursor-pointer"
                           >
@@ -1117,6 +1130,7 @@ export function AdminPromoPanel({
                             type="button"
                             disabled={idx === draft.slides.length - 1}
                             onClick={() => handleMoveSlide(idx, 1)}
+                            aria-label={lang === 'ar' ? `تحريك لأسفل: ${label}` : `Move down: ${label}`}
                             title={lang === 'ar' ? 'تحريك لأسفل' : 'Move down'}
                             className="p-1.5 rounded-md text-[#5C5C62] hover:text-[#111113] hover:bg-[#F0F0F2] disabled:opacity-30 cursor-pointer"
                           >
@@ -1125,6 +1139,7 @@ export function AdminPromoPanel({
                           <button
                             type="button"
                             onClick={() => handleDeleteSlide(slide.id)}
+                            aria-label={lang === 'ar' ? `حذف الإعلان: ${label}` : `Delete slide: ${label}`}
                             title={lang === 'ar' ? 'حذف الإعلان' : 'Delete slide'}
                             className="p-1.5 rounded-md text-[#5C5C62] hover:text-red-600 hover:bg-red-50 cursor-pointer"
                           >

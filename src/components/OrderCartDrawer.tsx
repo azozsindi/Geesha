@@ -1,11 +1,13 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
+  AlertCircle,
   Award,
   BellRing,
   CheckCircle2,
   Clock,
   Gift,
   Minus,
+  Pencil,
   Plus,
   Share,
   ShoppingBag,
@@ -56,6 +58,7 @@ interface OrderCartDrawerProps {
   onLoyaltyMemberUpdated?: (member: LoyaltyMemberProfile) => void;
   onOpenLoyaltyAuth?: () => void;
   onClose: () => void;
+  onEditItem?: (item: CartItem) => void;
   onUpdateQty: (cartKey: string, delta: number) => void;
   onRemoveItem: (cartKey: string) => void;
   onClearCart: () => void;
@@ -121,6 +124,7 @@ export function OrderCartDrawer({
   onLoyaltyMemberUpdated,
   onOpenLoyaltyAuth,
   onClose,
+  onEditItem,
   onUpdateQty,
   onRemoveItem,
   onClearCart,
@@ -135,8 +139,14 @@ export function OrderCartDrawer({
   const [redeemFreeCup, setRedeemFreeCup] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [fieldError, setFieldError] = useState<'name' | 'phone' | 'general' | null>(null);
   const [pushState, setPushState] = useState<PushSubscribeOutcome | 'idle' | 'subscribing'>('idle');
   const [viewMode, setViewMode] = useState<'cart' | 'receipt'>(initialViewMode);
+
+  const nameFieldRef = useRef<HTMLDivElement | null>(null);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const phoneFieldRef = useRef<HTMLDivElement | null>(null);
+  const phoneInputRef = useRef<HTMLInputElement | null>(null);
 
   useBodyScrollLock(open);
   useEscapeKey(open, onClose);
@@ -327,35 +337,51 @@ export function OrderCartDrawer({
       : 'Could not submit your order. Please try again.';
   };
 
+  const focusValidationField = (field: 'name' | 'phone') => {
+    const wrapper = field === 'name' ? nameFieldRef.current : phoneFieldRef.current;
+    const input = field === 'name' ? nameInputRef.current : phoneInputRef.current;
+    wrapper?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    window.setTimeout(() => {
+      input?.focus({ preventScroll: true });
+    }, 150);
+  };
+
   const handleSubmitOrder = async (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    setFieldError(null);
 
     if (!customerName.trim()) {
+      setFieldError('name');
       setErrorMsg(
         lang === 'ar'
-          ? 'يرجى كتابة اسمك لنناديك عند الاستلام.'
-          : 'Please enter your name for pickup.'
+          ? 'يرجى كتابة اسمك أولاً لنناديك عند الاستلام.'
+          : 'Please enter your name first for pickup.'
       );
+      focusValidationField('name');
       return;
     }
 
     if (!customerPhone.trim()) {
+      setFieldError('phone');
       setErrorMsg(
         lang === 'ar'
           ? 'يرجى إدخال رقم الجوال السعودي (05XXXXXXXX) لنتواصل معك عند الحاجة.'
           : 'Please enter your Saudi mobile number (05XXXXXXXX).'
       );
+      focusValidationField('phone');
       return;
     }
 
     const normalizedPhone = normalizeSaudiPhone(customerPhone);
     if (!normalizedPhone) {
+      setFieldError('phone');
       setErrorMsg(
         lang === 'ar'
           ? 'رقم الجوال غير صحيح. يرجى إدخال رقم سعودي من 10 أرقام يبدأ بـ 05 (مثال: 0551234567).'
           : 'Please enter a valid 10-digit Saudi mobile number starting with 05 (e.g. 0551234567).'
       );
+      focusValidationField('phone');
       return;
     }
 
@@ -406,6 +432,7 @@ export function OrderCartDrawer({
       });
       setPushState(outcome);
     } catch (err) {
+      setFieldError('general');
       setErrorMsg(formatSubmitError(err));
     } finally {
       setSubmitting(false);
@@ -960,16 +987,34 @@ export function OrderCartDrawer({
                           </div>
                         )}
 
-                        <div className="font-mono-num text-xs font-bold text-[#111113] mt-1 inline-flex items-baseline gap-1.5">
-                          {(item.originalUnitPrice ?? item.unitPrice) > item.unitPrice && (
-                            <bdi dir="ltr" className="text-[11px] font-medium text-[#71717A] line-through">
-                              {formatSar((item.originalUnitPrice ?? item.unitPrice) * item.quantity)}
-                            </bdi>
+                        <div className="mt-1.5 flex items-center flex-wrap gap-2.5">
+                          <div className="font-mono-num text-xs font-bold text-[#111113] inline-flex items-baseline gap-1.5">
+                            {(item.originalUnitPrice ?? item.unitPrice) > item.unitPrice && (
+                              <bdi dir="ltr" className="text-[11px] font-medium text-[#71717A] line-through">
+                                {formatSar((item.originalUnitPrice ?? item.unitPrice) * item.quantity)}
+                              </bdi>
+                            )}
+                            <span className="inline-flex items-center gap-1">
+                              <bdi dir="ltr">{formatSar(item.unitPrice * item.quantity)}</bdi>
+                              <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
+                            </span>
+                          </div>
+
+                          {item.kind === 'product' && onEditItem && (
+                            <button
+                              type="button"
+                              onClick={() => onEditItem(item)}
+                              aria-label={
+                                lang === 'ar'
+                                  ? `تعديل ${formatDisplayName(item.nameAr)}`
+                                  : `Edit ${formatDisplayName(item.nameEn)}`
+                              }
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-[#E6E6E8] bg-[#FAFAFA] hover:border-[#111113] hover:bg-white text-[11px] font-semibold text-[#111113] transition-colors cursor-pointer"
+                            >
+                              <Pencil className="w-3 h-3 shrink-0" />
+                              <span>{lang === 'ar' ? 'تعديل' : 'Edit'}</span>
+                            </button>
                           )}
-                          <span className="inline-flex items-center gap-1">
-                            <bdi dir="ltr">{formatSar(item.unitPrice * item.quantity)}</bdi>
-                            <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
-                          </span>
                         </div>
                       </div>
 
@@ -1013,23 +1058,39 @@ export function OrderCartDrawer({
                   {lang === 'ar' ? 'بيانات استلام الطلب' : 'Pickup Details'}
                 </div>
 
-                <div>
+                <div ref={nameFieldRef}>
                   <label className="block text-xs font-semibold text-[#3F3F46] mb-1">
                     {lang === 'ar' ? 'الاسم *' : 'Your Name *'}
                   </label>
                   <input
+                    ref={nameInputRef}
                     type="text"
                     required
                     maxLength={60}
                     autoComplete="name"
+                    aria-invalid={fieldError === 'name'}
                     value={customerName}
                     onChange={(e) => {
                       setCustomerName(e.target.value);
                       if (errorMsg) setErrorMsg(null);
+                      if (fieldError === 'name') setFieldError(null);
                     }}
                     placeholder={lang === 'ar' ? 'مثال: محمد' : 'e.g. Alex'}
-                    className="w-full px-3.5 py-2.5 text-sm bg-[#FAFAFA] focus:bg-white border border-[#E6E6E8] focus:border-[#111113] rounded-lg focus:outline-none text-[#111113]"
+                    className={`w-full px-3.5 py-2.5 text-sm bg-[#FAFAFA] focus:bg-white border rounded-lg focus:outline-none text-[#111113] ${
+                      fieldError === 'name'
+                        ? 'border-red-600 ring-2 ring-red-600/15 bg-red-50/40'
+                        : 'border-[#E6E6E8] focus:border-[#111113]'
+                    }`}
                   />
+                  {fieldError === 'name' && errorMsg && (
+                    <p
+                      role="alert"
+                      className="mt-1.5 flex items-center gap-1.5 text-xs font-semibold text-red-700"
+                    >
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{errorMsg}</span>
+                    </p>
+                  )}
                 </div>
 
                 {/* Loyalty Status & Free Signature Cup Redemption Box */}
@@ -1120,7 +1181,7 @@ export function OrderCartDrawer({
                   </div>
                 ) : null}
 
-                <div>
+                <div ref={phoneFieldRef}>
                   <div className="flex items-center justify-between gap-2 mb-1">
                     <label className="block text-xs font-semibold text-[#3F3F46]">
                       {lang === 'ar' ? 'رقم الجوال *' : 'Mobile Number *'}
@@ -1133,6 +1194,7 @@ export function OrderCartDrawer({
                     )}
                   </div>
                   <input
+                    ref={phoneInputRef}
                     type="tel"
                     inputMode="tel"
                     dir="ltr"
@@ -1140,28 +1202,42 @@ export function OrderCartDrawer({
                     readOnly={Boolean(loyaltyMember)}
                     autoComplete="tel"
                     maxLength={20}
+                    aria-invalid={fieldError === 'phone'}
                     value={loyaltyMember ? maskSaudiPhone(loyaltyMember.phone) : customerPhone}
                     onChange={(e) => {
                       if (loyaltyMember) return;
                       setCustomerPhone(e.target.value);
                       if (errorMsg) setErrorMsg(null);
+                      if (fieldError === 'phone') setFieldError(null);
                     }}
                     placeholder="05XXXXXXXX"
                     className={`w-full px-3.5 py-2.5 text-sm font-mono-num border rounded-lg focus:outline-none text-[#111113] ${
                       loyaltyMember
                         ? 'bg-[#F4F4F5] border-[#D4D4D8] cursor-not-allowed'
+                        : fieldError === 'phone'
+                        ? 'border-red-600 ring-2 ring-red-600/15 bg-red-50/40'
                         : 'bg-[#FAFAFA] focus:bg-white border-[#E6E6E8] focus:border-[#111113]'
                     }`}
                   />
-                  <p className="text-[11px] text-[#71717A] mt-1">
-                    {loyaltyMember
-                      ? lang === 'ar'
-                        ? 'مرتبط تلقائياً بحساب الولاء الموثّق لاحتساب أختام كوب قيشا.'
-                        : 'Linked automatically to your verified loyalty account.'
-                      : lang === 'ar'
-                      ? 'رقم جوال سعودي (10 أرقام يبدأ بـ 05) للتواصل معك عند الحاجة.'
-                      : 'Saudi mobile number (10 digits starting with 05) in case we need to reach you.'}
-                  </p>
+                  {fieldError === 'phone' && errorMsg ? (
+                    <p
+                      role="alert"
+                      className="mt-1.5 flex items-center gap-1.5 text-xs font-semibold text-red-700"
+                    >
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{errorMsg}</span>
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-[#71717A] mt-1">
+                      {loyaltyMember
+                        ? lang === 'ar'
+                          ? 'مرتبط تلقائياً بحساب الولاء الموثّق لاحتساب أختام كوب قيشا.'
+                          : 'Linked automatically to your verified loyalty account.'
+                        : lang === 'ar'
+                        ? 'رقم جوال سعودي (10 أرقام يبدأ بـ 05) للتواصل معك عند الحاجة.'
+                        : 'Saudi mobile number (10 digits starting with 05) in case we need to reach you.'}
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -1213,19 +1289,20 @@ export function OrderCartDrawer({
                   </div>
                 ) : null}
 
-                {errorMsg && (
-                  <div
-                    role="alert"
-                    className="p-3 rounded-lg bg-[#111113] text-white text-xs leading-relaxed"
-                  >
-                    {errorMsg}
-                  </div>
-                )}
               </div>
             </div>
 
             {/* Submit Footer */}
-            <div className="px-5 py-4 bg-[#FAFAFA] border-t border-[#E6E6E8] space-y-2.5 shrink-0">
+            <div className="px-5 pt-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] bg-[#FAFAFA] border-t border-[#E6E6E8] space-y-2.5 shrink-0">
+              {errorMsg && (
+                <div
+                  role="alert"
+                  className="px-3 py-2.5 rounded-lg bg-red-600 text-white text-xs font-semibold leading-relaxed flex items-start gap-2"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{errorMsg}</span>
+                </div>
+              )}
               {launchDiscountSavings > 0 && (
                 <div className="flex items-center justify-between gap-2 text-xs text-emerald-700 font-semibold">
                   <span>

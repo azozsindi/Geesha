@@ -89,6 +89,7 @@ interface MenuStore {
   settings: MenuSettings;
   dailySpecialSeeded?: boolean;
   launchPlanMigrated?: boolean;
+  legacy15SlidesCleaned?: boolean;
 }
 
 interface AuthedRequest extends Request {
@@ -963,28 +964,29 @@ function normalizeCatalogStore(store: MenuStore): boolean {
       settingsObj.mapsUrl = 'https://maps.app.goo.gl/4Utf2GVmrouBYrdw8?g_st=ac';
       changed = true;
     }
+    if (settingsObj.workingHoursAr) {
+      const cleanedAr = settingsObj.workingHoursAr
+        .replace(/\s*\(?(?:هذه\s+)?أوقات مؤقتة قابلة للتعديل من (?:لوحة )?الإدارة\.?\)?/g, '')
+        .trim();
+      if (cleanedAr !== settingsObj.workingHoursAr) {
+        settingsObj.workingHoursAr = cleanedAr;
+        changed = true;
+      }
+    }
+    if (settingsObj.workingHoursEn) {
+      const cleanedEn = settingsObj.workingHoursEn
+        .replace(/\s*\(?(?:temporary|placeholder)[^)]*Admin[^)]*\)?\.?/gi, '')
+        .trim();
+      if (cleanedEn !== settingsObj.workingHoursEn) {
+        settingsObj.workingHoursEn = cleanedEn;
+        changed = true;
+      }
+    }
     const slides = settingsObj.promoBoard?.slides;
     if (Array.isArray(slides)) {
       for (const slide of slides) {
         if (slide.imageUrl === '/assets/geesha_signature_cup.png') {
           slide.imageUrl = '/assets/menu/prod_signature.webp';
-          changed = true;
-        }
-        // Clarify untouched default grand-opening slide so offer terms (value, validity, conditions) are explicit
-        if (
-          slide.id === 'promo_grand_opening' &&
-          (slide.highlightAr === 'عرض الافتتاح' || slide.validUntilAr?.startsWith('لفترة محدودة'))
-        ) {
-          slide.titleAr = 'عرض الافتتاح في قيشا بايتز — خصم 15% (قابل للتعديل)';
-          slide.titleEn = "Geesha's Bite Grand Opening — 15% Off (Editable)";
-          slide.subtitleAr =
-            'خصم 15% على طلبات المنيو الإلكتروني (قيمة مؤقتة تُحدَّث من لوحة الإدارة). الشروط: للطلب والاستلام من الشباك، ولا يُجمع مع كوب الولاء المجاني.';
-          slide.subtitleEn =
-            '15% off online menu orders (placeholder editable in Admin). Terms: direct window pickup only; cannot be combined with a free loyalty cup.';
-          slide.highlightAr = 'خصم 15% (مؤقت)';
-          slide.highlightEn = '15% OFF (Draft)';
-          slide.validUntilAr = 'سارٍ حتى [تاريخ نهاية العرض] · استلام مباشر من الشباك';
-          slide.validUntilEn = 'Valid until [Offer End Date] · Direct window pickup';
           changed = true;
         }
       }
@@ -1052,6 +1054,41 @@ function normalizeCatalogStore(store: MenuStore): boolean {
       pb.launchDiscountEnabled = false;
       changed = true;
     }
+  }
+
+  // One-time cleanup: replace any legacy 15% draft opening slide with the live 20% Launch Offer slide
+  // and keep promoBoard.enabled synced with tickerEnabled so Admin never displays contradictory switches.
+  if (!store.legacy15SlidesCleaned && store.settings.promoBoard) {
+    const pb = store.settings.promoBoard;
+    if (Array.isArray(pb.slides)) {
+      for (const slide of pb.slides) {
+        const hasLegacy15 =
+          slide.id === 'promo_grand_opening' &&
+          (slide.titleAr?.includes('15%') ||
+            slide.subtitleAr?.includes('15%') ||
+            slide.highlightAr?.includes('15%') ||
+            slide.titleEn?.includes('15%'));
+        if (hasLegacy15) {
+          slide.eyebrowAr = 'سعر إطلاق خاص';
+          slide.eyebrowEn = 'Special Launch Price';
+          slide.titleAr = 'خصم 20% بمناسبة الافتتاح على كامل المنيو';
+          slide.titleEn = '20% Off the Entire Menu for Our Grand Opening';
+          slide.subtitleAr =
+            'كوب قيشا الآن 24 ر.س بدلاً من 30 ر.س مع خصم 20% على جميع المشروبات ولقمتنا والصلصات عند الطلب والاستلام من الشباك.';
+          slide.subtitleEn =
+            'Signature Cup is now 24 SAR (was 30 SAR), plus 20% off all drinks, bites, and sauces for window pickup.';
+          slide.highlightAr = 'خصم 20%';
+          slide.highlightEn = '20% OFF';
+          slide.validUntilAr = 'عرض الافتتاح · استلام مباشر من الشباك';
+          slide.validUntilEn = 'Grand opening offer · Direct window pickup';
+        }
+      }
+    }
+    const tickerOn = pb.tickerEnabled !== false;
+    pb.tickerEnabled = tickerOn;
+    pb.enabled = tickerOn;
+    store.legacy15SlidesCleaned = true;
+    changed = true;
   }
 
   return changed;
