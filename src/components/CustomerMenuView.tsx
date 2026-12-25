@@ -1866,6 +1866,12 @@ export function CustomerMenuView({
                   </div>
                   {locationText ? (
                     <p className="text-[#27272A] leading-relaxed">{locationText}</p>
+                  ) : mapsUrl ? (
+                    <p className="text-[#27272A] leading-relaxed">
+                      {lang === 'ar'
+                        ? 'اضغط أدناه لفتح موقع فود ترك قيشا بايتز مباشرة في خرائط قوقل.'
+                        : "Tap below to open Geesha's Bite food truck location directly in Google Maps."}
+                    </p>
                   ) : (
                     <p className="text-[#52525B] leading-relaxed">
                       {lang === 'ar'
@@ -1878,8 +1884,9 @@ export function CustomerMenuView({
                       href={mapsUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 text-xs font-bold text-[#111113] underline underline-offset-4 hover:opacity-75 pt-0.5"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#111113] hover:bg-[#27272A] text-white text-xs font-bold rounded-lg transition-colors"
                     >
+                      <MapPin className="w-3.5 h-3.5 shrink-0" />
                       <span>
                         {lang === 'ar' ? 'الاتجاهات عبر خرائط قوقل' : 'Directions on Google Maps'}
                       </span>

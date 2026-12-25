@@ -938,6 +938,18 @@ function normalizeCatalogStore(store: MenuStore): boolean {
       settingsObj.storeNameEn = settingsObj.storeNameEn.replace(/Geesha’s/g, "Geesha's");
       changed = true;
     }
+    if (settingsObj.contactPhone === undefined) {
+      settingsObj.contactPhone = '+966 56 510 1335';
+      changed = true;
+    }
+    if (settingsObj.whatsappNumber === undefined) {
+      settingsObj.whatsappNumber = '+966 56 510 1335';
+      changed = true;
+    }
+    if (settingsObj.mapsUrl === undefined) {
+      settingsObj.mapsUrl = 'https://maps.app.goo.gl/4Utf2GVmrouBYrdw8?g_st=ac';
+      changed = true;
+    }
     const slides = settingsObj.promoBoard?.slides;
     if (Array.isArray(slides)) {
       for (const slide of slides) {
