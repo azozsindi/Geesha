@@ -149,6 +149,7 @@ export function PromoShowcaseBoard({
     return () => window.clearInterval(timer);
   }, [paused, previewSlideId, promoBoard?.autoRotateSec, visibleSlides.length]);
 
+  if (!forceShow && promoBoard?.showShowcaseBoard === false) return null;
   if (visibleSlides.length === 0) return null;
 
   const safeIndex = activeIndex < visibleSlides.length ? activeIndex : 0;
@@ -181,6 +182,7 @@ export function PromoShowcaseBoard({
 
   return (
     <section
+      id="promo-showcase-board"
       aria-label={lang === 'ar' ? 'لوحة الإعلانات والعروض' : 'Promotions & Announcements'}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
@@ -189,11 +191,8 @@ export function PromoShowcaseBoard({
       className={`rounded-2xl border overflow-hidden transition-colors duration-200 ${theme.surface} ${theme.border}`}
     >
       <div
-        className={
-          hasImage
-            ? 'grid grid-cols-1 md:grid-cols-12 items-stretch'
-            : 'grid grid-cols-1 md:grid-cols-12 items-stretch'
-        }
+        key={slide.id}
+        className="geesha-slide-enter grid grid-cols-1 md:grid-cols-12 items-stretch"
       >
         {/* Main Editorial Copy Column */}
         <div

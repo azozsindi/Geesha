@@ -21,11 +21,13 @@ import {
   type PromoCtaTargetType,
   type PromoSlide,
   type PromoTheme,
+  type PromoTickerSpeed,
 } from '../types/menu';
 import { buildDefaultPromoBoard } from '../catalog/defaultMenu';
 import { compressImageFile } from '../lib/imageUtils';
 import { updatePromoBoardSettings } from '../lib/menuService';
 import { PromoShowcaseBoard } from './PromoShowcaseBoard';
+import { PromoTickerBar } from './PromoTickerBar';
 
 interface AdminPromoPanelProps {
   lang: Language;
@@ -506,13 +508,119 @@ export function AdminPromoPanel({
         )}
       </div>
 
+      {/* Moving Ticker Banner Settings Card */}
+      <div className="bg-white border border-[#E6E6E8] rounded-xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#F0F0F2]">
+          <div>
+            <h3 className="text-sm sm:text-base font-bold text-[#111113]">
+              {lang === 'ar'
+                ? 'البانر المتحرك العلوي (شريط العروض)'
+                : 'Moving Top Offers Banner (Ticker)'}
+            </h3>
+            <p className="text-xs text-[#71717A] mt-0.5">
+              {lang === 'ar'
+                ? 'شريط أنيق يتحرك تلقائياً أعلى المنيو بعروض الافتتاح والخصومات (افصل بين الجمل بعلامة ·).'
+                : 'A slim smooth-scrolling bar at the top of the menu highlighting offers (separate items with ·).'}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4 shrink-0 text-xs font-semibold text-[#111113]">
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={draft.tickerEnabled !== false}
+                onChange={(e) => {
+                  setDraft((prev) => ({ ...prev, tickerEnabled: e.target.checked }));
+                  setDirty(true);
+                }}
+                className="w-4 h-4 accent-[#111113] rounded cursor-pointer"
+              />
+              <span>{lang === 'ar' ? 'إظهار البانر المتحرك' : 'Show Moving Banner'}</span>
+            </label>
+
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={draft.showShowcaseBoard !== false}
+                onChange={(e) => {
+                  setDraft((prev) => ({ ...prev, showShowcaseBoard: e.target.checked }));
+                  setDirty(true);
+                }}
+                className="w-4 h-4 accent-[#111113] rounded cursor-pointer"
+              />
+              <span>{lang === 'ar' ? 'إظهار لوحة العروض الكبيرة' : 'Show Showcase Board'}</span>
+            </label>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+          <div className="md:col-span-5 space-y-1.5">
+            <label className="text-xs font-semibold text-[#111113]">
+              {lang === 'ar' ? 'نص البانر المتحرك (عربي)' : 'Moving Banner Text (Arabic)'}
+            </label>
+            <input
+              type="text"
+              maxLength={360}
+              value={draft.tickerTextAr ?? ''}
+              onChange={(e) => {
+                setDraft((prev) => ({ ...prev, tickerTextAr: e.target.value }));
+                setDirty(true);
+              }}
+              placeholder="عروض الافتتاح · كوب قيشا 24 ريال · اشترِ 5 والسادس مجاناً"
+              className="w-full px-3 py-2 text-sm bg-[#FAFAFA] border border-[#E6E6E8] rounded-lg focus:outline-none focus:bg-white focus:border-[#111113]"
+            />
+          </div>
+
+          <div className="md:col-span-5 space-y-1.5">
+            <label className="text-xs font-semibold text-[#5C5C62]">
+              {lang === 'ar'
+                ? 'نص البانر المتحرك (إنجليزي — اختياري)'
+                : 'Moving Banner Text (English — optional)'}
+            </label>
+            <input
+              type="text"
+              dir="ltr"
+              maxLength={360}
+              value={draft.tickerTextEn ?? ''}
+              onChange={(e) => {
+                setDraft((prev) => ({ ...prev, tickerTextEn: e.target.value }));
+                setDirty(true);
+              }}
+              placeholder="Grand Opening Specials · Signature Cup 24 SAR · 5 + 1 Free"
+              className="w-full px-3 py-2 text-sm bg-[#FAFAFA] border border-[#E6E6E8] rounded-lg focus:outline-none focus:bg-white focus:border-[#111113]"
+            />
+          </div>
+
+          <div className="md:col-span-2 space-y-1.5">
+            <label className="text-xs font-semibold text-[#111113]">
+              {lang === 'ar' ? 'سرعة الحركة' : 'Scroll Speed'}
+            </label>
+            <select
+              value={draft.tickerSpeed ?? 'normal'}
+              onChange={(e) => {
+                setDraft((prev) => ({
+                  ...prev,
+                  tickerSpeed: e.target.value as PromoTickerSpeed,
+                }));
+                setDirty(true);
+              }}
+              className="w-full px-3 py-2 text-sm bg-[#FAFAFA] border border-[#E6E6E8] rounded-lg font-medium text-[#111113] focus:outline-none focus:bg-white focus:border-[#111113]"
+            >
+              <option value="slow">{lang === 'ar' ? 'هادئة' : 'Slow'}</option>
+              <option value="normal">{lang === 'ar' ? 'متوسطة' : 'Normal'}</option>
+              <option value="fast">{lang === 'ar' ? 'سريعة' : 'Fast'}</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
       {/* Live Preview Section */}
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="text-xs sm:text-sm font-bold text-[#111113]">
             {lang === 'ar'
-              ? 'معاينة حية كما ستظهر للعميل'
-              : 'Live Customer Preview'}
+              ? 'معاينة حية للبانر المتحرك ولوحة العروض'
+              : 'Live Preview — Moving Banner & Showcase Board'}
           </div>
           <div className="inline-flex items-center gap-1 p-1 bg-white border border-[#E6E6E8] rounded-lg">
             <button
@@ -540,22 +648,29 @@ export function AdminPromoPanel({
           </div>
         </div>
 
-        {draft.slides.length > 0 && selectedSlide ? (
-          <div dir={previewLang === 'ar' ? 'rtl' : 'ltr'}>
-            <PromoShowcaseBoard
-              lang={previewLang}
-              promoBoard={draft}
-              previewSlideId={selectedSlide.id}
-              forceShow
-            />
-          </div>
-        ) : (
-          <div className="bg-white border border-dashed border-[#D4D4D8] rounded-2xl p-8 text-center text-sm text-[#5C5C62]">
-            {lang === 'ar'
-              ? 'أضف إعلاناً من القوالب الجاهزة أدناه لمعاينته هنا.'
-              : 'Add a slide using the presets below to preview it here.'}
-          </div>
-        )}
+        <div dir={previewLang === 'ar' ? 'rtl' : 'ltr'} className="space-y-3">
+          {draft.tickerEnabled !== false && (
+            <div className="rounded-xl overflow-hidden border border-[#27272A]">
+              <PromoTickerBar lang={previewLang} promoBoard={draft} forceShow />
+            </div>
+          )}
+
+          {draft.showShowcaseBoard !== false &&
+            (draft.slides.length > 0 && selectedSlide ? (
+              <PromoShowcaseBoard
+                lang={previewLang}
+                promoBoard={draft}
+                previewSlideId={selectedSlide.id}
+                forceShow
+              />
+            ) : (
+              <div className="bg-white border border-dashed border-[#D4D4D8] rounded-2xl p-8 text-center text-sm text-[#5C5C62]">
+                {lang === 'ar'
+                  ? 'أضف إعلاناً من القوالب الجاهزة أدناه لمعاينته هنا.'
+                  : 'Add a slide using the presets below to preview it here.'}
+              </div>
+            ))}
+        </div>
       </div>
 
       {/* Slides List + Selected Slide Editor */}

@@ -115,8 +115,15 @@ export interface PromoSlide {
   theme: PromoTheme;
 }
 
+export type PromoTickerSpeed = 'slow' | 'normal' | 'fast';
+
 export interface PromoBoardConfig {
   enabled: boolean;
+  showShowcaseBoard?: boolean;
+  tickerEnabled?: boolean;
+  tickerTextAr?: string;
+  tickerTextEn?: string;
+  tickerSpeed?: PromoTickerSpeed;
   autoRotateSec: number;
   slides: PromoSlide[];
 }

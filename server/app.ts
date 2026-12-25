@@ -28,6 +28,7 @@ import {
   type PromoCtaTargetType,
   type PromoSlide,
   type PromoTheme,
+  type PromoTickerSpeed,
 } from '../src/types/menu.ts';
 import {
   isRemoteStoreConfigured,
@@ -1930,8 +1931,22 @@ export function createApiApp(): Express {
           });
         }
 
+        const validSpeeds = new Set<PromoTickerSpeed>(['slow', 'normal', 'fast']);
+        const tickerSpeed: PromoTickerSpeed =
+          typeof req.body?.tickerSpeed === 'string' &&
+          validSpeeds.has(req.body.tickerSpeed as PromoTickerSpeed)
+            ? (req.body.tickerSpeed as PromoTickerSpeed)
+            : 'normal';
+
         const nextPromoBoard: PromoBoardConfig = {
           enabled: rawEnabled,
+          showShowcaseBoard:
+            req.body?.showShowcaseBoard !== undefined ? Boolean(req.body.showShowcaseBoard) : true,
+          tickerEnabled:
+            req.body?.tickerEnabled !== undefined ? Boolean(req.body.tickerEnabled) : true,
+          tickerTextAr: clampString(req.body?.tickerTextAr, 360),
+          tickerTextEn: clampString(req.body?.tickerTextEn, 360),
+          tickerSpeed,
           autoRotateSec: safeRotate,
           slides: sanitizedSlides,
         };

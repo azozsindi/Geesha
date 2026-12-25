@@ -55,6 +55,7 @@ import { OrderCartDrawer } from './OrderCartDrawer';
 import { LoyaltyAuthModal } from './LoyaltyAuthModal';
 import { PWAInstallButton } from './PWAInstallButton';
 import { PromoShowcaseBoard } from './PromoShowcaseBoard';
+import { PromoTickerBar } from './PromoTickerBar';
 import { SaudiRiyalSymbol } from './SaudiRiyalSymbol';
 import { fetchOrderTrackingStatus } from '../lib/orderService';
 import { fetchMyLoyaltyProfile, logoutLoyalty } from '../lib/loyaltyClient';
@@ -187,6 +188,7 @@ export function CustomerMenuView({
   const [sigPreviewBowlId, setSigPreviewBowlId] = useState<string>('');
   const [loyaltyMember, setLoyaltyMember] = useState<LoyaltyMemberProfile | null>(null);
   const [loyaltyAuthOpen, setLoyaltyAuthOpen] = useState(false);
+  const [tickerDismissed, setTickerDismissed] = useState(false);
   const alertedReadyOrderIdRef = useRef<string | null>(null);
 
   // Preload the 9 Signature Cup combo photos so switching drink or bowl is instantaneous
@@ -689,6 +691,25 @@ export function CustomerMenuView({
           </div>
         </div>
       </header>
+
+      {/* Admin-Controlled Moving Offers Ticker Banner (Slim, non-sticky, dismissible) */}
+      {!tickerDismissed && storeSettings?.promoBoard?.enabled && (
+        <PromoTickerBar
+          lang={lang}
+          promoBoard={storeSettings.promoBoard}
+          dismissible
+          onDismiss={() => setTickerDismissed(true)}
+          onClickOffer={() => {
+            if (searchQuery) setSearchQuery('');
+            const boardEl = document.getElementById('promo-showcase-board');
+            if (boardEl) {
+              boardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            } else {
+              handleSelectCategory('all');
+            }
+          }}
+        />
+      )}
 
       {/* Menu Title + Quick Search + Category Bar */}
       <section ref={categoryBarRef} className="bg-white border-b border-[#E6E6E8] md:sticky md:top-16 z-20">

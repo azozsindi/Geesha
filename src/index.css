@@ -48,6 +48,65 @@
   scrollbar-width: none;
 }
 
+/* Smooth GPU-composited moving offers banner (marquee) */
+@keyframes geesha-marquee-ltr {
+  0% {
+    transform: translate3d(0%, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes geesha-marquee-rtl {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0%, 0, 0);
+  }
+}
+
+@keyframes geesha-slide-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.geesha-marquee-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation-name: geesha-marquee-ltr;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.geesha-marquee-track-rtl {
+  animation-name: geesha-marquee-rtl;
+}
+
+.geesha-marquee-container:hover .geesha-marquee-track,
+.geesha-marquee-container:focus-within .geesha-marquee-track {
+  animation-play-state: paused;
+}
+
+.geesha-slide-enter {
+  animation: geesha-slide-enter 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .geesha-marquee-track,
+  .geesha-slide-enter {
+    animation: none !important;
+  }
+}
+
 @page {
   size: A4 portrait;
   margin: 8mm;

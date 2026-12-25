@@ -865,6 +865,13 @@ export function buildDefaultModifiers(ownerUid = 'system'): MenuModifier[] {
 export function buildDefaultPromoBoard() {
   return {
     enabled: false,
+    showShowcaseBoard: true,
+    tickerEnabled: true,
+    tickerTextAr:
+      'عروض الافتتاح في قيشا بايتز · كوب قيشا المزدوج 24 ريال · اشترِ 5 أكواب والسادس مجاناً · اطلب أونلاين واستلم مباشرة من الشباك',
+    tickerTextEn:
+      "Grand Opening Specials at Geesha's Bite · 2-in-1 Signature Cup 24 SAR · Buy 5 Cups, Get the 6th FREE · Order Online & Pick Up at the Window",
+    tickerSpeed: 'normal' as const,
     autoRotateSec: 6,
     slides: [
       {
