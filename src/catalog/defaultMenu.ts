@@ -972,8 +972,8 @@ export function buildDefaultSettings(updatedBy = 'system'): MenuSettings {
     mapsUrl: 'https://maps.app.goo.gl/4Utf2GVmrouBYrdw8?g_st=ac',
     workingHoursAr: 'يوميًا 4:30 عصرًا – 6:30 صباحًا',
     workingHoursEn: 'Daily 4:30 PM – 6:30 AM',
-    instagramHandle: '',
-    tiktokHandle: '',
+    instagramHandle: 'geesha_bite',
+    tiktokHandle: 'geesha.bite',
     snapchatHandle: '',
     promoBoard: buildDefaultPromoBoard(),
   };

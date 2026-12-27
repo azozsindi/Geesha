@@ -2139,7 +2139,7 @@ export function CustomerMenuView({
                   </span>
                   {instagramHandle && (
                     <a
-                      href={`https://instagram.com/${encodeURIComponent(instagramHandle)}`}
+                      href={`https://www.instagram.com/${encodeURIComponent(instagramHandle)}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E6E6E8] bg-[#FAFAFA] hover:border-[#111113] font-semibold text-[#111113] transition-colors"
@@ -2152,7 +2152,7 @@ export function CustomerMenuView({
                   )}
                   {tiktokHandle && (
                     <a
-                      href={`https://tiktok.com/@${encodeURIComponent(tiktokHandle)}`}
+                      href={`https://www.tiktok.com/@${encodeURIComponent(tiktokHandle)}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E6E6E8] bg-[#FAFAFA] hover:border-[#111113] font-semibold text-[#111113] transition-colors"
@@ -2231,6 +2231,36 @@ export function CustomerMenuView({
               className="text-[#111113] font-semibold hover:underline"
             >
               {lang === 'ar' ? 'خرائط قوقل' : 'Google Maps'}
+            </a>
+          )}
+          {instagramHandle && (
+            <a
+              href={`https://www.instagram.com/${encodeURIComponent(instagramHandle)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[#111113] font-semibold hover:underline"
+            >
+              {lang === 'ar' ? 'إنستغرام' : 'Instagram'}
+            </a>
+          )}
+          {tiktokHandle && (
+            <a
+              href={`https://www.tiktok.com/@${encodeURIComponent(tiktokHandle)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[#111113] font-semibold hover:underline"
+            >
+              {lang === 'ar' ? 'تيك توك' : 'TikTok'}
+            </a>
+          )}
+          {snapchatHandle && (
+            <a
+              href={`https://www.snapchat.com/add/${encodeURIComponent(snapchatHandle)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[#111113] font-semibold hover:underline"
+            >
+              {lang === 'ar' ? 'سناب شات' : 'Snapchat'}
             </a>
           )}
           <button

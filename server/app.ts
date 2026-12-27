@@ -92,6 +92,7 @@ interface MenuStore {
   legacy15SlidesCleaned?: boolean;
   signatureRebrandMigrated?: boolean;
   cupWordingCleanupMigrated?: boolean;
+  socialLinksSeeded?: boolean;
 }
 
 interface AuthedRequest extends Request {
@@ -1232,6 +1233,19 @@ function normalizeCatalogStore(store: MenuStore): boolean {
       /مجانًاً+/g,
       'مجانًا'
     );
+    changed = true;
+  }
+
+  // One-time official social handles seed (Instagram @geesha_bite & TikTok @geesha.bite)
+  if (!store.socialLinksSeeded) {
+    if (!store.settings.instagramHandle?.trim()) {
+      store.settings.instagramHandle = 'geesha_bite';
+    }
+    if (!store.settings.tiktokHandle?.trim()) {
+      store.settings.tiktokHandle = 'geesha.bite';
+    }
+    store.settings.publishedVersion = (store.settings.publishedVersion || 1) + 1;
+    store.socialLinksSeeded = true;
     changed = true;
   }
 
