@@ -94,6 +94,7 @@ interface MenuStore {
   cupWordingCleanupMigrated?: boolean;
   socialLinksSeeded?: boolean;
   karakTeaMigrated?: boolean;
+  drinksSubtitleKarakMigrated?: boolean;
 }
 
 interface AuthedRequest extends Request {
@@ -1298,6 +1299,27 @@ function normalizeCatalogStore(store: MenuStore): boolean {
     migrateKarakList(store.publishedProducts);
     store.settings.publishedVersion = (store.settings.publishedVersion || 1) + 1;
     store.karakTeaMigrated = true;
+    changed = true;
+  }
+
+  // One-time Beverages category subtitle update to include Adeni Karak Tea (300 ml)
+  if (!store.drinksSubtitleKarakMigrated) {
+    const updateDrinksCat = (list: MenuCategory[]) => {
+      for (const cat of list) {
+        if (cat.id !== 'cat_drinks') continue;
+        if (!cat.subtitleAr || !cat.subtitleAr.includes('كرك عدني')) {
+          cat.subtitleAr = 'كركدية · آيس تي · موهيتو إنرجي 500 مل — شاي كرك عدني 300 مل';
+        }
+        if (!cat.subtitleEn || !/karak/i.test(cat.subtitleEn)) {
+          cat.subtitleEn = 'Hibiscus · Iced Tea · Energy Mojito 500 ml — Adeni Karak Tea 300 ml';
+        }
+        cat.updatedAt = new Date().toISOString();
+      }
+    };
+    updateDrinksCat(store.categories);
+    updateDrinksCat(store.publishedCategories);
+    store.settings.publishedVersion = (store.settings.publishedVersion || 1) + 1;
+    store.drinksSubtitleKarakMigrated = true;
     changed = true;
   }
 

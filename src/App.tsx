@@ -124,8 +124,8 @@ function AppContent() {
           ? "شاشة الكاشير | قيشا بايتز Geesha's Bite"
           : "Cashier Display | Geesha's Bite"
         : lang === 'ar'
-        ? "قيشا بايتز | Geesha's Bite (geeshabite) — فود ترك ومنيو قيشا سيجنتشر"
-        : "Geesha's Bite (geeshabite) | قيشا بايتز — Food Truck & GEESHA'S SIGNATURE Menu";
+        ? "قيشا بايتز | Geesha's Bite (geeshabite) — قيشا سيجنتشر وشاهي كرك عدني"
+        : "Geesha's Bite (geeshabite) | قيشا بايتز — GEESHA'S SIGNATURE & Adeni Karak Tea";
 
     const description =
       lang === 'ar'
