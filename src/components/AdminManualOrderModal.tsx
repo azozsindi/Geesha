@@ -491,14 +491,14 @@ export function AdminManualOrderModal({
       } else if (code === 'NO_FREE_CUP_AVAILABLE') {
         setSubmitError(
           lang === 'ar'
-            ? 'لا يتوفر كوب مجاني متاح في رصيد هذا العميل.'
-            : 'This customer does not have an available free Signature Cup.'
+            ? 'لا تتوفر مكافأة قيشا سيجنتشر مجانية في رصيد هذا العميل.'
+            : "This customer does not have an available free GEESHA'S SIGNATURE reward."
         );
       } else if (code === 'LOYALTY_SIGNATURE_CUP_REQUIRED') {
         setSubmitError(
           lang === 'ar'
-            ? 'يجب إضافة كوب قيشا للطلب لتفعيل مكافأة الكوب المجاني.'
-            : 'Add a Signature Cup to redeem the free cup reward.'
+            ? 'يجب إضافة قيشا سيجنتشر للطلب لتفعيل المكافأة المجانية.'
+            : "Add GEESHA'S SIGNATURE to redeem the free reward."
         );
       } else if (code === 'ITEM_UNAVAILABLE') {
         setSubmitError(
@@ -619,7 +619,7 @@ export function AdminManualOrderModal({
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder={
                       lang === 'ar'
-                        ? 'ابحث عن صنف أو صلصة (كوب قيشا، كركدية، بطاطس، ثومية...)'
+                        ? 'ابحث عن صنف أو صلصة (قيشا سيجنتشر، كركدية، بطاطس، ثومية...)'
                         : 'Search items or sauces...'
                     }
                     className="w-full ps-10 pe-9 py-2.5 text-sm bg-[#FAFAFA] focus:bg-white border border-[#E6E6E8] focus:border-[#111113] rounded-xl focus:outline-none text-[#111113]"
@@ -745,11 +745,11 @@ export function AdminManualOrderModal({
                               </div>
 
                               {!hasDualSize && (
-                                <div className="mt-1.5 font-mono-num text-base font-bold text-[#111113] inline-flex items-baseline gap-1.5 flex-wrap">
+                                <div className="mt-1.5 font-mono-num text-base font-bold text-[#111113] inline-flex items-baseline gap-2 flex-wrap">
                                   {smallPrice.isDiscounted && (
                                     <bdi
                                       dir="ltr"
-                                      className="text-xs font-semibold text-[#71717A] line-through"
+                                      className="text-sm font-bold text-red-600 line-through decoration-red-600 decoration-2"
                                     >
                                       {formatSar(smallPrice.originalPrice)}
                                     </bdi>
@@ -773,9 +773,9 @@ export function AdminManualOrderModal({
                                   className="py-2.5 px-2.5 rounded-xl bg-[#111113] hover:bg-[#27272A] text-white text-xs font-bold transition-colors cursor-pointer flex flex-col items-center justify-center gap-0.5"
                                 >
                                   <span>{lang === 'ar' ? '+ صغير' : '+ Small'}</span>
-                                  <span className="font-mono-num text-[11px] inline-flex items-baseline gap-1">
+                                  <span className="font-mono-num text-xs inline-flex items-baseline gap-1.5">
                                     {smallPrice.isDiscounted && (
-                                      <bdi dir="ltr" className="text-white/60 line-through">
+                                      <bdi dir="ltr" className="font-bold text-red-400 line-through decoration-red-400 decoration-2">
                                         {formatSar(smallPrice.originalPrice)}
                                       </bdi>
                                     )}
@@ -788,9 +788,9 @@ export function AdminManualOrderModal({
                                   className="py-2.5 px-2.5 rounded-xl bg-[#111113] hover:bg-[#27272A] text-white text-xs font-bold transition-colors cursor-pointer flex flex-col items-center justify-center gap-0.5"
                                 >
                                   <span>{lang === 'ar' ? '+ كبير' : '+ Large'}</span>
-                                  <span className="font-mono-num text-[11px] inline-flex items-baseline gap-1">
+                                  <span className="font-mono-num text-xs inline-flex items-baseline gap-1.5">
                                     {largePrice.isDiscounted && (
-                                      <bdi dir="ltr" className="text-white/60 line-through">
+                                      <bdi dir="ltr" className="font-bold text-red-400 line-through decoration-red-400 decoration-2">
                                         {formatSar(largePrice.originalPrice)}
                                       </bdi>
                                     )}
@@ -900,9 +900,9 @@ export function AdminManualOrderModal({
                               )}
                             </div>
                             <div className="flex items-center justify-between gap-1">
-                              <span className="font-mono-num text-xs font-bold text-[#111113] inline-flex items-baseline gap-1">
+                              <span className="font-mono-num text-xs font-bold text-[#111113] inline-flex items-baseline gap-1.5">
                                 {sPrice.isDiscounted && (
-                                  <bdi dir="ltr" className="text-[11px] font-medium text-[#71717A] line-through">
+                                  <bdi dir="ltr" className="text-xs font-bold text-red-600 line-through decoration-red-600 decoration-2">
                                     {formatSar(sPrice.originalPrice)}
                                   </bdi>
                                 )}
@@ -1046,7 +1046,7 @@ export function AdminManualOrderModal({
 
                             <div className="font-mono-num text-xs font-bold text-[#111113] shrink-0 text-end">
                               {lineDiscounted && (
-                                <div className="text-[10px] font-medium text-[#71717A] line-through">
+                                <div className="text-xs font-bold text-red-600 line-through decoration-red-600 decoration-2">
                                   {formatSar(lineOriginal)}
                                 </div>
                               )}
@@ -1205,14 +1205,14 @@ export function AdminManualOrderModal({
                                     {canRedeemFreeCup
                                       ? redeemFreeCup
                                         ? lang === 'ar'
-                                          ? `تم تفعيل الكوب المجاني (-${formatSar(effectiveSigCupPrice)} ر.س)`
-                                          : `Free Cup Applied (-${formatSar(effectiveSigCupPrice)} SAR)`
+                                          ? `تم تفعيل قيشا سيجنتشر المجاني (-${formatSar(effectiveSigCupPrice)} ر.س)`
+                                          : `Free GEESHA'S SIGNATURE Applied (-${formatSar(effectiveSigCupPrice)} SAR)`
                                         : lang === 'ar'
-                                        ? `تفعيل كوب قيشا مجاني (-${formatSar(effectiveSigCupPrice)} ر.س)`
-                                        : `Redeem Free Signature Cup (-${formatSar(effectiveSigCupPrice)} SAR)`
+                                        ? `تفعيل قيشا سيجنتشر مجاني (-${formatSar(effectiveSigCupPrice)} ر.س)`
+                                        : `Redeem Free GEESHA'S SIGNATURE (-${formatSar(effectiveSigCupPrice)} SAR)`
                                       : lang === 'ar'
-                                      ? 'أضف كوب قيشا للطلب لتفعيل الكوب المجاني'
-                                      : 'Add a Signature Cup to redeem free reward'}
+                                      ? 'أضف قيشا سيجنتشر للطلب لتفعيل المكافأة المجانية'
+                                      : "Add GEESHA'S SIGNATURE to redeem free reward"}
                                   </span>
                                 </span>
                                 {redeemFreeCup && canRedeemFreeCup && <Check className="w-4 h-4 shrink-0" />}
@@ -1222,7 +1222,7 @@ export function AdminManualOrderModal({
                             {pendingStampsForOrder > 0 && (
                               <div className="text-[11px] font-semibold text-emerald-800">
                                 {lang === 'ar'
-                                  ? `سيُضاف +${pendingStampsForOrder} ختم تلقائياً عند تسليم الطلب.`
+                                  ? `سيُضاف +${pendingStampsForOrder} ختم تلقائيًا عند تسليم الطلب.`
                                   : `+${pendingStampsForOrder} stamp(s) will be credited on delivery.`}
                               </div>
                             )}
@@ -1233,7 +1233,7 @@ export function AdminManualOrderModal({
                               <UserPlus className="w-4 h-4 text-[#111113] shrink-0" />
                               <span>
                                 {lang === 'ar'
-                                  ? 'عميل جديد — سيُنشأ عضو ولاء تلقائياً دون كود SMS'
+                                  ? 'عميل جديد — سيُنشأ عضو ولاء تلقائيًا دون كود SMS'
                                   : 'New member — loyalty account will be created without SMS OTP'}
                               </span>
                             </div>
@@ -1243,8 +1243,8 @@ export function AdminManualOrderModal({
                                   ? `يبدأ الولاء من هذا الطلب (+${pendingStampsForOrder} ختم عند التسليم).`
                                   : `Starts loyalty with this order (+${pendingStampsForOrder} stamp(s) on delivery).`
                                 : lang === 'ar'
-                                ? 'يُحفظ حسابه بالرقم والاسم، وتُحتسب الأختام على طلبات كوب قيشا عند التسليم.'
-                                : 'Profile saved immediately; stamps are earned on Signature Cup deliveries.'}
+                                ? 'يُحفظ حسابه بالرقم والاسم، وتُحتسب الأختام على طلبات قيشا سيجنتشر عند التسليم.'
+                                : "Profile saved immediately; stamps are earned on GEESHA'S SIGNATURE deliveries."}
                             </p>
                           </div>
                         ) : null}
@@ -1347,7 +1347,7 @@ export function AdminManualOrderModal({
                     <>
                       <div className="flex items-center justify-between text-[#5C5C62]">
                         <span>{lang === 'ar' ? 'المجموع قبل الخصم' : 'Subtotal before discount'}</span>
-                        <span className="font-mono-num line-through inline-flex items-center gap-1">
+                        <span className="font-mono-num font-bold text-red-600 line-through decoration-red-600 decoration-2 inline-flex items-center gap-1">
                           <bdi dir="ltr">{formatSar(subtotalBeforeDiscount)}</bdi>
                           <SaudiRiyalSymbol className="h-[0.9em] w-auto" />
                         </span>
@@ -1356,7 +1356,7 @@ export function AdminManualOrderModal({
                         <span>
                           {lang === 'ar'
                             ? `${LAUNCH_CAMPAIGN_LABEL.ar} (خصم ${activeLaunchPct}%)`
-                            : `${LAUNCH_CAMPAIGN_LABEL.en} (${activeLaunchPct}% off)`}
+                            : `${LAUNCH_CAMPAIGN_LABEL.en} (${activeLaunchPct}% OFF)`}
                         </span>
                         <span className="font-mono-num inline-flex items-center gap-1">
                           <bdi dir="ltr">-{formatSar(launchSavings)}</bdi>
@@ -1370,8 +1370,8 @@ export function AdminManualOrderModal({
                     <div className="flex items-center justify-between font-bold text-emerald-700">
                       <span>
                         {lang === 'ar'
-                          ? 'مكافأة ولاء (كوب قيشا مجاني)'
-                          : 'Loyalty Reward (Free Signature Cup)'}
+                          ? 'مكافأة ولاء (قيشا سيجنتشر مجاني)'
+                          : "Loyalty Reward (Free GEESHA'S SIGNATURE)"}
                       </span>
                       <span className="font-mono-num inline-flex items-center gap-1">
                         <bdi dir="ltr">-{formatSar(loyaltyDiscountAmount)}</bdi>
@@ -1384,9 +1384,9 @@ export function AdminManualOrderModal({
                     <span className="text-sm font-bold text-[#111113]">
                       {lang === 'ar' ? 'الإجمالي المستحق' : 'Total Due'}
                     </span>
-                    <div className="font-mono-num text-xl font-bold text-[#111113] inline-flex items-baseline gap-1.5">
+                    <div className="font-mono-num text-xl font-bold text-[#111113] inline-flex items-baseline gap-2">
                       {subtotalBeforeDiscount > finalPayableTotal && (
-                        <bdi dir="ltr" className="text-xs font-semibold text-[#71717A] line-through">
+                        <bdi dir="ltr" className="text-base font-bold text-red-600 line-through decoration-red-600 decoration-2">
                           {formatSar(subtotalBeforeDiscount)}
                         </bdi>
                       )}

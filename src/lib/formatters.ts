@@ -72,7 +72,26 @@ export function normalizeMenuText(raw: string): string {
     .replace(/موهيتو\s+انريجي/g, 'موهيتو إنرجي')
     .replace(/انريجي/g, 'إنرجي')
     .replace(/شوكولاته/g, 'شوكولاتة')
-    .replace(/كاتشاب/g, 'كاتشب');
+    .replace(/كاتشاب/g, 'كاتشب')
+    .replace(/كوب\s+قيشا\s+السيقنتشر/g, 'قيشا سيجنتشر')
+    .replace(/كوب\s+السيقنتشر/g, 'قيشا سيجنتشر')
+    .replace(/كوب\s+قيشا/g, 'قيشا سيجنتشر')
+    .replace(/Geesha(?:'|’)?s\s+Cup/gi, "GEESHA'S SIGNATURE")
+    .replace(/\bGeesha\s+Cup\b/gi, "GEESHA'S SIGNATURE")
+    .replace(/\bSignature\s+Cup\b/gi, "GEESHA'S SIGNATURE");
+}
+
+export function normalizeCampaignLabel(raw: string | undefined | null): string {
+  const clean = (raw || '').trim();
+  if (
+    !clean ||
+    clean === 'سعر إطلاق خاص' ||
+    clean === 'سعر خاص للافتتاح' ||
+    /^special launch price$/i.test(clean)
+  ) {
+    return 'عرض الافتتاح | OPENING SPECIAL';
+  }
+  return clean;
 }
 
 /**
@@ -94,8 +113,11 @@ export function formatDisplayName(raw: string): string {
  * BITES, EXTRAS) match Title Case ("Geesha’s Daily Special") consistently across the app.
  */
 export function normalizeEnglishCategoryName(raw: string): string {
-  const trimmed = (raw ?? '').trim();
+  const trimmed = normalizeMenuText(raw ?? '').trim();
   if (!trimmed) return '';
+  if (/^signature$/i.test(trimmed) || /^geesha(?:'|’)?s\s+signature$/i.test(trimmed)) {
+    return "GEESHA'S SIGNATURE";
+  }
   if (/^[A-Z0-9\s&'’\-/]+$/.test(trimmed) && /[A-Z]{2,}/.test(trimmed)) {
     return trimmed
       .toLowerCase()

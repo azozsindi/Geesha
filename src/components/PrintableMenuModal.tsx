@@ -215,13 +215,13 @@ export function PrintableMenuModal({
           )}
         </header>
 
-        {/* Featured Signature Cup Strip */}
+        {/* Featured GEESHA'S SIGNATURE Strip */}
         {sigProduct && (
           <section className="border-2 border-[#111113] rounded-xl p-4 flex flex-col sm:flex-row items-center gap-4 break-inside-avoid">
             <div className="w-24 h-28 bg-[#FAFAFA] rounded-lg flex items-center justify-center p-1.5 shrink-0 border border-[#ECECEE]">
               <img
                 src={sigPhoto}
-                alt={lang === 'ar' ? sigProduct.nameAr : sigProduct.nameEn}
+                alt="قيشا سيجنتشر | GEESHA'S SIGNATURE"
                 referrerPolicy="no-referrer"
                 className="max-h-full w-auto object-contain"
               />
@@ -230,7 +230,7 @@ export function PrintableMenuModal({
               <div className="flex items-baseline justify-between gap-3">
                 <div>
                   <h2 className="text-lg font-bold text-[#111113]">
-                    {lang === 'ar' ? 'كوب قيشا' : 'Signature Cup'}
+                    قيشا سيجنتشر | GEESHA&apos;S SIGNATURE
                   </h2>
                   <p className="text-xs font-semibold text-[#5C5C62] tabular-nums">
                     {lang === 'ar' ? 'كوب 700 مل + صحن' : '700 ml Cup + Bowl'}

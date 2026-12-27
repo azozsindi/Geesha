@@ -78,6 +78,7 @@ import {
 } from '../lib/formatters';
 import {
   LAUNCH_CAMPAIGN_LABEL,
+  SIGNATURE_BILINGUAL_TITLE,
   SIGNATURE_PRODUCT_ID,
   formatSar,
   getActiveLaunchDiscountPercent,
@@ -897,10 +898,10 @@ export function CustomerMenuView({
             {/* Compact Top Utility Stack (Loyalty Card only — Promo Showcase Slides hidden from customer view) */}
             <div className="space-y-2.5 sm:space-y-4">
 
-              {/* Optional Signature Cup Loyalty Banner / 5+1 Stamp Card (Compact single-row on mobile, expandable) */}
+              {/* Optional GEESHA'S SIGNATURE Loyalty Banner / 5+1 Stamp Card (Compact on mobile, never truncates text) */}
               {orderingEnabled && (
                 <section
-                  aria-label={lang === 'ar' ? 'نظام ولاء كوب قيشا' : 'Signature Cup Loyalty'}
+                  aria-label={lang === 'ar' ? 'ولاء قيشا سيجنتشر' : "GEESHA'S SIGNATURE Loyalty"}
                   className={`rounded-2xl border transition-colors ${
                     loyaltyMember && loyaltyMember.freeCupsAvailable > 0
                       ? 'bg-emerald-50/75 border-emerald-300'
@@ -909,7 +910,7 @@ export function CustomerMenuView({
                 >
                   {loyaltyMember ? (
                     <>
-                      {/* Compact single-row summary on mobile */}
+                      {/* Compact summary on mobile */}
                       <div className="sm:hidden flex items-center justify-between gap-2 px-3.5 py-2.5">
                         <button
                           type="button"
@@ -931,11 +932,11 @@ export function CustomerMenuView({
                             )}
                           </div>
                           <div className="min-w-0">
-                            <div className="text-xs font-bold text-[#111113] truncate">
+                            <div className="text-xs font-bold text-[#111113] leading-snug">
                               {loyaltyMember.freeCupsAvailable > 0
                                 ? lang === 'ar'
-                                  ? `لديك ${loyaltyMember.freeCupsAvailable} كوب مجاني جاهز!`
-                                  : `${loyaltyMember.freeCupsAvailable} FREE Cup Ready!`
+                                  ? `لديك ${loyaltyMember.freeCupsAvailable} قيشا سيجنتشر مجاني جاهز!`
+                                  : `${loyaltyMember.freeCupsAvailable} FREE GEESHA'S SIGNATURE Ready!`
                                 : lang === 'ar'
                                 ? `أهلاً ${loyaltyMember.name || 'بك'} · ${loyaltyMember.stamps}/5 أختام`
                                 : `Hi ${loyaltyMember.name || 'there'} · ${loyaltyMember.stamps}/5 stamps`}
@@ -1001,10 +1002,10 @@ export function CustomerMenuView({
                                   {maskSaudiPhone(loyaltyMember.phone)}
                                 </bdi>
                               </div>
-                              <p className="text-xs text-[#3F3F46] mt-0.5">
+                              <p className="text-xs text-[#3F3F46] mt-0.5 leading-snug">
                                 {lang === 'ar'
-                                  ? 'نظام ولاء كوب قيشا · كل 5 أكواب، الكوب السادس مجاناً'
-                                  : 'Signature Cup Loyalty · Buy 5 cups, get the 6th FREE'}
+                                  ? 'ولاء قيشا سيجنتشر · اشترِ 5 واحصل على السادس مجانًا'
+                                  : "GEESHA'S SIGNATURE Loyalty · Buy 5, Get the 6th FREE"}
                               </p>
                             </div>
                           </div>
@@ -1064,11 +1065,11 @@ export function CustomerMenuView({
                             <span>
                               {lang === 'ar'
                                 ? loyaltyMember.freeCupsAvailable === 1
-                                  ? 'مبروك! لديك كوب قيشا مجاني جاهز للاستخدام — أضف كوب قيشا للسلة وفعّل المكافأة عند الطلب.'
-                                  : `مبروك! لديك ${loyaltyMember.freeCupsAvailable} أكواب قيشا مجانية — أضف كوب قيشا للسلة لاستخدام مكافأتك.`
+                                  ? 'مبروك! لديك قيشا سيجنتشر مجاني جاهز للاستخدام — أضف قيشا سيجنتشر للسلة وفعّل المكافأة عند الطلب.'
+                                  : `مبروك! لديك ${loyaltyMember.freeCupsAvailable} قيشا سيجنتشر مجانية — أضف قيشا سيجنتشر للسلة لاستخدام مكافأتك.`
                                 : loyaltyMember.freeCupsAvailable === 1
-                                ? 'Congrats! You have 1 FREE Signature Cup — add a Signature Cup to your cart to redeem it.'
-                                : `Congrats! You have ${loyaltyMember.freeCupsAvailable} FREE Signature Cups ready to redeem!`}
+                                ? "Congrats! You have 1 FREE GEESHA'S SIGNATURE — add GEESHA'S SIGNATURE to your cart to redeem it."
+                                : `Congrats! You have ${loyaltyMember.freeCupsAvailable} FREE GEESHA'S SIGNATURE rewards ready to redeem!`}
                             </span>
                           </div>
                         ) : (
@@ -1077,18 +1078,14 @@ export function CustomerMenuView({
                               {lang === 'ar'
                                 ? `رصيدك الحالي: ${loyaltyMember.stamps} من 5 أختام · باقي ${
                                     5 - loyaltyMember.stamps
-                                  } ${
-                                    5 - loyaltyMember.stamps === 1 ? 'كوب قيشا' : 'أكواب قيشا'
-                                  } للكوب السادس المجاني.`
+                                  } من قيشا سيجنتشر للحصول على السادس مجانًا.`
                                 : `Progress: ${loyaltyMember.stamps}/5 stamps · ${
                                     5 - loyaltyMember.stamps
-                                  } more Signature ${
-                                    5 - loyaltyMember.stamps === 1 ? 'Cup' : 'Cups'
-                                  } until your free 6th cup.`}
+                                  } more GEESHA'S SIGNATURE until your 6th is FREE.`}
                             </span>
                             <span className="text-xs text-[#52525B]">
                               {lang === 'ar'
-                                ? 'تُضاف الأختام تلقائياً عند تأكيد تسليم الطلب'
+                                ? 'تُضاف الأختام تلقائيًا عند تأكيد تسليم الطلب'
                                 : 'Stamps credited automatically when pickup is confirmed'}
                             </span>
                           </div>
@@ -1096,21 +1093,21 @@ export function CustomerMenuView({
                       </div>
                     </>
                   ) : (
-                    <div className="px-3.5 py-2.5 sm:p-4 flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="px-3.5 py-2.5 sm:p-4 flex items-center justify-between gap-2.5 sm:gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
                         <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-[#111113] text-white flex items-center justify-center shrink-0">
                           <Award className="w-4 h-4 sm:w-5 sm:h-5" />
                         </div>
-                        <div className="min-w-0">
-                          <div className="text-xs sm:text-sm font-bold text-[#111113] truncate">
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs sm:text-sm font-bold text-[#111113] leading-snug">
                             {lang === 'ar'
-                              ? 'ولاء كوب قيشا · 5 أكواب + السادس مجاناً'
-                              : 'Signature Cup Loyalty · Buy 5, Get 6th Free'}
+                              ? 'ولاء قيشا سيجنتشر · اشترِ 5 واحصل على السادس مجانًا'
+                              : "GEESHA'S SIGNATURE Loyalty · Buy 5, Get the 6th FREE"}
                           </div>
                           <p className="hidden sm:block text-xs text-[#3F3F46] mt-0.5 leading-relaxed">
                             {lang === 'ar'
-                              ? 'سجّل برقم جوالك لتجميع أختام كوب قيشا تلقائياً مع كل طلب مكتمل.'
-                              : 'Sign in with your mobile number to earn automatic Signature Cup stamps.'}
+                              ? 'سجّل برقم جوالك لتجميع أختام قيشا سيجنتشر تلقائيًا مع كل طلب مكتمل.'
+                              : "Sign in with your mobile number to earn automatic GEESHA'S SIGNATURE stamps."}
                           </p>
                         </div>
                       </div>
@@ -1245,11 +1242,11 @@ export function CustomerMenuView({
                                   );
                                   return (
                                     <div className="flex flex-col">
-                                      <span className="font-mono-num text-base font-bold text-[#111113] inline-flex items-baseline gap-1.5">
+                                      <span className="font-mono-num text-base font-bold text-[#111113] inline-flex items-baseline gap-2">
                                         {sp.isDiscounted && (
                                           <bdi
                                             dir="ltr"
-                                            className="text-xs font-medium text-[#71717A] line-through"
+                                            className="text-sm sm:text-base font-bold text-red-600 line-through decoration-red-600 decoration-2"
                                           >
                                             {formatSar(sp.originalPrice)}
                                           </bdi>
@@ -1260,10 +1257,10 @@ export function CustomerMenuView({
                                         </span>
                                       </span>
                                       {sp.isDiscounted && (
-                                        <span className="text-[11px] font-bold text-emerald-700">
+                                        <span className="text-[11px] font-bold text-emerald-700 leading-snug">
                                           {lang === 'ar'
-                                            ? `${LAUNCH_CAMPAIGN_LABEL.ar} (-${sp.discountPercent}%)`
-                                            : `${LAUNCH_CAMPAIGN_LABEL.en} (-${sp.discountPercent}%)`}
+                                            ? `${LAUNCH_CAMPAIGN_LABEL.ar} · خصم ${sp.discountPercent}%`
+                                            : `${LAUNCH_CAMPAIGN_LABEL.en} · ${sp.discountPercent}% OFF`}
                                         </span>
                                       )}
                                     </div>
@@ -1341,11 +1338,11 @@ export function CustomerMenuView({
                 category.id
               );
 
-              // 2. SIGNATURE CUP SECTION — Featured Official Photo + Live Interactive Choice Preview (24 SAR)
+              // 2. GEESHA'S SIGNATURE SECTION — Featured Official Photo + Live Interactive Choice Preview
               if (category.id === 'cat_signature' && catProducts.length === 1) {
                 const sig = catProducts[0];
                 const sigPhoto = resolveProductPhoto(sig);
-                const sigTitle = formatDisplayName(lang === 'ar' ? sig.nameAr : sig.nameEn);
+                const sigTitle = SIGNATURE_BILINGUAL_TITLE;
                 const sigAllergen = PRODUCT_ALLERGENS_META[sig.id];
 
                 const sigCups = modifiers
@@ -1400,7 +1397,9 @@ export function CustomerMenuView({
                   <section key={category.id} className="space-y-4 scroll-mt-24 md:scroll-mt-36">
                     <div className="flex items-baseline justify-between gap-2 pb-2.5 border-b border-[#E6E6E8]">
                       <div>
-                        <h2 className="text-lg sm:text-xl font-bold text-[#111113]">{catTitle}</h2>
+                        <h2 className="text-lg sm:text-xl font-bold text-[#111113]">
+                          {SIGNATURE_BILINGUAL_TITLE}
+                        </h2>
                         {catSub && <p className="text-xs sm:text-sm text-[#3F3F46] mt-0.5">{catSub}</p>}
                       </div>
                       <span className="inline-flex items-center gap-1 text-xs text-[#52525B] tabular-nums shrink-0 whitespace-nowrap">
@@ -1458,19 +1457,19 @@ export function CustomerMenuView({
                                 {sigTitle}
                               </h3>
                               {sigPricing?.isDiscounted && (
-                                <div className="text-xs font-bold text-emerald-700">
+                                <div className="text-xs font-bold text-emerald-700 leading-snug">
                                   {lang === 'ar'
                                     ? `${LAUNCH_CAMPAIGN_LABEL.ar} · خصم ${sigPricing.discountPercent}%`
-                                    : `${LAUNCH_CAMPAIGN_LABEL.en} · ${sigPricing.discountPercent}% Off`}
+                                    : `${LAUNCH_CAMPAIGN_LABEL.en} · ${sigPricing.discountPercent}% OFF`}
                                 </div>
                               )}
                             </div>
                             {sigPricing && (
-                              <div className="px-3.5 py-2 bg-[#111113] text-white rounded-xl font-mono-num font-bold shrink-0 leading-none inline-flex items-baseline gap-2">
+                              <div className="px-3.5 py-2 bg-[#111113] text-white rounded-xl font-mono-num font-bold shrink-0 leading-none inline-flex items-baseline gap-2.5">
                                 {sigPricing.isDiscounted && (
                                   <bdi
                                     dir="ltr"
-                                    className="text-xs font-semibold text-white/60 line-through"
+                                    className="text-base sm:text-lg font-bold text-red-400 line-through decoration-red-400 decoration-2"
                                   >
                                     {formatSar(sigPricing.originalPrice)}
                                   </bdi>
@@ -1579,7 +1578,10 @@ export function CustomerMenuView({
                             </bdi>
                             <span>{t(lang, 'ml')}):</span>{' '}
                             {defaultSaucePriceInfo.isDiscounted && (
-                              <bdi dir="ltr" className="font-mono-num text-[#71717A] line-through">
+                              <bdi
+                                dir="ltr"
+                                className="font-mono-num text-xs font-bold text-red-600 line-through decoration-red-600 decoration-2"
+                              >
                                 {formatSar(defaultSaucePriceInfo.originalPrice)}
                               </bdi>
                             )}
@@ -1759,10 +1761,10 @@ export function CustomerMenuView({
                                 return (
                                   <div className="pt-3 border-t border-[#F2F2F4] space-y-2">
                                     {smallP.isDiscounted && (
-                                      <div className="text-[11px] font-bold text-emerald-700">
+                                      <div className="text-[11px] font-bold text-emerald-700 leading-snug">
                                         {lang === 'ar'
                                           ? `${LAUNCH_CAMPAIGN_LABEL.ar} · خصم ${smallP.discountPercent}%`
-                                          : `${LAUNCH_CAMPAIGN_LABEL.en} · ${smallP.discountPercent}% Off`}
+                                          : `${LAUNCH_CAMPAIGN_LABEL.en} · ${smallP.discountPercent}% OFF`}
                                       </div>
                                     )}
                                     <div className="grid grid-cols-2 gap-2.5">
@@ -1786,11 +1788,11 @@ export function CustomerMenuView({
                                             <Plus className="w-3.5 h-3.5 shrink-0" />
                                           )}
                                         </div>
-                                        <div className="font-mono-num text-base font-bold mt-0.5 inline-flex items-baseline gap-1.5 flex-wrap">
+                                        <div className="font-mono-num text-base font-bold mt-0.5 inline-flex items-baseline gap-2 flex-wrap">
                                           {smallP.isDiscounted && (
                                             <bdi
                                               dir="ltr"
-                                              className="text-xs font-medium text-[#71717A] group-hover/size:text-white/60 line-through"
+                                              className="text-sm sm:text-base font-bold text-red-600 group-hover/size:text-red-400 line-through decoration-red-600 group-hover/size:decoration-red-400 decoration-2"
                                             >
                                               {formatSar(smallP.originalPrice)}
                                             </bdi>
@@ -1821,11 +1823,11 @@ export function CustomerMenuView({
                                             <Plus className="w-3.5 h-3.5 shrink-0" />
                                           )}
                                         </div>
-                                        <div className="font-mono-num text-base font-bold mt-0.5 inline-flex items-baseline gap-1.5 flex-wrap">
+                                        <div className="font-mono-num text-base font-bold mt-0.5 inline-flex items-baseline gap-2 flex-wrap">
                                           {largeP.isDiscounted && (
                                             <bdi
                                               dir="ltr"
-                                              className="text-xs font-medium text-[#71717A] group-hover/size:text-white/60 line-through"
+                                              className="text-sm sm:text-base font-bold text-red-600 group-hover/size:text-red-400 line-through decoration-red-600 group-hover/size:decoration-red-400 decoration-2"
                                             >
                                               {formatSar(largeP.originalPrice)}
                                             </bdi>
@@ -1849,11 +1851,11 @@ export function CustomerMenuView({
                                     });
                                     return (
                                       <div className="flex flex-col">
-                                        <div className="font-mono-num text-xl font-bold text-[#111113] inline-flex items-baseline gap-1.5">
+                                        <div className="font-mono-num text-xl font-bold text-[#111113] inline-flex items-baseline gap-2">
                                           {singleP.isDiscounted && (
                                             <bdi
                                               dir="ltr"
-                                              className="text-xs font-semibold text-[#71717A] line-through"
+                                              className="text-base sm:text-lg font-bold text-red-600 line-through decoration-red-600 decoration-2"
                                             >
                                               {formatSar(singleP.originalPrice)}
                                             </bdi>
@@ -1864,10 +1866,10 @@ export function CustomerMenuView({
                                           </span>
                                         </div>
                                         {singleP.isDiscounted && (
-                                          <span className="text-[11px] font-bold text-emerald-700">
+                                          <span className="text-[11px] font-bold text-emerald-700 leading-snug">
                                             {lang === 'ar'
-                                              ? `${LAUNCH_CAMPAIGN_LABEL.ar} (-${singleP.discountPercent}%)`
-                                              : `${LAUNCH_CAMPAIGN_LABEL.en} (-${singleP.discountPercent}%)`}
+                                              ? `${LAUNCH_CAMPAIGN_LABEL.ar} · خصم ${singleP.discountPercent}%`
+                                              : `${LAUNCH_CAMPAIGN_LABEL.en} · ${singleP.discountPercent}% OFF`}
                                           </span>
                                         )}
                                       </div>
@@ -2092,8 +2094,8 @@ export function CustomerMenuView({
                   <p className="text-[#27272A] leading-relaxed">
                     {workingHoursText ||
                       (lang === 'ar'
-                        ? 'يومياً: 4:00 عصراً – 12:00 منتصف الليل'
-                        : 'Daily: 4:00 PM – 12:00 AM')}
+                        ? 'يوميًا 4:30 عصرًا – 6:30 صباحًا'
+                        : 'Daily 4:30 PM – 6:30 AM')}
                   </p>
                 </div>
 

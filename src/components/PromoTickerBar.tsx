@@ -35,12 +35,12 @@ function buildTickerMessages(lang: Language, promoBoard?: PromoBoardConfig | nul
       ? [
           KEPT_CAMPAIGN_TAGLINE.ar,
           KEPT_CAMPAIGN_TAGLINE.en,
-          `كوب قيشا الآن ${keptPrice} ر.س بسعر دائم`,
+          `قيشا سيجنتشر الآن ${keptPrice} ر.س بسعر دائم`,
         ]
       : [
           KEPT_CAMPAIGN_TAGLINE.en,
           KEPT_CAMPAIGN_TAGLINE.ar,
-          `Signature Cup is now ${keptPrice} SAR permanently`,
+          `GEESHA'S SIGNATURE is now ${keptPrice} SAR permanently`,
         ];
   }
 
@@ -49,12 +49,12 @@ function buildTickerMessages(lang: Language, promoBoard?: PromoBoardConfig | nul
   if (launchPct > 0) {
     return lang === 'ar'
       ? [
-          `${LAUNCH_CAMPAIGN_LABEL.ar} — خصم ${launchPct}% بمناسبة الافتتاح على كامل المنيو`,
-          'ولاء كوب قيشا · اشترِ 5 أكواب والسادس مجاناً',
+          `${LAUNCH_CAMPAIGN_LABEL.ar} · خصم ${launchPct}% على كامل المنيو`,
+          'ولاء قيشا سيجنتشر · اشترِ 5 واحصل على السادس مجانًا',
         ]
       : [
-          `${LAUNCH_CAMPAIGN_LABEL.en} — ${launchPct}% off the entire menu for our grand opening`,
-          'Signature Cup Loyalty · Buy 5 cups, get the 6th FREE',
+          `${LAUNCH_CAMPAIGN_LABEL.en} · ${launchPct}% OFF the entire menu`,
+          "GEESHA'S SIGNATURE Loyalty · Buy 5, Get the 6th FREE",
         ];
   }
 

@@ -4,7 +4,7 @@ import type { MenuCategory, MenuModifier, MenuProduct, MenuSettings } from '../t
  * Official Geesha's Bite / قيشا بايتز QR Food Truck Menu
  * Transcribed verbatim from the owner's official menu PDF:
  *
- * - كوب السيقنتشر (Signature Cup): الكاسة 700 مل / الصحن 500 مل — السعر = 24 SAR
+ * - قيشا سيجنتشر (GEESHA'S SIGNATURE): الكاسة 700 مل / الصحن 500 مل — السعر الأساسي = 30 SAR (24 SAR بعد خصم 20%)
  *   - الكوب: كركدية / موهيتو انريجي / آيس تي
  *   - الصحن: بان كيك / لحوح / بطاطس
  * - مشروبات (Beverages — 500 ml): كركدية 24 SAR, آيس تي 24 SAR, موهيتو انريجي 24 SAR
@@ -37,7 +37,7 @@ export type SignatureCupKey = 'hibiscus' | 'mojito' | 'iced_tea';
 export type SignatureBowlKey = 'fries' | 'lahoh' | 'pancake';
 
 /**
- * Verified 3x3 real 2-in-1 Signature Cup (كوب قيشا) combo photos (4:5 portrait WebP):
+ * Verified 3x3 real 2-in-1 GEESHA'S SIGNATURE (قيشا سيجنتشر) combo photos (4:5 portrait WebP):
  * Every combination of (Drink in Cup) x (Dish in Bowl) in the actual stacked container.
  */
 export const SIGNATURE_COMBO_IMAGES: Record<SignatureCupKey, Record<SignatureBowlKey, string>> = {
@@ -398,10 +398,10 @@ export function buildDefaultCategories(ownerUid = 'system'): MenuCategory[] {
   return [
     {
       id: 'cat_signature',
-      nameAr: 'كوب قيشا',
-      nameEn: 'Signature',
-      subtitleAr: 'كوب 700 مل + صحن من اختيارك — 24 ريال',
-      subtitleEn: '700 ml Cup + Bowl of your choice — 24 SAR',
+      nameAr: 'قيشا سيجنتشر',
+      nameEn: "GEESHA'S SIGNATURE",
+      subtitleAr: 'كوب 700 مل + صحن من اختيارك',
+      subtitleEn: '700 ml Cup + Bowl of your choice',
       imageUrl: IMG.signature,
       sortOrder: 1,
       visible: true,
@@ -446,12 +446,12 @@ export function buildDefaultCategories(ownerUid = 'system'): MenuCategory[] {
 
 export function buildDefaultProducts(ownerUid = 'system'): MenuProduct[] {
   return [
-    // 1. كوب قيشا (SIGNATURE) — 24 SAR
+    // 1. قيشا سيجنتشر (GEESHA'S SIGNATURE) — 30 SAR base (24 SAR with 20% Opening Special)
     {
       id: 'prod_signature',
       categoryId: 'cat_signature',
-      nameAr: 'كوب قيشا',
-      nameEn: 'Signature Cup',
+      nameAr: 'قيشا سيجنتشر',
+      nameEn: "GEESHA'S SIGNATURE",
       descriptionAr:
         'كوب 700 مل + صحن من اختيارك. المشروب: كركدية / موهيتو إنرجي / آيس تي (خوخ أو باشن فروت) — الصحن: بان كيك / لحوح / بطاطس.',
       descriptionEn:
@@ -898,9 +898,9 @@ export function buildDefaultPromoBoard() {
     showShowcaseBoard: false,
     tickerEnabled: true,
     tickerTextAr:
-      'سعر إطلاق خاص — خصم 20% بمناسبة الافتتاح على كامل المنيو · كوب قيشا 24 ر.س بدلاً من 30 ر.س · اشترِ 5 أكواب والسادس مجاناً',
+      'عرض الافتتاح | OPENING SPECIAL — خصم 20% على كامل المنيو · قيشا سيجنتشر 24 ر.س بدلاً من 30 ر.س · ولاء قيشا سيجنتشر · اشترِ 5 واحصل على السادس مجانًا',
     tickerTextEn:
-      'Special Launch Price — 20% off the entire menu for our grand opening · Signature Cup 24 SAR (was 30 SAR) · Buy 5 Cups, Get the 6th FREE',
+      "عرض الافتتاح | OPENING SPECIAL — 20% OFF the entire menu · GEESHA'S SIGNATURE 24 SAR (was 30 SAR) · GEESHA'S SIGNATURE Loyalty · Buy 5, Get the 6th FREE",
     tickerSpeed: 'normal' as const,
     autoRotateSec: 6,
     launchDiscountEnabled: true,
@@ -911,20 +911,20 @@ export function buildDefaultPromoBoard() {
       {
         id: 'promo_grand_opening',
         active: true,
-        eyebrowAr: 'سعر إطلاق خاص',
-        eyebrowEn: 'Special Launch Price',
+        eyebrowAr: 'عرض الافتتاح | OPENING SPECIAL',
+        eyebrowEn: 'عرض الافتتاح | OPENING SPECIAL',
         titleAr: 'خصم 20% بمناسبة الافتتاح على كامل المنيو',
         titleEn: '20% Off the Entire Menu for Our Grand Opening',
         subtitleAr:
-          'كوب قيشا الآن 24 ر.س بدلاً من 30 ر.س مع خصم 20% على جميع المشروبات ولقمتنا والصلصات عند الطلب والاستلام من الشباك.',
+          'قيشا سيجنتشر الآن 24 ر.س بدلاً من 30 ر.س مع خصم 20% على جميع المشروبات ولقمتنا والصلصات عند الطلب والاستلام من الشباك.',
         subtitleEn:
-          'Signature Cup is now 24 SAR (was 30 SAR), plus 20% off all drinks, bites, and sauces for window pickup.',
+          "GEESHA'S SIGNATURE is now 24 SAR (was 30 SAR), plus 20% off all drinks, bites, and sauces for window pickup.",
         highlightAr: 'خصم 20%',
         highlightEn: '20% OFF',
         validUntilAr: 'عرض الافتتاح · استلام مباشر من الشباك',
-        validUntilEn: 'Grand opening offer · Direct window pickup',
-        ctaLabelAr: 'اطلب كوب قيشا الآن',
-        ctaLabelEn: 'Order Signature Cup',
+        validUntilEn: 'Opening Special · Direct window pickup',
+        ctaLabelAr: 'اطلب قيشا سيجنتشر الآن',
+        ctaLabelEn: "Order GEESHA'S SIGNATURE",
         ctaTargetType: 'product' as const,
         ctaTargetId: 'prod_signature',
         imageUrl: IMG.signature,
@@ -935,18 +935,18 @@ export function buildDefaultPromoBoard() {
         active: true,
         eyebrowAr: 'مكافأة عملائنا',
         eyebrowEn: 'Loyalty Reward',
-        titleAr: 'اشترِ 5 أكواب قيشا واحصل على السادس مجاناً',
-        titleEn: 'Buy 5 Signature Cups, Get the 6th Free',
+        titleAr: 'ولاء قيشا سيجنتشر · اشترِ 5 واحصل على السادس مجانًا',
+        titleEn: "GEESHA'S SIGNATURE Loyalty · Buy 5, Get the 6th FREE",
         subtitleAr:
           'سجّل برقم جوالك في نظام الولاء وتُحسب أختامك تلقائياً مع كل طلب مكتمل.',
         subtitleEn:
-          'Join with your mobile number and earn automatic stamps on every completed Signature Cup order.',
-        highlightAr: '5 + 1 مجاناً',
+          "Join with your mobile number and earn automatic stamps on every completed GEESHA'S SIGNATURE order.",
+        highlightAr: '5 + 1 مجانًا',
         highlightEn: '5 + 1 Free',
-        validUntilAr: 'سارٍ على جميع نكهات كوب قيشا',
-        validUntilEn: 'Valid on all Signature Cup combinations',
-        ctaLabelAr: 'استعرض كوب قيشا',
-        ctaLabelEn: 'Explore Signature Cup',
+        validUntilAr: 'سارٍ على جميع نكهات قيشا سيجنتشر',
+        validUntilEn: "Valid on all GEESHA'S SIGNATURE combinations",
+        ctaLabelAr: 'استعرض قيشا سيجنتشر',
+        ctaLabelEn: "Explore GEESHA'S SIGNATURE",
         ctaTargetType: 'category' as const,
         ctaTargetId: 'cat_signature',
         imageUrl: '',
@@ -970,8 +970,8 @@ export function buildDefaultSettings(updatedBy = 'system'): MenuSettings {
     locationAr: '',
     locationEn: '',
     mapsUrl: 'https://maps.app.goo.gl/4Utf2GVmrouBYrdw8?g_st=ac',
-    workingHoursAr: '',
-    workingHoursEn: '',
+    workingHoursAr: 'يوميًا 4:30 عصرًا – 6:30 صباحًا',
+    workingHoursEn: 'Daily 4:30 PM – 6:30 AM',
     instagramHandle: '',
     tiktokHandle: '',
     snapchatHandle: '',

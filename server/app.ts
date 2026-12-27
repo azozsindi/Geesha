@@ -90,6 +90,7 @@ interface MenuStore {
   dailySpecialSeeded?: boolean;
   launchPlanMigrated?: boolean;
   legacy15SlidesCleaned?: boolean;
+  signatureRebrandMigrated?: boolean;
 }
 
 interface AuthedRequest extends Request {
@@ -1025,9 +1026,9 @@ function normalizeCatalogStore(store: MenuStore): boolean {
         showShowcaseBoard: false,
         tickerEnabled: true,
         tickerTextAr:
-          'سعر إطلاق خاص — خصم 20% بمناسبة الافتتاح على كامل المنيو · كوب قيشا 24 ر.س بدلاً من 30 ر.س · اشترِ 5 أكواب والسادس مجاناً',
+          'عرض الافتتاح | OPENING SPECIAL — خصم 20% على كامل المنيو · قيشا سيجنتشر 24 ر.س بدلاً من 30 ر.س · ولاء قيشا سيجنتشر · اشترِ 5 واحصل على السادس مجانًا',
         tickerTextEn:
-          'Special Launch Price — 20% off the entire menu for our grand opening · Signature Cup 24 SAR (was 30 SAR) · Buy 5 Cups, Get the 6th FREE',
+          "عرض الافتتاح | OPENING SPECIAL — 20% OFF the entire menu · GEESHA'S SIGNATURE 24 SAR (was 30 SAR) · GEESHA'S SIGNATURE Loyalty · Buy 5, Get the 6th FREE",
         launchDiscountEnabled: true,
         launchDiscountPercent: DEFAULT_LAUNCH_DISCOUNT_PERCENT,
         keptPriceModeEnabled: false,
@@ -1056,7 +1057,7 @@ function normalizeCatalogStore(store: MenuStore): boolean {
     }
   }
 
-  // One-time cleanup: replace any legacy 15% draft opening slide with the live 20% Launch Offer slide
+  // One-time cleanup: replace any legacy 15% draft opening slide with the live 20% Opening Special slide
   // and keep promoBoard.enabled synced with tickerEnabled so Admin never displays contradictory switches.
   if (!store.legacy15SlidesCleaned && store.settings.promoBoard) {
     const pb = store.settings.promoBoard;
@@ -1069,18 +1070,18 @@ function normalizeCatalogStore(store: MenuStore): boolean {
             slide.highlightAr?.includes('15%') ||
             slide.titleEn?.includes('15%'));
         if (hasLegacy15) {
-          slide.eyebrowAr = 'سعر إطلاق خاص';
-          slide.eyebrowEn = 'Special Launch Price';
+          slide.eyebrowAr = 'عرض الافتتاح | OPENING SPECIAL';
+          slide.eyebrowEn = 'عرض الافتتاح | OPENING SPECIAL';
           slide.titleAr = 'خصم 20% بمناسبة الافتتاح على كامل المنيو';
           slide.titleEn = '20% Off the Entire Menu for Our Grand Opening';
           slide.subtitleAr =
-            'كوب قيشا الآن 24 ر.س بدلاً من 30 ر.س مع خصم 20% على جميع المشروبات ولقمتنا والصلصات عند الطلب والاستلام من الشباك.';
+            'قيشا سيجنتشر الآن 24 ر.س بدلاً من 30 ر.س مع خصم 20% على جميع المشروبات ولقمتنا والصلصات عند الطلب والاستلام من الشباك.';
           slide.subtitleEn =
-            'Signature Cup is now 24 SAR (was 30 SAR), plus 20% off all drinks, bites, and sauces for window pickup.';
+            "GEESHA'S SIGNATURE is now 24 SAR (was 30 SAR), plus 20% off all drinks, bites, and sauces for window pickup.";
           slide.highlightAr = 'خصم 20%';
           slide.highlightEn = '20% OFF';
           slide.validUntilAr = 'عرض الافتتاح · استلام مباشر من الشباك';
-          slide.validUntilEn = 'Grand opening offer · Direct window pickup';
+          slide.validUntilEn = 'Opening Special · Direct window pickup';
         }
       }
     }
@@ -1088,6 +1089,88 @@ function normalizeCatalogStore(store: MenuStore): boolean {
     pb.tickerEnabled = tickerOn;
     pb.enabled = tickerOn;
     store.legacy15SlidesCleaned = true;
+    changed = true;
+  }
+
+  // One-time site-wide rebrand + working hours migration:
+  // - cat_signature & prod_signature -> قيشا سيجنتشر / GEESHA'S SIGNATURE
+  // - Promo ticker & slides -> عرض الافتتاح | OPENING SPECIAL + قيشا سيجنتشر / GEESHA'S SIGNATURE
+  // - Working hours -> يوميًا 4:30 عصرًا – 6:30 صباحًا / Daily 4:30 PM – 6:30 AM (when empty or legacy 4:00–12:00)
+  if (!store.signatureRebrandMigrated) {
+    const rebrandCatList = (list: MenuCategory[]) => {
+      for (const cat of list) {
+        if (cat.id === 'cat_signature') {
+          cat.nameAr = 'قيشا سيجنتشر';
+          cat.nameEn = "GEESHA'S SIGNATURE";
+          if (!cat.subtitleAr || cat.subtitleAr.includes('24 ريال') || cat.subtitleAr.includes('كوب قيشا')) {
+            cat.subtitleAr = 'كوب 700 مل + صحن من اختيارك';
+          }
+          if (!cat.subtitleEn || cat.subtitleEn.includes('24 SAR') || /signature cup|geesha cup/i.test(cat.subtitleEn)) {
+            cat.subtitleEn = '700 ml Cup + Bowl of your choice';
+          }
+        }
+      }
+    };
+    const rebrandProdList = (list: MenuProduct[]) => {
+      for (const p of list) {
+        if (p.id === LOYALTY_SIGNATURE_PRODUCT_ID) {
+          p.nameAr = 'قيشا سيجنتشر';
+          p.nameEn = "GEESHA'S SIGNATURE";
+        }
+      }
+    };
+    rebrandCatList(store.categories);
+    rebrandCatList(store.publishedCategories);
+    rebrandProdList(store.products);
+    rebrandProdList(store.publishedProducts);
+
+    const replaceLegacyCopy = (text: string | undefined): string => {
+      if (!text) return '';
+      return text
+        .replace(/سعر إطلاق خاص/g, 'عرض الافتتاح | OPENING SPECIAL')
+        .replace(/سعر خاص للافتتاح/g, 'عرض الافتتاح | OPENING SPECIAL')
+        .replace(/Special Launch Price/gi, 'عرض الافتتاح | OPENING SPECIAL')
+        .replace(/كوب قيشا السيقنتشر/g, 'قيشا سيجنتشر')
+        .replace(/أكواب قيشا/g, 'قيشا سيجنتشر')
+        .replace(/كوب قيشا/g, 'قيشا سيجنتشر')
+        .replace(/Geesha(?:'|’)?s\s+Cup/gi, "GEESHA'S SIGNATURE")
+        .replace(/\bGeesha\s+Cup\b/gi, "GEESHA'S SIGNATURE")
+        .replace(/\bSignature\s+Cups?\b/gi, "GEESHA'S SIGNATURE");
+    };
+
+    const pb = store.settings.promoBoard;
+    if (pb) {
+      pb.tickerTextAr = replaceLegacyCopy(pb.tickerTextAr) ||
+        'عرض الافتتاح | OPENING SPECIAL — خصم 20% على كامل المنيو · قيشا سيجنتشر 24 ر.س بدلاً من 30 ر.س · ولاء قيشا سيجنتشر · اشترِ 5 واحصل على السادس مجانًا';
+      pb.tickerTextEn = replaceLegacyCopy(pb.tickerTextEn) ||
+        "عرض الافتتاح | OPENING SPECIAL — 20% OFF the entire menu · GEESHA'S SIGNATURE 24 SAR (was 30 SAR) · GEESHA'S SIGNATURE Loyalty · Buy 5, Get the 6th FREE";
+      if (Array.isArray(pb.slides)) {
+        for (const slide of pb.slides) {
+          slide.eyebrowAr = replaceLegacyCopy(slide.eyebrowAr);
+          slide.eyebrowEn = replaceLegacyCopy(slide.eyebrowEn);
+          slide.titleAr = replaceLegacyCopy(slide.titleAr);
+          slide.titleEn = replaceLegacyCopy(slide.titleEn);
+          slide.subtitleAr = replaceLegacyCopy(slide.subtitleAr);
+          slide.subtitleEn = replaceLegacyCopy(slide.subtitleEn);
+          slide.validUntilAr = replaceLegacyCopy(slide.validUntilAr);
+          slide.validUntilEn = replaceLegacyCopy(slide.validUntilEn);
+          slide.ctaLabelAr = replaceLegacyCopy(slide.ctaLabelAr);
+          slide.ctaLabelEn = replaceLegacyCopy(slide.ctaLabelEn);
+        }
+      }
+    }
+
+    const oldArHours = (store.settings.workingHoursAr || '').trim();
+    if (!oldArHours || /4:00|12:00|منتصف الليل/.test(oldArHours)) {
+      store.settings.workingHoursAr = 'يوميًا 4:30 عصرًا – 6:30 صباحًا';
+    }
+    const oldEnHours = (store.settings.workingHoursEn || '').trim();
+    if (!oldEnHours || /4:00|12:00/i.test(oldEnHours)) {
+      store.settings.workingHoursEn = 'Daily 4:30 PM – 6:30 AM';
+    }
+
+    store.settings.publishedVersion = (store.settings.publishedVersion || 1) + 1;
+    store.signatureRebrandMigrated = true;
     changed = true;
   }
 

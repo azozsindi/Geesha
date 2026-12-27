@@ -24,6 +24,7 @@ import { SaudiRiyalSymbol } from './SaudiRiyalSymbol';
 import { useBodyScrollLock } from '../lib/useBodyScrollLock';
 import { useEscapeKey } from '../lib/useEscapeKey';
 import {
+  formatCategoryName,
   formatDisplayName,
   formatFoodSizeLabel,
   formatMenuDescription,
@@ -31,6 +32,7 @@ import {
 } from '../lib/formatters';
 import {
   LAUNCH_CAMPAIGN_LABEL,
+  SIGNATURE_BILINGUAL_TITLE,
   SIGNATURE_PRODUCT_ID,
   formatSar,
   resolveItemPricing,
@@ -134,10 +136,14 @@ export function ProductDetailModal({
   if (!product) return null;
 
   const isSignature = product.id === 'prod_signature' || product.categoryId === 'cat_signature';
-  const productName = formatDisplayName(lang === 'ar' ? product.nameAr : product.nameEn);
+  const productName = isSignature
+    ? SIGNATURE_BILINGUAL_TITLE
+    : formatDisplayName(lang === 'ar' ? product.nameAr : product.nameEn);
   const rawDesc = lang === 'ar' ? product.descriptionAr : product.descriptionEn;
   const desc = formatMenuDescription(rawDesc, lang, product.id);
-  const catName = category ? (lang === 'ar' ? category.nameAr : category.nameEn) : '';
+  const catName = category
+    ? formatCategoryName(lang === 'ar' ? category.nameAr : category.nameEn, lang)
+    : '';
   const allergen = PRODUCT_ALLERGENS_META[product.id];
   const hasDualSize =
     product.price !== null && product.largePrice !== null && product.largePrice !== undefined;
@@ -383,11 +389,11 @@ export function ProductDetailModal({
                 <div className="space-y-0.5">
                   {product.price !== null ? (
                     <>
-                      <div className="font-mono-num text-xl sm:text-2xl font-bold text-[#111113] inline-flex items-baseline gap-2 flex-wrap">
+                      <div className="font-mono-num text-xl sm:text-2xl font-bold text-[#111113] inline-flex items-baseline gap-2.5 flex-wrap">
                         {smallPriceInfo.isDiscounted && (
                           <bdi
                             dir="ltr"
-                            className="text-sm font-semibold text-[#71717A] line-through decoration-[#71717A]"
+                            className="text-base sm:text-xl font-bold text-red-600 line-through decoration-red-600 decoration-2"
                           >
                             {formatSar(smallPriceInfo.originalPrice)}
                           </bdi>
@@ -398,10 +404,10 @@ export function ProductDetailModal({
                         </span>
                       </div>
                       {smallPriceInfo.isDiscounted && (
-                        <div className="text-[11px] font-bold text-emerald-700">
+                        <div className="text-[11px] font-bold text-emerald-700 leading-snug">
                           {lang === 'ar'
-                            ? `${LAUNCH_CAMPAIGN_LABEL.ar} (-${smallPriceInfo.discountPercent}%)`
-                            : `${LAUNCH_CAMPAIGN_LABEL.en} (-${smallPriceInfo.discountPercent}%)`}
+                            ? `${LAUNCH_CAMPAIGN_LABEL.ar} · خصم ${smallPriceInfo.discountPercent}%`
+                            : `${LAUNCH_CAMPAIGN_LABEL.en} · ${smallPriceInfo.discountPercent}% OFF`}
                         </div>
                       )}
                     </>
@@ -453,10 +459,10 @@ export function ProductDetailModal({
                   {lang === 'ar' ? 'اختر الحجم' : 'Choose Size'}
                 </div>
                 {smallPriceInfo.isDiscounted && (
-                  <span className="text-[11px] font-bold text-emerald-700">
+                  <span className="text-[11px] font-bold text-emerald-700 leading-snug">
                     {lang === 'ar'
-                      ? `${LAUNCH_CAMPAIGN_LABEL.ar} (-${smallPriceInfo.discountPercent}%)`
-                      : `${LAUNCH_CAMPAIGN_LABEL.en} (-${smallPriceInfo.discountPercent}%)`}
+                      ? `${LAUNCH_CAMPAIGN_LABEL.ar} · خصم ${smallPriceInfo.discountPercent}%`
+                      : `${LAUNCH_CAMPAIGN_LABEL.en} · ${smallPriceInfo.discountPercent}% OFF`}
                   </span>
                 )}
               </div>
@@ -478,12 +484,14 @@ export function ProductDetailModal({
                     <span className="font-semibold">{lang === 'ar' ? 'صغير' : 'Small'}</span>
                     <span className="opacity-85">({smallPortionLabel})</span>
                   </div>
-                  <div className="font-mono-num text-xl font-bold mt-1 inline-flex items-baseline gap-1.5 flex-wrap">
+                  <div className="font-mono-num text-xl font-bold mt-1 inline-flex items-baseline gap-2 flex-wrap">
                     {smallPriceInfo.isDiscounted && (
                       <bdi
                         dir="ltr"
-                        className={`text-xs font-semibold line-through ${
-                          selectedSize === 'small' ? 'text-white/60' : 'text-[#71717A]'
+                        className={`text-base font-bold line-through decoration-2 ${
+                          selectedSize === 'small'
+                            ? 'text-red-400 decoration-red-400'
+                            : 'text-red-600 decoration-red-600'
                         }`}
                       >
                         {formatSar(smallPriceInfo.originalPrice)}
@@ -517,12 +525,14 @@ export function ProductDetailModal({
                     <span className="font-semibold">{lang === 'ar' ? 'كبير' : 'Large'}</span>
                     <span className="opacity-85">({largePortionLabel})</span>
                   </div>
-                  <div className="font-mono-num text-xl font-bold mt-1 inline-flex items-baseline gap-1.5 flex-wrap">
+                  <div className="font-mono-num text-xl font-bold mt-1 inline-flex items-baseline gap-2 flex-wrap">
                     {largePriceInfo.isDiscounted && (
                       <bdi
                         dir="ltr"
-                        className={`text-xs font-semibold line-through ${
-                          selectedSize === 'large' ? 'text-white/60' : 'text-[#71717A]'
+                        className={`text-base font-bold line-through decoration-2 ${
+                          selectedSize === 'large'
+                            ? 'text-red-400 decoration-red-400'
+                            : 'text-red-600 decoration-red-600'
                         }`}
                       >
                         {formatSar(largePriceInfo.originalPrice)}
@@ -713,9 +723,12 @@ export function ProductDetailModal({
                 <h3 className="text-sm font-bold text-[#111113]">
                   {lang === 'ar' ? 'إضافة علب صلصات (اختياري)' : 'Add Extra Sauce Cups (Optional)'}
                 </h3>
-                <span className="text-[11px] font-medium text-[#71717A] inline-flex items-center gap-1.5">
+                <span className="text-xs font-medium text-[#71717A] inline-flex items-baseline gap-1.5">
                   {defaultSaucePriceInfo.isDiscounted && (
-                    <bdi dir="ltr" className="font-mono-num line-through opacity-75">
+                    <bdi
+                      dir="ltr"
+                      className="font-mono-num text-xs font-bold text-red-600 line-through decoration-red-600 decoration-2"
+                    >
                       +{formatSar(defaultSaucePriceInfo.originalPrice)}
                     </bdi>
                   )}
@@ -773,12 +786,14 @@ export function ProductDetailModal({
                         )}
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
-                        <span className="font-mono-num text-xs font-semibold inline-flex items-baseline gap-1">
+                        <span className="font-mono-num text-xs sm:text-sm font-semibold inline-flex items-baseline gap-1.5">
                           {saucePriceInfo.isDiscounted && (
                             <bdi
                               dir="ltr"
-                              className={`text-[11px] line-through ${
-                                active ? 'text-white/60' : 'text-[#71717A]'
+                              className={`text-xs font-bold line-through decoration-2 ${
+                                active
+                                  ? 'text-red-400 decoration-red-400'
+                                  : 'text-red-600 decoration-red-600'
                               }`}
                             >
                               {formatSar(saucePriceInfo.originalPrice)}
@@ -841,7 +856,10 @@ export function ProductDetailModal({
                   <span>{submitLabel || (lang === 'ar' ? 'إضافة للطلب' : 'Add to Order')}</span>
                   <span aria-hidden="true">·</span>
                   {hasLineDiscount && (
-                    <bdi dir="ltr" className="font-mono-num text-xs text-white/60 line-through">
+                    <bdi
+                      dir="ltr"
+                      className="font-mono-num text-sm font-bold text-red-400 line-through decoration-red-400 decoration-2"
+                    >
                       {formatSar(originalTotalPrice)}
                     </bdi>
                   )}

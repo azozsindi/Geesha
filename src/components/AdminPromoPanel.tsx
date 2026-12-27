@@ -100,15 +100,15 @@ function buildPresetSlide(
       titleAr: 'عروض الافتتاح المميزة في قيشا بايتز',
       titleEn: "Grand Opening Specials at Geesha's Bite",
       subtitleAr:
-        'حياكم الله بمناسبة الافتتاح! اطلب كوب قيشا المزدوج واستمتع بتجربة طازجة ومميزة من عربة قيشا.',
+        'حياكم الله بمناسبة الافتتاح! اطلب قيشا سيجنتشر المزدوج واستمتع بتجربة طازجة ومميزة من عربة قيشا.',
       subtitleEn:
-        'Celebrate our grand opening with our signature 2-in-1 cup freshly prepared at the truck.',
+        "Celebrate our grand opening with our 2-in-1 GEESHA'S SIGNATURE freshly prepared at the truck.",
       highlightAr: 'عرض الافتتاح',
-      highlightEn: 'Opening Special',
+      highlightEn: 'OPENING SPECIAL',
       validUntilAr: 'لفترة محدودة بمناسبة الافتتاح',
       validUntilEn: 'Limited time opening offer',
-      ctaLabelAr: 'اطلب كوب قيشا',
-      ctaLabelEn: 'Order Signature Cup',
+      ctaLabelAr: 'اطلب قيشا سيجنتشر',
+      ctaLabelEn: "Order GEESHA'S SIGNATURE",
       ctaTargetType: 'product',
       ctaTargetId: 'prod_signature',
       imageUrl: sigImg,
@@ -119,12 +119,12 @@ function buildPresetSlide(
     return {
       id: createPromoId(),
       active: true,
-      eyebrowAr: 'عرض خاص اليوم',
-      eyebrowEn: 'Limited Offer',
-      titleAr: 'سعر إطلاق خاص — خصم 20% على كامل المنيو',
-      titleEn: 'Special Launch Price — 20% Off Entire Menu',
+      eyebrowAr: 'عرض الافتتاح | OPENING SPECIAL',
+      eyebrowEn: 'عرض الافتتاح | OPENING SPECIAL',
+      titleAr: 'عرض الافتتاح | OPENING SPECIAL — خصم 20% على كامل المنيو',
+      titleEn: 'عرض الافتتاح | OPENING SPECIAL — 20% OFF Entire Menu',
       subtitleAr: 'استفد من عرض الافتتاح عند الطلب عبر المنيو الإلكتروني والاستلام من الشباك.',
-      subtitleEn: 'Enjoy our grand opening offer when ordering directly from our digital menu.',
+      subtitleEn: 'Enjoy our opening special when ordering directly from our digital menu.',
       highlightAr: 'خصم 20%',
       highlightEn: '20% OFF',
       validUntilAr: 'العرض سارٍ لفترة محدودة',
@@ -301,10 +301,10 @@ export function AdminPromoPanel({
     await persistPromoUpdate(
       nextBoard,
       nextKept
-        ? `تم تفعيل وضع «ثبّتناه» — كوب قيشا الآن ${formatSar(keptPrice)} ر.س بسعر دائم مع الشريط العلوي.`
+        ? `تم تفعيل وضع «ثبّتناه» — قيشا سيجنتشر الآن ${formatSar(keptPrice)} ر.س بسعر دائم مع الشريط العلوي.`
         : 'تم إيقاف وضع «ثبّتناه».',
       nextKept
-        ? `"We Kept It" mode is now ON — Signature Cup is permanently ${formatSar(keptPrice)} SAR with the top banner.`
+        ? `"We Kept It" mode is now ON — GEESHA'S SIGNATURE is permanently ${formatSar(keptPrice)} SAR with the top banner.`
         : '"We Kept It" mode turned OFF.'
     );
   };
@@ -482,8 +482,8 @@ export function AdminPromoPanel({
               <Percent className="w-5 h-5 text-[#111113] shrink-0" />
               <h2 className="text-base sm:text-lg font-bold text-[#111113]">
                 {lang === 'ar'
-                  ? 'خطة الافتتاح — خصم فعلي على كامل المنيو (سعر إطلاق خاص)'
-                  : 'Grand Opening Plan — Real Menu-Wide Discount (Special Launch Price)'}
+                  ? 'خطة الافتتاح — خصم فعلي على كامل المنيو (عرض الافتتاح | OPENING SPECIAL)'
+                  : 'Opening Plan — Real Menu-Wide Discount (عرض الافتتاح | OPENING SPECIAL)'}
               </h2>
               <span
                 className={`px-2.5 py-0.5 rounded-md text-xs font-bold ${
@@ -503,7 +503,7 @@ export function AdminPromoPanel({
             </div>
             <p className="text-xs sm:text-sm text-[#5C5C62] leading-relaxed">
               {lang === 'ar'
-                ? 'يُطبّق الخصم فعلياً على جميع أصناف المنيو (كوب قيشا، المشروبات، لقمتنا، والإضافات/الصلصات) في العرض والسلة وإجمالي الطلب والأدمن. إيقافه يعيد كل الأسعار لأصلها فوراً دون تعديل أسعار المنتجات المحفوظة.'
+                ? 'يُطبّق الخصم فعلياً على جميع أصناف المنيو (قيشا سيجنتشر، المشروبات، لقمتنا، والإضافات/الصلصات) في العرض والسلة وإجمالي الطلب والأدمن. إيقافه يعيد كل الأسعار لأصلها فوراً دون تعديل أسعار المنتجات المحفوظة.'
                 : 'Applies a real discount to every product and sauce across the menu, cart, submitted orders, and Admin. Turning it off immediately restores all original base prices without touching product records.'}
             </p>
           </div>
@@ -596,10 +596,10 @@ export function AdminPromoPanel({
             </div>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[#3F3F46]">
               <span>
-                <strong>{lang === 'ar' ? 'كوب قيشا:' : 'Signature Cup:'}</strong>{' '}
+                <strong>{lang === 'ar' ? 'قيشا سيجنتشر:' : "GEESHA'S SIGNATURE:"}</strong>{' '}
                 {sigPreviewPrice.isDiscounted ? (
                   <>
-                    <bdi dir="ltr" className="font-mono-num line-through text-[#71717A]">
+                    <bdi dir="ltr" className="font-mono-num font-bold line-through text-red-600 decoration-red-600 decoration-2">
                       {formatSar(sigPreviewPrice.originalPrice)}
                     </bdi>{' '}
                     ←{' '}
@@ -618,7 +618,7 @@ export function AdminPromoPanel({
                 <strong>{lang === 'ar' ? 'كركدية:' : 'Hibiscus:'}</strong>{' '}
                 {drinkPreviewPrice.isDiscounted ? (
                   <>
-                    <bdi dir="ltr" className="font-mono-num line-through text-[#71717A]">
+                    <bdi dir="ltr" className="font-mono-num font-bold line-through text-red-600 decoration-red-600 decoration-2">
                       {formatSar(drinkPreviewPrice.originalPrice)}
                     </bdi>{' '}
                     ←{' '}
@@ -637,7 +637,7 @@ export function AdminPromoPanel({
                 <strong>{lang === 'ar' ? 'الصلصات:' : 'Sauces:'}</strong>{' '}
                 {saucePreviewPrice.isDiscounted ? (
                   <>
-                    <bdi dir="ltr" className="font-mono-num line-through text-[#71717A]">
+                    <bdi dir="ltr" className="font-mono-num font-bold line-through text-red-600 decoration-red-600 decoration-2">
                       {formatSar(saucePreviewPrice.originalPrice)}
                     </bdi>{' '}
                     ←{' '}
@@ -655,14 +655,14 @@ export function AdminPromoPanel({
             </div>
             <div className="text-[11px] text-[#52525B]">
               {lang === 'ar'
-                ? `الولاء (5 + 1 مجاناً): خصم الكوب المجاني يُحسب بسعر الكوب الفعلي بعد الخصم (${formatSar(sigPreviewPrice.finalPrice)} ر.س). اسم الحملة: «${LAUNCH_CAMPAIGN_LABEL.ar}».`
-                : `Loyalty (5 + 1 Free): free cup discount uses the effective discounted cup price (${formatSar(sigPreviewPrice.finalPrice)} SAR). Campaign label: "${LAUNCH_CAMPAIGN_LABEL.en}".`}
+                ? `ولاء قيشا سيجنتشر (اشترِ 5 واحصل على السادس مجانًا): خصم المكافأة المجانية يُحسب بالسعر الفعلي بعد الخصم (${formatSar(sigPreviewPrice.finalPrice)} ر.س). اسم العرض: «${LAUNCH_CAMPAIGN_LABEL.ar}».`
+                : `GEESHA'S SIGNATURE Loyalty (Buy 5, Get the 6th FREE): free reward uses the effective discounted price (${formatSar(sigPreviewPrice.finalPrice)} SAR). Offer label: "${LAUNCH_CAMPAIGN_LABEL.en}".`}
             </div>
           </div>
         </div>
       </div>
 
-      {/* FUTURE "ثبّتناه" ("WE KEPT IT") PERMANENT 24 SAR SIGNATURE CUP MODE CARD */}
+      {/* FUTURE "ثبّتناه" ("WE KEPT IT") PERMANENT 24 SAR GEESHA'S SIGNATURE MODE CARD */}
       <div className="bg-white border border-[#E6E6E8] rounded-xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
           <div className="space-y-1.5">
@@ -670,8 +670,8 @@ export function AdminPromoPanel({
               <Lock className="w-4 h-4 text-[#111113] shrink-0" />
               <h2 className="text-base font-bold text-[#111113]">
                 {lang === 'ar'
-                  ? 'وضع «ثبّتناه» (للمستقبل — تثبيت سعر كوب قيشا 24 ر.س دائماً)'
-                  : '"We Kept It" Mode (Future — Lock Signature Cup at 24 SAR Permanently)'}
+                  ? 'وضع «ثبّتناه» (للمستقبل — تثبيت سعر قيشا سيجنتشر 24 ر.س دائمًا)'
+                  : '"We Kept It" Mode (Future — Lock GEESHA\'S SIGNATURE at 24 SAR Permanently)'}
               </h2>
               <span
                 className={`px-2.5 py-0.5 rounded-md text-xs font-bold ${
@@ -689,8 +689,8 @@ export function AdminPromoPanel({
             </div>
             <p className="text-xs sm:text-sm text-[#5C5C62] leading-relaxed">
               {lang === 'ar'
-                ? 'عند تفعيله لاحقاً: يثبّت سعر كوب قيشا السيقنتشر عند 24 ر.س كسعر دائم (ويوقف خصم الافتتاح المؤقت تلقائياً)، ويعرض في الشريط المتحرك أعلى الصفحة:'
-                : 'When activated later: permanently fixes Signature Cup at 24 SAR (auto-disabling the temporary launch discount) and displays in the top moving ticker:'}
+                ? 'عند تفعيله لاحقاً: يثبّت سعر قيشا سيجنتشر عند 24 ر.س كسعر دائم (ويوقف خصم الافتتاح المؤقت تلقائياً)، ويعرض في الشريط المتحرك أعلى الصفحة:'
+                : "When activated later: permanently fixes GEESHA'S SIGNATURE at 24 SAR (auto-disabling the temporary launch discount) and displays in the top moving ticker:"}
             </p>
             <div className="inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-lg bg-[#111113] text-white text-xs font-semibold">
               <bdi dir="ltr">{KEPT_CAMPAIGN_TAGLINE.en}</bdi>
@@ -921,7 +921,7 @@ export function AdminPromoPanel({
                 setDraft((prev) => ({ ...prev, tickerTextAr: e.target.value }));
                 setDirty(true);
               }}
-              placeholder="عروض الافتتاح · كوب قيشا 24 ريال · اشترِ 5 والسادس مجاناً"
+              placeholder="عرض الافتتاح | OPENING SPECIAL · قيشا سيجنتشر 24 ر.س · اشترِ 5 واحصل على السادس مجانًا"
               className="w-full px-3 py-2 text-sm bg-[#FAFAFA] border border-[#E6E6E8] rounded-lg focus:outline-none focus:bg-white focus:border-[#111113]"
             />
           </div>
@@ -941,7 +941,7 @@ export function AdminPromoPanel({
                 setDraft((prev) => ({ ...prev, tickerTextEn: e.target.value }));
                 setDirty(true);
               }}
-              placeholder="Grand Opening Specials · Signature Cup 24 SAR · 5 + 1 Free"
+              placeholder="OPENING SPECIAL · GEESHA'S SIGNATURE 24 SAR · Buy 5, Get the 6th FREE"
               className="w-full px-3 py-2 text-sm bg-[#FAFAFA] border border-[#E6E6E8] rounded-lg focus:outline-none focus:bg-white focus:border-[#111113]"
             />
           </div>
@@ -1289,7 +1289,7 @@ export function AdminPromoPanel({
                     maxLength={140}
                     value={selectedSlide.titleAr}
                     onChange={(e) => updateSelectedSlide({ titleAr: e.target.value })}
-                    placeholder="مثال: عروض الافتتاح — كوب قيشا + صوص إضافي"
+                    placeholder="مثال: عرض الافتتاح — قيشا سيجنتشر + صوص إضافي"
                     className="w-full px-3 py-2 text-sm bg-[#FAFAFA] border border-[#E6E6E8] rounded-lg focus:outline-none focus:bg-white focus:border-[#111113]"
                   />
                 </div>

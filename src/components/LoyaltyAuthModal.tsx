@@ -185,12 +185,12 @@ export function LoyaltyAuthModal({
             </div>
             <div className="min-w-0">
               <h2 className="text-base font-bold text-[#111113] leading-tight">
-                {lang === 'ar' ? 'نظام ولاء كوب قيشا' : 'Signature Cup Loyalty'}
+                {lang === 'ar' ? 'ولاء قيشا سيجنتشر' : "GEESHA'S SIGNATURE Loyalty"}
               </h2>
               <p className="text-[11px] text-[#5C5C62] mt-0.5">
                 {lang === 'ar'
-                  ? 'كل 5 أكواب قيشا، الكوب السادس مجاناً'
-                  : 'Buy 5 Signature Cups, get the 6th FREE'}
+                  ? 'اشترِ 5 واحصل على السادس مجانًا'
+                  : 'Buy 5, Get the 6th FREE'}
               </p>
             </div>
           </div>
@@ -211,14 +211,14 @@ export function LoyaltyAuthModal({
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>
                 {lang === 'ar'
-                  ? 'الأختام على «كوب قيشا» فقط (5 أكواب + السادس مجاناً)'
-                  : 'Stamps on Signature Cup only (5 cups + 6th free)'}
+                  ? 'ولاء قيشا سيجنتشر · اشترِ 5 واحصل على السادس مجانًا'
+                  : "GEESHA'S SIGNATURE Loyalty · Buy 5, Get the 6th FREE"}
               </span>
             </div>
             <p className="text-[#5C5C62]">
               {lang === 'ar'
-                ? 'سجّل دخولك برقم جوالك عبر رسالة تحقق سريعة (SMS) لتُضاف أختام كوب قيشا تلقائياً عند تأكيد تسليم كل طلب.'
-                : 'Sign in with a quick SMS code so Signature Cup stamps are credited automatically when pickup is confirmed.'}
+                ? 'سجّل دخولك برقم جوالك عبر رسالة تحقق سريعة (SMS) لتُضاف أختام قيشا سيجنتشر تلقائيًا عند تأكيد تسليم كل طلب.'
+                : "Sign in with a quick SMS code so GEESHA'S SIGNATURE stamps are credited automatically when pickup is confirmed."}
             </p>
           </div>
 
@@ -374,8 +374,8 @@ export function LoyaltyAuthModal({
           <div className="pt-3 border-t border-[#F0F0F2] text-center text-xs text-[#52525B] leading-relaxed">
             <span>
               {lang === 'ar'
-                ? 'نستخدم رقم جوالك فقط لرمز التحقق (SMS) ومتابعة طلباتك وأختام كوب قيشا دون أي رسائل دعائية. '
-                : 'Your mobile number is used strictly for SMS OTP verification, order updates, and Signature Cup stamps — never for spam. '}
+                ? 'نستخدم رقم جوالك فقط لرمز التحقق (SMS) ومتابعة طلباتك وأختام قيشا سيجنتشر دون أي رسائل دعائية. '
+                : "Your mobile number is used strictly for SMS OTP verification, order updates, and GEESHA'S SIGNATURE stamps — never for spam. "}
             </span>
             {onOpenPrivacy && (
               <button

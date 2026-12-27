@@ -1698,8 +1698,8 @@ export function AdminDashboard({
                     : ' · New loyalty member created'
                   : (order.loyaltyRedeemedFreeCups ?? 0) > 0
                   ? lang === 'ar'
-                    ? ' · تم تطبيق الكوب المجاني'
-                    : ' · Free Signature Cup applied'
+                    ? ' · تم تطبيق قيشا سيجنتشر المجاني'
+                    : " · Free GEESHA'S SIGNATURE applied"
                   : '';
                 showNotice(
                   'success',
@@ -2540,7 +2540,7 @@ export function AdminDashboard({
                   <input
                     type="text"
                     maxLength={140}
-                    placeholder="يومياً: 4:00 مساءً — 12:00 منتصف الليل"
+                    placeholder="يوميًا 4:30 عصرًا – 6:30 صباحًا"
                     value={storeInfoForm.workingHoursAr}
                     onChange={(e) =>
                       setStoreInfoForm((prev) => ({ ...prev, workingHoursAr: e.target.value }))
@@ -2556,7 +2556,7 @@ export function AdminDashboard({
                     type="text"
                     dir="ltr"
                     maxLength={140}
-                    placeholder="Daily: 4:00 PM — 12:00 AM"
+                    placeholder="Daily 4:30 PM – 6:30 AM"
                     value={storeInfoForm.workingHoursEn}
                     onChange={(e) =>
                       setStoreInfoForm((prev) => ({ ...prev, workingHoursEn: e.target.value }))

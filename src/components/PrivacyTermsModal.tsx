@@ -64,7 +64,7 @@ export function PrivacyTermsModal({
                 <h3 className="font-bold text-[#111113]">1. استخدام رقم الجوال ورسالة التحقق (SMS)</h3>
                 <p>
                   نجمع رقم جوالك والاسم فقط لتأكيد طلباتك، إشعارك بجاهزية الطلب عند الشباك، وتسجيل أختام
-                  برنامج الولاء الخاص بكوب قيشا (5 أكواب + السادس مجاناً). يُستخدم رمز التحقق (OTP) عبر
+                  برنامج ولاء قيشا سيجنتشر (اشترِ 5 واحصل على السادس مجانًا). يُستخدم رمز التحقق (OTP) عبر
                   رسائل SMS للتحقق من ملكية الرقم ومنع إساءة الاستخدام.
                 </p>
               </section>
@@ -81,8 +81,8 @@ export function PrivacyTermsModal({
                 <h3 className="font-bold text-[#111113]">3. شروط الطلب والولاء</h3>
                 <p>
                   جميع الأسعار بالريال السعودي، والدفع عند الاستلام من الشباك. تُضاف أختام الولاء
-                  تلقائياً على صنف «كوب قيشا» فقط بعد تأكيد تسليم الطلب، ولا تُجمع العروض الترويجية مع
-                  الكوب المجاني إلا إذا ذُكر خلاف ذلك.
+                  تلقائيًا على صنف «قيشا سيجنتشر» فقط بعد تأكيد تسليم الطلب، ولا تُجمع العروض الترويجية مع
+                  المكافأة المجانية إلا إذا ذُكر خلاف ذلك.
                 </p>
               </section>
 
@@ -100,8 +100,8 @@ export function PrivacyTermsModal({
                 <h3 className="font-bold text-[#111113]">1. Mobile Number & SMS OTP Usage</h3>
                 <p>
                   We collect your mobile number and optional name solely to confirm your orders, alert you
-                  when your order is ready at the window, and track your Signature Cup loyalty stamps (Buy
-                  5, Get the 6th Free). SMS verification codes (OTP) are used strictly to verify number
+                  when your order is ready at the window, and track your GEESHA&apos;S SIGNATURE loyalty stamps
+                  (Buy 5, Get the 6th FREE). SMS verification codes (OTP) are used strictly to verify number
                   ownership and secure your loyalty balance.
                 </p>
               </section>
@@ -119,9 +119,9 @@ export function PrivacyTermsModal({
                 <h3 className="font-bold text-[#111113]">3. Ordering & Loyalty Terms</h3>
                 <p>
                   All prices are in Saudi Riyals (SAR) and payment is collected at the pickup window.
-                  Loyalty stamps apply exclusively to the Signature Cup and are credited automatically
+                  Loyalty stamps apply exclusively to GEESHA&apos;S SIGNATURE and are credited automatically
                   once pickup is confirmed. Promotional discounts cannot be combined with a free loyalty
-                  cup unless stated otherwise.
+                  reward unless stated otherwise.
                 </p>
               </section>
 

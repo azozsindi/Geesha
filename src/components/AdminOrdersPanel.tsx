@@ -27,6 +27,7 @@ import {
   formatDisplayName,
   formatFoodSizeLabel,
   getRiyadhDayKey,
+  normalizeCampaignLabel,
 } from '../lib/formatters';
 import { LAUNCH_CAMPAIGN_LABEL, formatSar } from '../lib/pricing';
 
@@ -507,7 +508,7 @@ export function AdminOrdersPanel({
                       <div className="font-mono-num text-xl font-bold text-[#111113] inline-flex items-baseline gap-1.5">
                         {order.subtotalBeforeDiscount !== undefined &&
                           order.subtotalBeforeDiscount > order.totalAmount && (
-                            <span className="text-xs font-semibold text-[#71717A] line-through">
+                            <span className="text-sm font-bold text-red-600 line-through decoration-red-600 decoration-2">
                               {formatSar(order.subtotalBeforeDiscount)}
                             </span>
                           )}
@@ -528,8 +529,8 @@ export function AdminOrdersPanel({
                         <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border bg-[#FAFAFA] text-[#111113] border-[#E6E6E8]">
                           <span>
                             {lang === 'ar'
-                              ? `${order.launchCampaignLabelAr || LAUNCH_CAMPAIGN_LABEL.ar} (-${order.launchDiscountPercent ?? 20}%): -${formatSar(order.launchDiscountAmount ?? 0)} ر.س`
-                              : `${order.launchCampaignLabelEn || LAUNCH_CAMPAIGN_LABEL.en} (-${order.launchDiscountPercent ?? 20}%): -${formatSar(order.launchDiscountAmount ?? 0)} SAR`}
+                              ? `${normalizeCampaignLabel(order.launchCampaignLabelAr || LAUNCH_CAMPAIGN_LABEL.ar)} (-${order.launchDiscountPercent ?? 20}%): -${formatSar(order.launchDiscountAmount ?? 0)} ر.س`
+                              : `${normalizeCampaignLabel(order.launchCampaignLabelEn || LAUNCH_CAMPAIGN_LABEL.en)} (-${order.launchDiscountPercent ?? 20}%): -${formatSar(order.launchDiscountAmount ?? 0)} SAR`}
                           </span>
                         </div>
                       )}
@@ -544,8 +545,8 @@ export function AdminOrdersPanel({
                           <Gift className="w-3.5 h-3.5 shrink-0" />
                           <span>
                             {lang === 'ar'
-                              ? `مكافأة ولاء: كوب قيشا مجاني (-${formatSar(order.loyaltyDiscountAmount ?? 0)} ر.س)`
-                              : `Loyalty Reward: Free Signature Cup (-${formatSar(order.loyaltyDiscountAmount ?? 0)} SAR)`}
+                              ? `مكافأة ولاء: قيشا سيجنتشر مجاني (-${formatSar(order.loyaltyDiscountAmount ?? 0)} ر.س)`
+                              : `Loyalty Reward: Free GEESHA'S SIGNATURE (-${formatSar(order.loyaltyDiscountAmount ?? 0)} SAR)`}
                             {order.loyaltyFreeCupRefunded
                               ? lang === 'ar'
                                 ? ' · تم استرجاعه'
@@ -567,8 +568,8 @@ export function AdminOrdersPanel({
                           <span>
                             {order.loyaltyStampsCredited
                               ? lang === 'ar'
-                                ? `تمت إضافة +${order.loyaltyPendingStamps} ختم كوب قيشا ✓`
-                                : `+${order.loyaltyPendingStamps} Signature Cup stamp(s) credited ✓`
+                                ? `تمت إضافة +${order.loyaltyPendingStamps} ختم قيشا سيجنتشر ✓`
+                                : `+${order.loyaltyPendingStamps} GEESHA'S SIGNATURE stamp(s) credited ✓`
                               : order.status === 'cancelled'
                               ? lang === 'ar'
                                 ? 'عضو ولاء (لم تُحتسب الأختام للإلغاء)'
@@ -684,7 +685,7 @@ export function AdminOrdersPanel({
                           <div className="font-mono-num text-xs font-bold text-[#111113] shrink-0 mt-0.5 inline-flex items-baseline gap-1.5">
                             {line.originalLineTotal !== undefined &&
                               line.originalLineTotal > line.lineTotal && (
-                                <span className="text-[11px] font-medium text-[#71717A] line-through">
+                                <span className="text-xs font-bold text-red-600 line-through decoration-red-600 decoration-2">
                                   {formatSar(line.originalLineTotal)}
                                 </span>
                               )}
@@ -861,8 +862,8 @@ export function AdminOrdersPanel({
                 {(cancelConfirmOrder.loyaltyRedeemedFreeCups ?? 0) > 0 && (
                   <p className="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-2 mt-2">
                     {lang === 'ar'
-                      ? 'سيتم استرجاع الكوب المجاني تلقائياً إلى رصيد ولاء العميل.'
-                      : "The redeemed free Signature Cup will be refunded to the customer's loyalty balance."}
+                      ? 'سيتم استرجاع قيشا سيجنتشر المجاني تلقائياً إلى رصيد ولاء العميل.'
+                      : "The redeemed free GEESHA'S SIGNATURE will be refunded to the customer's loyalty balance."}
                   </p>
                 )}
               </div>

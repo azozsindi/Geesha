@@ -155,14 +155,14 @@ export function AdminLoyaltyPanel({ lang }: AdminLoyaltyPanelProps) {
               <Award className="w-5 h-5 shrink-0" />
               <span>
                 {lang === 'ar'
-                  ? 'نظام ولاء كوب قيشا (توكيد)'
-                  : "Signature Cup Loyalty Program (Tawked)"}
+                  ? 'ولاء قيشا سيجنتشر (توكيد)'
+                  : "GEESHA'S SIGNATURE Loyalty Program (Tawked)"}
               </span>
             </h2>
             <p className="text-xs text-[#5C5C62] mt-0.5 leading-relaxed">
               {lang === 'ar'
-                ? 'الأختام على كوب قيشا فقط: كل 5 أكواب قيشا مُسلّمة تمنح العميل الكوب السادس مجاناً تلقائياً عند الطلب.'
-                : 'Stamps on Signature Cup only: every 5 delivered Signature Cups automatically unlocks the 6th Signature Cup free.'}
+                ? 'الأختام على قيشا سيجنتشر فقط: اشترِ 5 واحصل على السادس مجانًا تلقائيًا عند الطلب.'
+                : "Stamps on GEESHA'S SIGNATURE only: Buy 5 delivered, get the 6th FREE automatically on checkout."}
             </p>
           </div>
 
@@ -213,8 +213,8 @@ export function AdminLoyaltyPanel({ lang }: AdminLoyaltyPanelProps) {
                 <p className="text-xs opacity-85 mt-0.5">
                   {configMode === 'live'
                     ? lang === 'ar'
-                      ? 'يستطيع جميع عملاء قيشا بايتز تسجيل الدخول برمز التحقق SMS وحفظ أختام كوب قيشا.'
-                      : 'All customers can sign in via SMS OTP and collect Signature Cup stamps.'
+                      ? 'يستطيع جميع عملاء قيشا بايتز تسجيل الدخول برمز التحقق SMS وحفظ أختام قيشا سيجنتشر.'
+                      : "All customers can sign in via SMS OTP and collect GEESHA'S SIGNATURE stamps."
                     : configMode === 'test'
                     ? lang === 'ar'
                       ? 'المفتاح الحالي تجريبي (tk_test_) ويصل لرقمك المسجّل في توكيد فقط. عند الجاهزية استبدله بمفتاح فعلي (tk_live_) في إعدادات Vercel.'
@@ -242,7 +242,7 @@ export function AdminLoyaltyPanel({ lang }: AdminLoyaltyPanelProps) {
 
           <div className="bg-[#FAFAFA] border border-[#E6E6E8] rounded-lg p-3">
             <div className="flex items-center justify-between text-[11px] text-[#71717A]">
-              <span>{lang === 'ar' ? 'أكواب قيشا المختومة' : 'Stamped Cups'}</span>
+              <span>{lang === 'ar' ? 'أختام قيشا سيجنتشر' : "GEESHA'S SIGNATURE Stamps"}</span>
               <Coffee className="w-3.5 h-3.5" />
             </div>
             <div className="font-mono-num text-2xl font-bold text-[#111113] mt-1">
@@ -351,7 +351,7 @@ export function AdminLoyaltyPanel({ lang }: AdminLoyaltyPanelProps) {
             </div>
             <p className="text-xs text-[#71717A]">
               {lang === 'ar'
-                ? 'عندما يسجّل أي عميل في نظام الولاء من صفحة المنيو، سيظهر هنا مع عدد أختام كوب قيشا.'
+                ? 'عندما يسجّل أي عميل في نظام الولاء من صفحة المنيو، سيظهر هنا مع عدد أختام قيشا سيجنتشر.'
                 : 'When customers sign into the loyalty program from the menu, they will appear here.'}
             </p>
           </div>
@@ -364,7 +364,7 @@ export function AdminLoyaltyPanel({ lang }: AdminLoyaltyPanelProps) {
                     {lang === 'ar' ? 'العميل والجوال' : 'Member & Phone'}
                   </th>
                   <th className="py-3 px-3 text-start font-semibold">
-                    {lang === 'ar' ? 'أختام كوب قيشا' : 'Signature Stamps'}
+                    {lang === 'ar' ? 'أختام قيشا سيجنتشر' : "GEESHA'S SIGNATURE Stamps"}
                   </th>
                   <th className="py-3 px-3 text-start font-semibold">
                     {lang === 'ar' ? 'المجاني المتاح' : 'Free Available'}

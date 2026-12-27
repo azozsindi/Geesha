@@ -38,6 +38,7 @@ import {
   formatDisplayName,
   formatFoodSizeLabel,
   maskSaudiPhone,
+  normalizeCampaignLabel,
   normalizeSaudiPhone,
 } from '../lib/formatters';
 import {
@@ -319,8 +320,8 @@ export function OrderCartDrawer({
     }
     if (raw.includes('NO_FREE_CUP_AVAILABLE')) {
       return lang === 'ar'
-        ? 'لا يوجد كوب مجاني متاح حالياً في رصيد الولاء.'
-        : 'No free Signature Cup reward is currently available in your account.';
+        ? 'لا توجد مكافأة قيشا سيجنتشر مجانية متاحة حاليًا في رصيد الولاء.'
+        : "No free GEESHA'S SIGNATURE reward is currently available in your account.";
     }
     if (raw.includes('LOYALTY_LOGIN_REQUIRED')) {
       return lang === 'ar'
@@ -783,9 +784,12 @@ export function OrderCartDrawer({
                         </div>
                       )}
                     </div>
-                    <div className="font-mono-num text-sm font-bold text-[#111113] shrink-0 inline-flex items-baseline gap-1.5">
+                    <div className="font-mono-num text-sm font-bold text-[#111113] shrink-0 inline-flex items-baseline gap-2">
                       {line.originalLineTotal !== undefined && line.originalLineTotal > line.lineTotal && (
-                        <bdi dir="ltr" className="text-xs font-medium text-[#71717A] line-through">
+                        <bdi
+                          dir="ltr"
+                          className="text-sm font-bold text-red-600 line-through decoration-red-600 decoration-2"
+                        >
                           {formatSar(line.originalLineTotal)}
                         </bdi>
                       )}
@@ -804,8 +808,8 @@ export function OrderCartDrawer({
                 <div className="rounded-xl bg-[#FAFAFA] border border-[#E6E6E8] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-[#111113]">
                   <span className="font-bold">
                     {lang === 'ar'
-                      ? `${activeReceipt.order.launchCampaignLabelAr || LAUNCH_CAMPAIGN_LABEL.ar} (خصم ${activeReceipt.order.launchDiscountPercent ?? 20}%)`
-                      : `${activeReceipt.order.launchCampaignLabelEn || LAUNCH_CAMPAIGN_LABEL.en} (${activeReceipt.order.launchDiscountPercent ?? 20}% off)`}
+                      ? `${normalizeCampaignLabel(activeReceipt.order.launchCampaignLabelAr)} (خصم ${activeReceipt.order.launchDiscountPercent ?? 20}%)`
+                      : `${normalizeCampaignLabel(activeReceipt.order.launchCampaignLabelEn)} (${activeReceipt.order.launchDiscountPercent ?? 20}% OFF)`}
                   </span>
                   <span className="font-mono-num font-bold text-emerald-700 inline-flex items-center gap-1">
                     <bdi dir="ltr">-{formatSar(activeReceipt.order.launchDiscountAmount)}</bdi>
@@ -821,8 +825,8 @@ export function OrderCartDrawer({
                     <Gift className="w-4 h-4 shrink-0 text-emerald-700" />
                     <span>
                       {lang === 'ar'
-                        ? 'مكافأة ولاء: كوب قيشا مجاني'
-                        : 'Loyalty Reward: Free Signature Cup'}
+                        ? 'مكافأة ولاء: قيشا سيجنتشر مجاني'
+                        : "Loyalty Reward: Free GEESHA'S SIGNATURE"}
                     </span>
                   </span>
                   <span className="font-mono-num font-bold inline-flex items-center gap-1">
@@ -839,11 +843,11 @@ export function OrderCartDrawer({
                   <span>
                     {activeReceipt.order.loyaltyStampsCredited
                       ? lang === 'ar'
-                        ? `تمت إضافة +${activeReceipt.order.loyaltyPendingStamps} ختم كوب قيشا إلى رصيد الولاء.`
-                        : `+${activeReceipt.order.loyaltyPendingStamps} Signature Cup stamp(s) added to your loyalty card.`
+                        ? `تمت إضافة +${activeReceipt.order.loyaltyPendingStamps} ختم قيشا سيجنتشر إلى رصيد الولاء.`
+                        : `+${activeReceipt.order.loyaltyPendingStamps} GEESHA'S SIGNATURE stamp(s) added to your loyalty card.`
                       : lang === 'ar'
-                      ? `تُضاف +${activeReceipt.order.loyaltyPendingStamps} ختم كوب قيشا تلقائياً عند تأكيد تسليم الطلب.`
-                      : `+${activeReceipt.order.loyaltyPendingStamps} Signature Cup stamp(s) will be credited automatically when pickup is confirmed.`}
+                      ? `تُضاف +${activeReceipt.order.loyaltyPendingStamps} ختم قيشا سيجنتشر تلقائيًا عند تأكيد تسليم الطلب.`
+                      : `+${activeReceipt.order.loyaltyPendingStamps} GEESHA'S SIGNATURE stamp(s) will be credited automatically when pickup is confirmed.`}
                   </span>
                 </div>
               )}
@@ -988,15 +992,18 @@ export function OrderCartDrawer({
                         )}
 
                         <div className="mt-1.5 flex items-center flex-wrap gap-2.5">
-                          <div className="font-mono-num text-xs font-bold text-[#111113] inline-flex items-baseline gap-1.5">
+                          <div className="font-mono-num text-sm font-bold text-[#111113] inline-flex items-baseline gap-2">
                             {(item.originalUnitPrice ?? item.unitPrice) > item.unitPrice && (
-                              <bdi dir="ltr" className="text-[11px] font-medium text-[#71717A] line-through">
+                              <bdi
+                                dir="ltr"
+                                className="text-xs sm:text-sm font-bold text-red-600 line-through decoration-red-600 decoration-2"
+                              >
                                 {formatSar((item.originalUnitPrice ?? item.unitPrice) * item.quantity)}
                               </bdi>
                             )}
                             <span className="inline-flex items-center gap-1">
                               <bdi dir="ltr">{formatSar(item.unitPrice * item.quantity)}</bdi>
-                              <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
+                              <SaudiRiyalSymbol className="h-[0.92em] w-auto" />
                             </span>
                           </div>
 
@@ -1093,7 +1100,7 @@ export function OrderCartDrawer({
                   )}
                 </div>
 
-                {/* Loyalty Status & Free Signature Cup Redemption Box */}
+                {/* Loyalty Status & Free GEESHA'S SIGNATURE Redemption Box */}
                 {loyaltyMember ? (
                   <div className="space-y-2">
                     {canRedeemFreeSignatureCup ? (
@@ -1111,8 +1118,8 @@ export function OrderCartDrawer({
                           <div className="text-xs leading-relaxed">
                             <div className="font-bold">
                               {lang === 'ar'
-                                ? 'استخدم كوب قيشا المجاني في هذا الطلب'
-                                : 'Redeem 1 Free Signature Cup on this order'}
+                                ? 'استخدم قيشا سيجنتشر المجاني في هذا الطلب'
+                                : "Redeem 1 Free GEESHA'S SIGNATURE on this order"}
                             </div>
                             <div className={isRedeemingFreeCup ? 'text-emerald-100' : 'text-emerald-800'}>
                               {lang === 'ar'
@@ -1142,8 +1149,8 @@ export function OrderCartDrawer({
                         <Gift className="w-4 h-4 text-emerald-700 shrink-0" />
                         <span>
                           {lang === 'ar'
-                            ? 'لديك كوب قيشا مجاني متاح — أضف «كوب قيشا» للسلة لاستخدامه مجاناً.'
-                            : 'You have a free Signature Cup — add a Signature Cup to your bag to redeem it.'}
+                            ? 'لديك قيشا سيجنتشر مجاني متاح — أضف «قيشا سيجنتشر» للسلة لاستخدامه مجانًا.'
+                            : "You have a free GEESHA'S SIGNATURE — add GEESHA'S SIGNATURE to your bag to redeem it."}
                         </span>
                       </div>
                     ) : null}
@@ -1154,9 +1161,9 @@ export function OrderCartDrawer({
                         <span>
                           {lang === 'ar'
                             ? `تُضاف +${paidSignatureCupsInCart} ${
-                                paidSignatureCupsInCart === 1 ? 'ختم كوب قيشا' : 'أختام كوب قيشا'
-                              } تلقائياً عند تأكيد تسليم الطلب (${loyaltyMember.stamps}/5 حالياً).`
-                            : `+${paidSignatureCupsInCart} Signature Cup stamp(s) will be credited automatically when pickup is confirmed (${loyaltyMember.stamps}/5 now).`}
+                                paidSignatureCupsInCart === 1 ? 'ختم قيشا سيجنتشر' : 'أختام قيشا سيجنتشر'
+                              } تلقائيًا عند تأكيد تسليم الطلب (${loyaltyMember.stamps}/5 حاليًا).`
+                            : `+${paidSignatureCupsInCart} GEESHA'S SIGNATURE stamp(s) will be credited automatically when pickup is confirmed (${loyaltyMember.stamps}/5 now).`}
                         </span>
                       </div>
                     )}
@@ -1167,8 +1174,8 @@ export function OrderCartDrawer({
                       <Award className="w-4 h-4 text-[#111113] shrink-0 mt-0.5" />
                       <span className="text-[#3F3F46] leading-relaxed">
                         {lang === 'ar'
-                          ? 'للتسجيل في نظام الولاء (كل 5 أكواب قيشا، السادس مجاناً) يرجى تسجيل الدخول.'
-                          : 'Sign in to earn Signature Cup loyalty stamps (5 cups + 6th free).'}
+                          ? 'ولاء قيشا سيجنتشر · اشترِ 5 واحصل على السادس مجانًا — سجّل دخولك لحفظ الأختام.'
+                          : "GEESHA'S SIGNATURE Loyalty · Buy 5, Get the 6th FREE — sign in to earn stamps."}
                       </span>
                     </div>
                     <button
@@ -1231,7 +1238,7 @@ export function OrderCartDrawer({
                     <p className="text-[11px] text-[#71717A] mt-1">
                       {loyaltyMember
                         ? lang === 'ar'
-                          ? 'مرتبط تلقائياً بحساب الولاء الموثّق لاحتساب أختام كوب قيشا.'
+                          ? 'مرتبط تلقائيًا بحساب الولاء الموثّق لاحتساب أختام قيشا سيجنتشر.'
                           : 'Linked automatically to your verified loyalty account.'
                         : lang === 'ar'
                         ? 'رقم جوال سعودي (10 أرقام يبدأ بـ 05) للتواصل معك عند الحاجة.'
@@ -1319,7 +1326,11 @@ export function OrderCartDrawer({
 
               {estimatedLoyaltyDiscount > 0 && (
                 <div className="flex items-center justify-between gap-2 text-xs text-emerald-700 font-semibold">
-                  <span>{lang === 'ar' ? 'خصم كوب قيشا المجاني' : 'Free Signature Cup Reward'}</span>
+                  <span>
+                    {lang === 'ar'
+                      ? 'خصم قيشا سيجنتشر المجاني'
+                      : "Free GEESHA'S SIGNATURE Reward"}
+                  </span>
                   <span className="font-mono-num inline-flex items-center gap-1">
                     <bdi dir="ltr">-{formatSar(estimatedLoyaltyDiscount)}</bdi>
                     <SaudiRiyalSymbol className="h-[0.9em] w-auto" />
@@ -1347,9 +1358,12 @@ export function OrderCartDrawer({
                   <span aria-hidden="true">·</span>
                   <span>{lang === 'ar' ? 'الدفع عند الاستلام' : 'Pay at pickup'}</span>
                 </div>
-                <div className="font-mono-num text-xl font-bold text-[#111113] inline-flex items-baseline gap-2 shrink-0">
+                <div className="font-mono-num text-xl font-bold text-[#111113] inline-flex items-baseline gap-2.5 shrink-0">
                   {originalSubtotal > finalPayableTotal && (
-                    <bdi dir="ltr" className="text-sm font-semibold text-[#71717A] line-through">
+                    <bdi
+                      dir="ltr"
+                      className="text-base sm:text-lg font-bold text-red-600 line-through decoration-red-600 decoration-2"
+                    >
                       {formatSar(originalSubtotal)}
                     </bdi>
                   )}

@@ -9,9 +9,11 @@ export const DEFAULT_LAUNCH_DISCOUNT_PERCENT = 20;
 export const DEFAULT_KEPT_SIGNATURE_PRICE = 24;
 export const SIGNATURE_PRODUCT_ID = 'prod_signature';
 
+export const SIGNATURE_BILINGUAL_TITLE = "قيشا سيجنتشر | GEESHA'S SIGNATURE";
+
 export const LAUNCH_CAMPAIGN_LABEL = {
-  ar: 'سعر إطلاق خاص',
-  en: 'Special Launch Price',
+  ar: 'عرض الافتتاح | OPENING SPECIAL',
+  en: 'عرض الافتتاح | OPENING SPECIAL',
 } as const;
 
 export const KEPT_CAMPAIGN_TAGLINE = {
