@@ -99,6 +99,7 @@ import { AdminManualOrderModal } from './AdminManualOrderModal';
 import { AdminSalesSummary } from './AdminSalesSummary';
 import { AdminLoyaltyPanel } from './AdminLoyaltyPanel';
 import { AdminPromoPanel } from './AdminPromoPanel';
+import { ThermalReceiptPreviewModal } from './ThermalReceiptPreviewModal';
 import {
   formatCategoryName,
   formatDisplayName,
@@ -185,19 +186,25 @@ export function AdminDashboard({
   });
   const [autoPrintSaving, setAutoPrintSaving] = useState(false);
   const [pendingPrintOrders, setPendingPrintOrders] = useState<CustomerOrder[]>([]);
+  const [previewReceiptOrder, setPreviewReceiptOrder] = useState<CustomerOrder | null>(null);
   const seenOrderIdsRef = useRef<Set<string> | null>(null);
   const autoPrintedOrderIdsRef = useRef<Set<string>>(new Set());
   const autoPrintEnabledRef = useRef<boolean>(autoPrintEnabled);
+  const lastAutoPrintToggleAtRef = useRef<number>(0);
 
   useEffect(() => {
     autoPrintEnabledRef.current = autoPrintEnabled;
   }, [autoPrintEnabled]);
 
-  // Sync persisted auto-print setting from server when Admin settings load
+  // Sync persisted auto-print setting from server when Admin settings load (ignore stale poll within 2.5s of user toggle)
   useEffect(() => {
     if (settings?.autoPrintThermalReceipt !== undefined) {
+      if (Date.now() - lastAutoPrintToggleAtRef.current < 2500) {
+        return;
+      }
       const serverVal = settings.autoPrintThermalReceipt !== false;
       setAutoPrintEnabled(serverVal);
+      autoPrintEnabledRef.current = serverVal;
       try {
         window.localStorage.setItem('geesha_admin_autoprint_enabled', serverVal ? 'true' : 'false');
       } catch {
@@ -239,6 +246,7 @@ export function AdminDashboard({
 
   const handleToggleAutoPrint = useCallback(async () => {
     const next = !autoPrintEnabledRef.current;
+    lastAutoPrintToggleAtRef.current = Date.now();
     setAutoPrintEnabled(next);
     autoPrintEnabledRef.current = next;
     if (!next) {
@@ -251,7 +259,14 @@ export function AdminDashboard({
     }
     setAutoPrintSaving(true);
     try {
-      await updateAutoPrintSetting(next);
+      const confirmed = await updateAutoPrintSetting(next);
+      setAutoPrintEnabled(confirmed);
+      autoPrintEnabledRef.current = confirmed;
+      try {
+        window.localStorage.setItem('geesha_admin_autoprint_enabled', confirmed ? 'true' : 'false');
+      } catch {
+        // Ignore storage errors
+      }
     } catch {
       // Keep localStorage preference active even if network temporarily fails
     } finally {
@@ -1741,6 +1756,7 @@ export function AdminDashboard({
                 });
               }}
               onToggleAutoPrint={() => void handleToggleAutoPrint()}
+              onPreviewReceipt={(order) => setPreviewReceiptOrder(order)}
               onPrintReceipt={(order) => void handlePrintThermalOrder(order, false)}
               onDismissPendingPrint={(orderId) =>
                 setPendingPrintOrders((prev) => prev.filter((o) => o.id !== orderId))
@@ -1803,6 +1819,16 @@ export function AdminDashboard({
                     : `Manual order #${order.orderNumber} created${loyaltyNote}.`
                 );
               }}
+            />
+
+            <ThermalReceiptPreviewModal
+              order={previewReceiptOrder}
+              lang={lang}
+              settings={settings ?? publishedSettings ?? null}
+              onClose={() => setPreviewReceiptOrder(null)}
+              onPrinted={(orderId) =>
+                setPendingPrintOrders((prev) => prev.filter((o) => o.id !== orderId))
+              }
             />
           </>
         )}
@@ -2848,13 +2874,13 @@ export function AdminDashboard({
                   onClick={() => void handleToggleAutoPrint()}
                   className={`inline-flex items-center gap-2.5 px-4 py-2.5 rounded-xl border text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     autoPrintEnabled
-                      ? 'bg-[#111113] text-white border-[#111113]'
+                      ? 'bg-emerald-700 hover:bg-emerald-800 text-white border-emerald-700'
                       : 'bg-[#FAFAFA] text-[#5C5C62] border-[#E6E6E8] hover:border-[#111113] hover:text-[#111113]'
                   }`}
                 >
                   <span
                     className={`w-9 h-5 rounded-full relative transition-colors ${
-                      autoPrintEnabled ? 'bg-emerald-500' : 'bg-[#D4D4D8]'
+                      autoPrintEnabled ? 'bg-white/30' : 'bg-[#D4D4D8]'
                     }`}
                   >
                     <span
@@ -2866,11 +2892,11 @@ export function AdminDashboard({
                   <span>
                     {autoPrintEnabled
                       ? lang === 'ar'
-                        ? 'مفعّلة'
-                        : 'Enabled'
+                        ? 'طباعة تلقائية: مفعّلة'
+                        : 'Auto-Print: Enabled'
                       : lang === 'ar'
-                      ? 'متوقفة'
-                      : 'Disabled'}
+                      ? 'طباعة تلقائية: متوقفة'
+                      : 'Auto-Print: Disabled'}
                   </span>
                 </button>
               </div>

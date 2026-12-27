@@ -229,16 +229,35 @@ export function buildThermalReceiptHtml(
       font-family: 'IBM Plex Sans Arabic', 'Tahoma', 'Segoe UI', Arial, sans-serif;
       font-size: 12px;
       line-height: 1.4;
-      height: auto !important;
-      overflow: visible !important;
+      height: fit-content;
+      min-height: 0;
+      overflow: hidden;
     }
     .receipt {
       width: 72mm;
       max-width: 76mm;
       margin: 0 auto;
-      padding: 2.5mm 1.5mm 3mm;
+      padding: 2mm 1.5mm 2.5mm;
       page-break-after: avoid;
-      break-after: avoid;
+      break-after: avoid-page;
+    }
+    @media print {
+      html, body {
+        width: 80mm !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        height: auto !important;
+        min-height: 0 !important;
+        overflow: hidden !important;
+      }
+      .receipt {
+        width: 72mm !important;
+        max-width: 76mm !important;
+        margin: 0 auto !important;
+        padding: 2mm 1.5mm 2.5mm !important;
+        page-break-after: avoid !important;
+        break-after: avoid-page !important;
+      }
     }
     .center {
       text-align: center;

@@ -70,6 +70,7 @@ interface AdminOrdersPanelProps {
   busyOrderId: string | null;
   onToggleSound: () => void;
   onToggleAutoPrint?: () => void;
+  onPreviewReceipt?: (order: CustomerOrder) => void;
   onPrintReceipt?: (order: CustomerOrder) => void;
   onDismissPendingPrint?: (orderId: string) => void;
   onTestBell?: () => void;
@@ -121,6 +122,7 @@ export function AdminOrdersPanel({
   busyOrderId,
   onToggleSound,
   onToggleAutoPrint,
+  onPreviewReceipt,
   onPrintReceipt,
   onDismissPendingPrint,
   onTestBell,
@@ -254,6 +256,15 @@ export function AdminOrdersPanel({
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5">
+                  {onPreviewReceipt && (
+                    <button
+                      type="button"
+                      onClick={() => onPreviewReceipt(pending)}
+                      className="inline-flex items-center gap-1 px-3 py-2 bg-[#FAFAFA] hover:bg-[#F4F4F5] text-[#111113] border border-[#E6E6E8] text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+                    >
+                      <span>{lang === 'ar' ? 'معاينة' : 'Preview'}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => onPrintReceipt(pending)}
@@ -312,13 +323,19 @@ export function AdminOrdersPanel({
                 aria-checked={autoPrintEnabled}
                 disabled={autoPrintSaving}
                 onClick={onToggleAutoPrint}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer whitespace-nowrap ${
+                className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold rounded-lg border transition-colors cursor-pointer whitespace-nowrap ${
                   autoPrintEnabled
-                    ? 'bg-[#111113] text-white border-[#111113]'
+                    ? 'bg-emerald-700 hover:bg-emerald-800 text-white border-emerald-700'
                     : 'bg-white text-[#5C5C62] border-[#E6E6E8] hover:border-[#111113] hover:text-[#111113]'
                 }`}
               >
-                <Printer className="w-3.5 h-3.5" />
+                <span
+                  aria-hidden="true"
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    autoPrintEnabled ? 'bg-emerald-200' : 'bg-[#A1A1AA]'
+                  }`}
+                />
+                <Printer className="w-3.5 h-3.5 shrink-0" />
                 <span>
                   {autoPrintEnabled
                     ? lang === 'ar'
@@ -918,10 +935,12 @@ export function AdminOrdersPanel({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    {onPrintReceipt && (
+                    {(onPreviewReceipt || onPrintReceipt) && (
                       <button
                         type="button"
-                        onClick={() => onPrintReceipt(order)}
+                        onClick={() =>
+                          onPreviewReceipt ? onPreviewReceipt(order) : onPrintReceipt?.(order)
+                        }
                         className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#FAFAFA] hover:bg-[#111113] hover:text-white text-[#111113] border border-[#E6E6E8] hover:border-[#111113] text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
                       >
                         <Printer className="w-3.5 h-3.5" />
