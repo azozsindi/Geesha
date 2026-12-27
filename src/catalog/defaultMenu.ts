@@ -24,6 +24,7 @@ const IMG = {
   hibiscus: '/assets/menu/prod_drink_hibiscus.webp',
   icedTea: '/assets/menu/prod_drink_ice_tea.webp',
   mojito: '/assets/menu/prod_drink_mojito.webp',
+  karak: '/assets/menu/geesha-bite-karak-tea.webp',
   fries: '/assets/menu/prod_snack_fries.webp',
   lahoh: '/assets/menu/prod_snack_lahoh.webp',
   pancake: '/assets/menu/prod_snack_pancake.webp',
@@ -137,6 +138,8 @@ export const DEFAULT_PRODUCT_IMAGES: Record<string, string> = {
   prod_drink_hibiscus: IMG.hibiscus,
   prod_drink_ice_tea: IMG.icedTea,
   prod_drink_mojito: IMG.mojito,
+  prod_drink_karak: IMG.karak,
+  prod_my694ldr_b3ef8c34: IMG.karak,
   prod_snack_lahoh: IMG.lahoh,
   prod_snack_fries: IMG.fries,
   prod_snack_pancake: IMG.pancake,
@@ -237,6 +240,14 @@ export const PRODUCT_ALLERGENS_META: Record<string, { ar: string; en: string }> 
     ar: 'خالٍ من مسببات الحساسية الرئيسية · يحتوي على الكافيين ومكونات مشروب الطاقة',
     en: 'Free of major allergens · Contains caffeine & energy drink ingredients',
   },
+  prod_drink_karak: {
+    ar: 'الحليب ومشتقاته',
+    en: 'Milk & Dairy',
+  },
+  prod_my694ldr_b3ef8c34: {
+    ar: 'الحليب ومشتقاته',
+    en: 'Milk & Dairy',
+  },
   prod_special_cheesecake: {
     ar: 'البيض، الحليب ومشتقاته، القمح والجلوتين',
     en: 'Eggs, Milk & Dairy, Wheat & Gluten',
@@ -254,6 +265,44 @@ export const PRODUCT_ALLERGENS_META: Record<string, { ar: string; en: string }> 
     en: 'Milk & Dairy, Wheat & Gluten, Eggs',
   },
 };
+
+export function isKarakTeaProduct(
+  product?: Pick<MenuProduct, 'id' | 'nameAr' | 'nameEn'> | null
+): boolean {
+  if (!product) return false;
+  if (product.id === 'prod_drink_karak' || product.id === 'prod_my694ldr_b3ef8c34') {
+    return true;
+  }
+  const combined = `${product.nameAr || ''} ${product.nameEn || ''}`.trim();
+  if (!combined || /كركد|hibiscus/i.test(combined)) return false;
+  return /(?:شاي|شاهي)\s*كرك|\bkarak\b|(?:^|\s)كرك(?:$|\s)/i.test(combined);
+}
+
+export function resolveProductAllergens(
+  product?: Pick<MenuProduct, 'id' | 'nameAr' | 'nameEn'> | null
+): { ar: string; en: string } | undefined {
+  if (!product) return undefined;
+  if (PRODUCT_ALLERGENS_META[product.id]) {
+    return PRODUCT_ALLERGENS_META[product.id];
+  }
+  if (isKarakTeaProduct(product)) {
+    return PRODUCT_ALLERGENS_META.prod_drink_karak;
+  }
+  return undefined;
+}
+
+export function resolveProductImageAlt(
+  product: Pick<MenuProduct, 'id' | 'nameAr' | 'nameEn'>,
+  fallbackTitle: string,
+  lang: 'ar' | 'en'
+): string {
+  if (isKarakTeaProduct(product)) {
+    return lang === 'ar'
+      ? 'شاهي كرك عدني — قيشا بايتز'
+      : "Karak Tea (Shahi Karak) — Geesha's Bite";
+  }
+  return fallbackTitle;
+}
 
 export const SAUCE_ALLERGENS_META: Record<string, { ar: string; en: string }> = {
   mod_sauce_chocolate: {
@@ -533,6 +582,28 @@ export function buildDefaultProducts(ownerUid = 'system'): MenuProduct[] {
       needsNameReview: false,
       supportsModifiers: false,
       sortOrder: 3,
+      ownerUid,
+    },
+    {
+      id: 'prod_drink_karak',
+      categoryId: 'cat_drinks',
+      nameAr: 'شاي كرك',
+      nameEn: 'Karak Tea',
+      descriptionAr: 'شاي كرك عدني بالحليب وببهارات خاصة، يُحضّر طازجاً ويُقدّم ساخناً — 300 مل',
+      descriptionEn:
+        'Adeni karak tea with milk and special spices, freshly brewed and served hot — 300 ml',
+      price: 5,
+      largePrice: null,
+      volumeMl: 300,
+      volumeApprox: false,
+      imageUrl: IMG.karak,
+      isPlaceholderImage: false,
+      available: true,
+      visible: true,
+      isApproved: true,
+      needsNameReview: false,
+      supportsModifiers: false,
+      sortOrder: 4,
       ownerUid,
     },
 

@@ -129,8 +129,8 @@ function AppContent() {
 
     const description =
       lang === 'ar'
-        ? "فود ترك قيشا بايتز Geesha's Bite (geeshabite): قيشا سيجنتشر ومشروبات باردة ولقمتنا مع عرض الافتتاح خصم 20%. يومياً 4:30 عصراً – 6:30 صباحاً، اطلب إلكترونياً واستلم من الشباك."
-        : "Geesha's Bite (geeshabite) Food Truck: GEESHA'S SIGNATURE, chilled drinks & bites with 20% Opening Special. Daily 4:30 PM – 6:30 AM — order online for window pickup.";
+        ? "فود ترك قيشا بايتز Geesha's Bite (geeshabite): قيشا سيجنتشر، شاهي كرك عدني ومشروبات باردة ولقمتنا مع عرض الافتتاح خصم 20%. يومياً 4:30 عصراً – 6:30 صباحاً."
+        : "Geesha's Bite (geeshabite) Food Truck: GEESHA'S SIGNATURE, Adeni Karak Tea (Shahi Karak), chilled drinks & bites with 20% Opening Special. Daily 4:30 PM – 6:30 AM.";
 
     document.title = title;
     setMetaTag('meta[name="description"]', description);

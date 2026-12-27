@@ -93,6 +93,7 @@ interface MenuStore {
   signatureRebrandMigrated?: boolean;
   cupWordingCleanupMigrated?: boolean;
   socialLinksSeeded?: boolean;
+  karakTeaMigrated?: boolean;
 }
 
 interface AuthedRequest extends Request {
@@ -809,6 +810,7 @@ const LEGACY_PRODUCT_BASE64_HASHES = new Set<string>([
   'fd5c472535af5c00', // prod_snack_lahoh
   'b18861a96344d5c6', // prod_snack_pancake
   'e9f7b005b1429b73', // prod_special_cheesecake
+  '6e42986d13da1ce1', // prod_my694ldr_b3ef8c34 (Karak Tea)
 ]);
 
 const EXTERNAL_PRODUCT_WEBP_MAP: Record<string, string> = {
@@ -816,6 +818,8 @@ const EXTERNAL_PRODUCT_WEBP_MAP: Record<string, string> = {
   prod_drink_hibiscus: '/assets/menu/prod_drink_hibiscus.webp',
   prod_drink_ice_tea: '/assets/menu/prod_drink_ice_tea.webp',
   prod_drink_mojito: '/assets/menu/prod_drink_mojito.webp',
+  prod_drink_karak: '/assets/menu/geesha-bite-karak-tea.webp',
+  prod_my694ldr_b3ef8c34: '/assets/menu/geesha-bite-karak-tea.webp',
   prod_snack_fries: '/assets/menu/prod_snack_fries.webp',
   prod_snack_lahoh: '/assets/menu/prod_snack_lahoh.webp',
   prod_snack_pancake: '/assets/menu/prod_snack_pancake.webp',
@@ -1254,6 +1258,49 @@ function normalizeCatalogStore(store: MenuStore): boolean {
     changed = true;
   }
 
+  // One-time Karak Tea SEO & catalog polish migration:
+  // - Move Karak Tea from Daily Special to Beverages (cat_drinks)
+  // - Set bilingual marketing description (preserving existing price 5 SAR -> 4 SAR with 20% Opening Special)
+  // - Replace embedded base64 data URI with standalone descriptive WebP asset
+  if (!store.karakTeaMigrated) {
+    const isKarak = (p: MenuProduct): boolean => {
+      if (p.id === 'prod_my694ldr_b3ef8c34' || p.id === 'prod_drink_karak') return true;
+      const combined = `${p.nameAr || ''} ${p.nameEn || ''}`.trim();
+      if (!combined || /كركد|hibiscus/i.test(combined)) return false;
+      return /(?:شاي|شاهي)\s*كرك|\bkarak\b|(?:^|\s)كرك(?:$|\s)/i.test(combined);
+    };
+    const migrateKarakList = (list: MenuProduct[]) => {
+      for (const p of list) {
+        if (!isKarak(p)) continue;
+        p.categoryId = 'cat_drinks';
+        p.descriptionAr =
+          'شاي كرك عدني بالحليب وببهارات خاصة، يُحضّر طازجاً ويُقدّم ساخناً — 300 مل';
+        p.descriptionEn =
+          'Adeni karak tea with milk and special spices, freshly brewed and served hot — 300 ml';
+        if (!p.volumeMl) {
+          p.volumeMl = 300;
+        }
+        if (
+          !p.imageUrl ||
+          p.imageUrl.startsWith('data:image/') ||
+          p.isPlaceholderImage
+        ) {
+          p.imageUrl = '/assets/menu/geesha-bite-karak-tea.webp';
+          p.isPlaceholderImage = false;
+        }
+        if (p.sortOrder <= 3) {
+          p.sortOrder = 4;
+        }
+        p.updatedAt = new Date().toISOString();
+      }
+    };
+    migrateKarakList(store.products);
+    migrateKarakList(store.publishedProducts);
+    store.settings.publishedVersion = (store.settings.publishedVersion || 1) + 1;
+    store.karakTeaMigrated = true;
+    changed = true;
+  }
+
   return changed;
 }
 
@@ -1442,7 +1489,7 @@ export function createApiApp(): Express {
   });
 
   app.get('/sitemap.xml', (_req: Request, res: Response) => {
-    const today = new Date().toISOString().slice(0, 10);
+    const lastmod = new Date().toISOString().replace(/\.\d{3}Z$/, '+00:00');
     res
       .status(200)
       .type('application/xml; charset=utf-8')
@@ -1452,13 +1499,13 @@ export function createApiApp(): Express {
           `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
           `  <url>\n` +
           `    <loc>https://www.geeshabite.com/</loc>\n` +
-          `    <lastmod>${today}</lastmod>\n` +
+          `    <lastmod>${lastmod}</lastmod>\n` +
           `    <changefreq>daily</changefreq>\n` +
           `    <priority>1.0</priority>\n` +
           `  </url>\n` +
           `  <url>\n` +
           `    <loc>https://www.geeshabite.com/qr</loc>\n` +
-          `    <lastmod>${today}</lastmod>\n` +
+          `    <lastmod>${lastmod}</lastmod>\n` +
           `    <changefreq>daily</changefreq>\n` +
           `    <priority>0.8</priority>\n` +
           `  </url>\n` +

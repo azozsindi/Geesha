@@ -45,6 +45,8 @@ import {
   PRODUCT_ALLERGENS_META,
   SAUCE_ALLERGENS_META,
   SAUCE_INGREDIENTS_META,
+  resolveProductAllergens,
+  resolveProductImageAlt,
   resolveSignatureComboImage,
 } from '../catalog/defaultMenu';
 import {
@@ -863,10 +865,10 @@ export function CustomerMenuView({
             </button>
             {activeMenuCategories.map((cat) => {
               const isSelected = activeCategoryId === cat.id;
-              const cleanTabLabel =
-                cat.id === 'cat_signature'
-                  ? SIGNATURE_BILINGUAL_TITLE
-                  : formatTabLabel(lang === 'ar' ? cat.nameAr : cat.nameEn, lang);
+              const cleanTabLabel = formatTabLabel(
+                lang === 'ar' ? cat.nameAr : cat.nameEn,
+                lang
+              );
               return (
                 <button
                   key={cat.id}
@@ -1659,7 +1661,7 @@ export function CustomerMenuView({
                         lang,
                         product.id
                       );
-                      const allergen = PRODUCT_ALLERGENS_META[product.id];
+                      const allergen = resolveProductAllergens(product);
                       const hasDualSize =
                         product.price !== null &&
                         product.largePrice !== null &&
@@ -1696,7 +1698,7 @@ export function CustomerMenuView({
                           <div className="relative aspect-[4/5] w-full bg-[#EAE4DA] overflow-hidden shrink-0">
                             <ProductImage
                               src={photo.src}
-                              alt={title}
+                              alt={resolveProductImageAlt(product, title, lang)}
                               isPlaceholder={photo.isPlaceholder}
                               lang={lang}
                               priority={categoryIndex === 0 && productIdx === 0}

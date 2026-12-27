@@ -12,11 +12,12 @@ import type {
 import { t } from '../i18n/translations';
 import {
   DEFAULT_PRODUCT_IMAGES,
-  PRODUCT_ALLERGENS_META,
   SAUCE_ALLERGENS_META,
   SAUCE_INGREDIENTS_META,
   SIGNATURE_CHOICE_INGREDIENTS_META,
   resolveModifierImage,
+  resolveProductAllergens,
+  resolveProductImageAlt,
   resolveSignatureComboImage,
 } from '../catalog/defaultMenu';
 import { ProductImage } from './ProductImage';
@@ -144,7 +145,7 @@ export function ProductDetailModal({
   const catName = category
     ? formatCategoryName(lang === 'ar' ? category.nameAr : category.nameEn, lang)
     : '';
-  const allergen = PRODUCT_ALLERGENS_META[product.id];
+  const allergen = resolveProductAllergens(product);
   const hasDualSize =
     product.price !== null && product.largePrice !== null && product.largePrice !== undefined;
   const singlePortion = !hasDualSize ? formatProductPortion(product, lang) : '';
@@ -370,7 +371,7 @@ export function ProductDetailModal({
                 <ProductImage
                   key={resolvedVariantPhoto}
                   src={resolvedVariantPhoto}
-                  alt={productName}
+                  alt={resolveProductImageAlt(product, productName, lang)}
                   isPlaceholder={isPlaceholder && !resolvedVariantPhoto}
                   lang={lang}
                   priority

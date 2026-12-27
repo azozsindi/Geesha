@@ -23,6 +23,7 @@ const ASSET_WIDTHS: Record<string, number[]> = {
   '/assets/menu/prod_drink_hibiscus.webp': [428],
   '/assets/menu/prod_drink_ice_tea.webp': [428],
   '/assets/menu/prod_drink_mojito.webp': [428],
+  '/assets/menu/geesha-bite-karak-tea.webp': [480, 576],
   '/assets/menu/prod_special_cheesecake.webp': [428],
 };
 
