@@ -1221,7 +1221,10 @@ export function CustomerMenuView({
                                   )}
 
                                   {sauceAllergen && (
-                                    <div className="mt-2 flex items-start gap-1.5 text-xs text-[#27272A] leading-relaxed">
+                                    <div
+                                      data-nosnippet
+                                      className="mt-2 flex items-start gap-1.5 text-xs text-[#27272A] leading-relaxed"
+                                    >
                                       <AlertCircle className="w-3.5 h-3.5 text-[#111113] shrink-0 mt-0.5" />
                                       <span>
                                         <strong className="text-[#111113] font-semibold me-1">
@@ -1427,7 +1430,15 @@ export function CustomerMenuView({
                       <div className="md:col-span-5 relative aspect-[4/5] w-full bg-[#EAE4DA] overflow-hidden">
                         <ProductImage
                           src={activeCardPhotoSrc}
-                          alt={comboCaption ? `${sigTitle} — ${comboCaption}` : sigTitle}
+                          alt={
+                            lang === 'ar'
+                              ? `قيشا سيجنتشر | GEESHA'S SIGNATURE من فود ترك قيشا بايتز Geesha's Bite — ${
+                                  comboCaption || 'مشروب بارد 700 مل مع صحن مقرمش'
+                                }`
+                              : `GEESHA'S SIGNATURE | قيشا سيجنتشر by Geesha's Bite (geeshabite) Food Truck — ${
+                                  comboCaption || '700 ml chilled drink and crispy bowl'
+                                }`
+                          }
                           lang={lang}
                           priority={categoryIndex === 0}
                           sizesPreset="card"
@@ -1554,7 +1565,10 @@ export function CustomerMenuView({
                             </div>
 
                             {sigAllergen && (
-                              <div className="pt-1.5 flex items-start gap-1.5 text-xs sm:text-[13px] text-[#27272A] leading-relaxed">
+                              <div
+                                data-nosnippet
+                                className="pt-1.5 flex items-start gap-1.5 text-xs sm:text-[13px] text-[#27272A] leading-relaxed"
+                              >
                                 <AlertCircle className="w-4 h-4 text-[#111113] shrink-0 mt-0.5" />
                                 <span>
                                   <strong className="text-[#111113] font-semibold me-1">
@@ -1734,7 +1748,10 @@ export function CustomerMenuView({
                               )}
 
                               {allergen && (
-                                <div className="mt-2.5 flex items-start gap-1.5 text-xs sm:text-[13px] text-[#27272A] leading-relaxed">
+                                <div
+                                  data-nosnippet
+                                  className="mt-2.5 flex items-start gap-1.5 text-xs sm:text-[13px] text-[#27272A] leading-relaxed"
+                                >
                                   <AlertCircle className="w-4 h-4 text-[#111113] shrink-0 mt-0.5" />
                                   <span>
                                     <strong className="text-[#111113] font-semibold me-1">

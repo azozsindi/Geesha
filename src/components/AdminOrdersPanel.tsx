@@ -13,12 +13,14 @@ import {
   MessageCircle,
   Phone,
   Plus,
+  Printer,
   RefreshCw,
   ShoppingBag,
   Store,
   Trash2,
   Volume2,
   VolumeX,
+  X,
   XCircle,
 } from 'lucide-react';
 import type { CustomerOrder, Language, OrderStatus } from '../types/menu';
@@ -62,8 +64,14 @@ interface AdminOrdersPanelProps {
   errorMessage?: string | null;
   ephemeralStorage?: boolean;
   soundEnabled: boolean;
+  autoPrintEnabled?: boolean;
+  autoPrintSaving?: boolean;
+  pendingPrintOrders?: CustomerOrder[];
   busyOrderId: string | null;
   onToggleSound: () => void;
+  onToggleAutoPrint?: () => void;
+  onPrintReceipt?: (order: CustomerOrder) => void;
+  onDismissPendingPrint?: (orderId: string) => void;
   onTestBell?: () => void;
   onOpenSales?: () => void;
   onOpenManualOrder?: () => void;
@@ -107,8 +115,14 @@ export function AdminOrdersPanel({
   errorMessage = null,
   ephemeralStorage = false,
   soundEnabled,
+  autoPrintEnabled = true,
+  autoPrintSaving = false,
+  pendingPrintOrders = [],
   busyOrderId,
   onToggleSound,
+  onToggleAutoPrint,
+  onPrintReceipt,
+  onDismissPendingPrint,
   onTestBell,
   onOpenSales,
   onOpenManualOrder,
@@ -208,6 +222,63 @@ export function AdminOrdersPanel({
         </div>
       )}
 
+      {/* Browser-Blocked Auto-Print Alert Banner */}
+      {pendingPrintOrders.length > 0 && onPrintReceipt && (
+        <div
+          role="alert"
+          className="bg-amber-50 border-2 border-amber-500 rounded-xl p-4 space-y-2.5 shadow-sm"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+            <div className="text-xs sm:text-sm text-amber-950 leading-relaxed">
+              <div className="font-bold">
+                {lang === 'ar'
+                  ? 'المتصفح منع الطباعة التلقائية بدون تفاعل مباشر — اضغط لطباعة الفاتورة الحرارية الآن:'
+                  : 'Your browser blocked automatic printing without direct interaction — click to print the 80mm receipt now:'}
+              </div>
+            </div>
+          </div>
+          <div className="flex flex-col gap-2">
+            {pendingPrintOrders.map((pending) => (
+              <div
+                key={pending.id}
+                className="flex flex-wrap items-center justify-between gap-2 bg-white border border-amber-300 rounded-lg px-3 py-2"
+              >
+                <div className="text-xs sm:text-sm font-bold text-[#111113] flex items-center flex-wrap gap-2">
+                  <span className="font-mono-num px-2 py-0.5 rounded bg-[#111113] text-white">
+                    #{pending.orderNumber}
+                  </span>
+                  <span>{pending.customerName}</span>
+                  <span className="font-mono-num text-[#5C5C62]">
+                    {formatSar(pending.totalAmount)} {lang === 'ar' ? 'ر.س' : 'SAR'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onPrintReceipt(pending)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#111113] hover:bg-[#27272A] text-white text-xs font-bold rounded-lg transition-colors cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>{lang === 'ar' ? 'طباعة الفاتورة الآن' : 'Print Receipt Now'}</span>
+                  </button>
+                  {onDismissPendingPrint && (
+                    <button
+                      type="button"
+                      onClick={() => onDismissPendingPrint(pending.id)}
+                      aria-label={lang === 'ar' ? 'إغلاق التنبيه' : 'Dismiss'}
+                      className="p-2 text-[#71717A] hover:text-[#111113] rounded-lg hover:bg-[#F4F4F5] cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Header & Controls */}
       <div className="bg-white border border-[#E6E6E8] rounded-xl p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -231,6 +302,32 @@ export function AdminOrdersPanel({
               >
                 <Plus className="w-4 h-4" />
                 <span>{lang === 'ar' ? 'طلب يدوي جديد' : 'New Manual Order'}</span>
+              </button>
+            )}
+
+            {onToggleAutoPrint && (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={autoPrintEnabled}
+                disabled={autoPrintSaving}
+                onClick={onToggleAutoPrint}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer whitespace-nowrap ${
+                  autoPrintEnabled
+                    ? 'bg-[#111113] text-white border-[#111113]'
+                    : 'bg-white text-[#5C5C62] border-[#E6E6E8] hover:border-[#111113] hover:text-[#111113]'
+                }`}
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>
+                  {autoPrintEnabled
+                    ? lang === 'ar'
+                      ? 'طباعة تلقائية: مفعّلة'
+                      : 'Auto-Print: On'
+                    : lang === 'ar'
+                    ? 'طباعة تلقائية: متوقفة'
+                    : 'Auto-Print: Off'}
+                </span>
               </button>
             )}
 
@@ -820,17 +917,30 @@ export function AdminOrdersPanel({
                     )}
                   </div>
 
-                  {(order.status === 'completed' || order.status === 'cancelled') && (
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => void onDeleteOrder(order.id)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-[#71717A] hover:text-[#111113] hover:bg-[#F4F4F5] rounded-lg transition-colors cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>{lang === 'ar' ? 'حذف' : 'Delete'}</span>
-                    </button>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {onPrintReceipt && (
+                      <button
+                        type="button"
+                        onClick={() => onPrintReceipt(order)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#FAFAFA] hover:bg-[#111113] hover:text-white text-[#111113] border border-[#E6E6E8] hover:border-[#111113] text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        <span>{lang === 'ar' ? 'طباعة الفاتورة' : 'Print Receipt'}</span>
+                      </button>
+                    )}
+
+                    {(order.status === 'completed' || order.status === 'cancelled') && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => void onDeleteOrder(order.id)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-[#71717A] hover:text-[#111113] hover:bg-[#F4F4F5] rounded-lg transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>{lang === 'ar' ? 'حذف' : 'Delete'}</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               </article>
             );

@@ -98,33 +98,52 @@ function AppContent() {
   const [draftSettings, setDraftSettings] = useState<MenuSettings | null>(null);
   const [draftReady, setDraftReady] = useState(false);
 
-  // Keep HTML dir, lang, and browser tab title synchronized with active language & route
+  // Keep HTML dir, lang, title, and SEO meta tags synchronized with active language & route
   useEffect(() => {
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
     window.localStorage.setItem('qisha_lang', lang);
 
-    if (view === 'not-found') {
-      document.title =
-        lang === 'ar'
-          ? 'الصفحة غير موجودة (404) | قيشا بايتز'
-          : "Page Not Found (404) | Geesha's Bite";
-    } else if (view === 'admin') {
-      document.title =
-        lang === 'ar'
-          ? 'لوحة الإدارة | قيشا بايتز'
-          : "Admin Dashboard | Geesha's Bite";
-    } else if (view === 'cashier') {
-      document.title =
-        lang === 'ar'
-          ? 'شاشة الكاشير | قيشا بايتز'
-          : "Cashier Display | Geesha's Bite";
-    } else {
-      document.title =
-        lang === 'ar'
-          ? 'قيشا بايتز | منيو الفود ترك'
-          : "Geesha's Bite | Food Truck Menu";
-    }
+    const setMetaTag = (selector: string, content: string) => {
+      const el = document.querySelector<HTMLMetaElement>(selector);
+      if (el) el.content = content;
+    };
+
+    const isPublicMenu = view === 'menu' || view === 'qr';
+    const title =
+      view === 'not-found'
+        ? lang === 'ar'
+          ? "الصفحة غير موجودة (404) | قيشا بايتز Geesha's Bite"
+          : "Page Not Found (404) | Geesha's Bite (geeshabite)"
+        : view === 'admin'
+        ? lang === 'ar'
+          ? "لوحة الإدارة | قيشا بايتز Geesha's Bite"
+          : "Admin Dashboard | Geesha's Bite"
+        : view === 'cashier'
+        ? lang === 'ar'
+          ? "شاشة الكاشير | قيشا بايتز Geesha's Bite"
+          : "Cashier Display | Geesha's Bite"
+        : lang === 'ar'
+        ? "قيشا بايتز | Geesha's Bite (geeshabite) — فود ترك ومنيو قيشا سيجنتشر"
+        : "Geesha's Bite (geeshabite) | قيشا بايتز — Food Truck & GEESHA'S SIGNATURE Menu";
+
+    const description =
+      lang === 'ar'
+        ? "فود ترك قيشا بايتز Geesha's Bite (geeshabite): قيشا سيجنتشر ومشروبات باردة ولقمتنا مع عرض الافتتاح خصم 20%. يومياً 4:30 عصراً – 6:30 صباحاً، اطلب إلكترونياً واستلم من الشباك."
+        : "Geesha's Bite (geeshabite) Food Truck: GEESHA'S SIGNATURE, chilled drinks & bites with 20% Opening Special. Daily 4:30 PM – 6:30 AM — order online for window pickup.";
+
+    document.title = title;
+    setMetaTag('meta[name="description"]', description);
+    setMetaTag('meta[property="og:title"]', title);
+    setMetaTag('meta[property="og:description"]', description);
+    setMetaTag('meta[name="twitter:title"]', title);
+    setMetaTag('meta[name="twitter:description"]', description);
+    setMetaTag(
+      'meta[name="robots"]',
+      isPublicMenu
+        ? 'index, follow, max-image-preview:large, max-snippet:-1'
+        : 'noindex, nofollow'
+    );
   }, [lang, view]);
 
   // Keep browser history & clean URL path synced

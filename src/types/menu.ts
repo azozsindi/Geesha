@@ -152,6 +152,7 @@ export interface MenuSettings {
   instagramHandle?: string;
   tiktokHandle?: string;
   snapchatHandle?: string;
+  autoPrintThermalReceipt?: boolean;
   promoBoard?: PromoBoardConfig;
 }
 

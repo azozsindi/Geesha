@@ -1249,6 +1249,11 @@ function normalizeCatalogStore(store: MenuStore): boolean {
     changed = true;
   }
 
+  if (store.settings.autoPrintThermalReceipt === undefined) {
+    store.settings.autoPrintThermalReceipt = true;
+    changed = true;
+  }
+
   return changed;
 }
 
@@ -1414,6 +1419,51 @@ export function createApiApp(): Express {
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
     next();
+  });
+
+  // 0. SEO Crawl Endpoints (always return real text/plain & application/xml instead of 404/SPA HTML)
+  app.get('/robots.txt', (_req: Request, res: Response) => {
+    res
+      .status(200)
+      .type('text/plain; charset=utf-8')
+      .setHeader('Cache-Control', 'public, max-age=3600')
+      .send(
+        [
+          'User-agent: *',
+          'Allow: /',
+          'Disallow: /admin',
+          'Disallow: /cashier',
+          'Disallow: /api/',
+          '',
+          'Sitemap: https://www.geeshabite.com/sitemap.xml',
+          '',
+        ].join('\n')
+      );
+  });
+
+  app.get('/sitemap.xml', (_req: Request, res: Response) => {
+    const today = new Date().toISOString().slice(0, 10);
+    res
+      .status(200)
+      .type('application/xml; charset=utf-8')
+      .setHeader('Cache-Control', 'public, max-age=3600')
+      .send(
+        `<?xml version="1.0" encoding="UTF-8"?>\n` +
+          `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+          `  <url>\n` +
+          `    <loc>https://www.geeshabite.com/</loc>\n` +
+          `    <lastmod>${today}</lastmod>\n` +
+          `    <changefreq>daily</changefreq>\n` +
+          `    <priority>1.0</priority>\n` +
+          `  </url>\n` +
+          `  <url>\n` +
+          `    <loc>https://www.geeshabite.com/qr</loc>\n` +
+          `    <lastmod>${today}</lastmod>\n` +
+          `    <changefreq>daily</changefreq>\n` +
+          `    <priority>0.8</priority>\n` +
+          `  </url>\n` +
+          `</urlset>\n`
+      );
   });
 
   // 1. Public Published Menu
@@ -2246,6 +2296,28 @@ export function createApiApp(): Express {
         };
         await persistMenuStore(store);
         res.json({ ok: true, settings: store.settings });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  app.patch(
+    '/api/admin/settings/auto-print',
+    requireAdmin,
+    async (req: AuthedRequest, res: Response, next: NextFunction) => {
+      try {
+        const store = await loadMenuStore();
+        const adminId = req.adminUser?.username || 'admin';
+        const enabled = req.body?.enabled !== false;
+        store.settings = {
+          ...store.settings,
+          autoPrintThermalReceipt: enabled,
+          updatedBy: adminId,
+          updatedAt: new Date().toISOString(),
+        };
+        await persistMenuStore(store);
+        res.json({ ok: true, autoPrintThermalReceipt: enabled });
       } catch (err) {
         next(err);
       }

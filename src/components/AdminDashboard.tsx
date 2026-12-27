@@ -74,6 +74,7 @@ import {
   updateModifier,
   updateProduct,
   updateStoreContactSettings,
+  updateAutoPrintSetting,
 } from '../lib/menuService';
 import { useEscapeKey } from '../lib/useEscapeKey';
 import {
@@ -87,6 +88,7 @@ import {
   playAdminNewOrderBell,
   unlockAudioAlerts,
 } from '../lib/alertSound';
+import { printThermalReceipt } from '../lib/thermalReceiptPrint';
 import { ProductImage } from './ProductImage';
 import { BrandLogo } from './BrandLogo';
 import { QrStudioPanel } from './QrStudioPanel';
@@ -177,7 +179,32 @@ export function AdminDashboard({
     if (typeof window === 'undefined') return true;
     return window.localStorage.getItem('geesha_admin_sound_enabled') !== 'false';
   });
+  const [autoPrintEnabled, setAutoPrintEnabled] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    return window.localStorage.getItem('geesha_admin_autoprint_enabled') !== 'false';
+  });
+  const [autoPrintSaving, setAutoPrintSaving] = useState(false);
+  const [pendingPrintOrders, setPendingPrintOrders] = useState<CustomerOrder[]>([]);
   const seenOrderIdsRef = useRef<Set<string> | null>(null);
+  const autoPrintedOrderIdsRef = useRef<Set<string>>(new Set());
+  const autoPrintEnabledRef = useRef<boolean>(autoPrintEnabled);
+
+  useEffect(() => {
+    autoPrintEnabledRef.current = autoPrintEnabled;
+  }, [autoPrintEnabled]);
+
+  // Sync persisted auto-print setting from server when Admin settings load
+  useEffect(() => {
+    if (settings?.autoPrintThermalReceipt !== undefined) {
+      const serverVal = settings.autoPrintThermalReceipt !== false;
+      setAutoPrintEnabled(serverVal);
+      try {
+        window.localStorage.setItem('geesha_admin_autoprint_enabled', serverVal ? 'true' : 'false');
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }, [settings?.autoPrintThermalReceipt]);
 
   // Unlock browser Web Audio on first tap/click anywhere in Admin so new-order bell never fails
   useEffect(() => {
@@ -192,6 +219,46 @@ export function AdminDashboard({
     }
   }, [soundEnabled]);
 
+  const handlePrintThermalOrder = useCallback(
+    async (order: CustomerOrder, isAuto = false) => {
+      const outcome = await printThermalReceipt(order, {
+        lang,
+        settings: settings ?? publishedSettings ?? null,
+        auto: isAuto,
+      });
+      if (outcome.status === 'blocked') {
+        setPendingPrintOrders((prev) =>
+          prev.some((p) => p.id === order.id) ? prev : [order, ...prev]
+        );
+      } else {
+        setPendingPrintOrders((prev) => prev.filter((p) => p.id !== order.id));
+      }
+    },
+    [lang, publishedSettings, settings]
+  );
+
+  const handleToggleAutoPrint = useCallback(async () => {
+    const next = !autoPrintEnabledRef.current;
+    setAutoPrintEnabled(next);
+    autoPrintEnabledRef.current = next;
+    if (!next) {
+      setPendingPrintOrders([]);
+    }
+    try {
+      window.localStorage.setItem('geesha_admin_autoprint_enabled', next ? 'true' : 'false');
+    } catch {
+      // Ignore storage errors
+    }
+    setAutoPrintSaving(true);
+    try {
+      await updateAutoPrintSetting(next);
+    } catch {
+      // Keep localStorage preference active even if network temporarily fails
+    } finally {
+      setAutoPrintSaving(false);
+    }
+  }, []);
+
   const loadOrders = useCallback(
     async (silent = false) => {
       if (!user) return;
@@ -200,11 +267,21 @@ export function AdminDashboard({
         const data = await fetchAdminOrders();
         const incomingOrders = data.orders ?? [];
         if (seenOrderIdsRef.current !== null) {
-          const hasBrandNew = incomingOrders.some(
+          const brandNewOrders = incomingOrders.filter(
             (o) => o.status === 'new' && !seenOrderIdsRef.current!.has(o.id)
           );
-          if (hasBrandNew && soundEnabled) {
-            playAdminNewOrderBell();
+          if (brandNewOrders.length > 0) {
+            if (soundEnabled) {
+              playAdminNewOrderBell();
+            }
+            if (autoPrintEnabledRef.current) {
+              for (const freshOrder of brandNewOrders) {
+                if (!autoPrintedOrderIdsRef.current.has(freshOrder.id)) {
+                  autoPrintedOrderIdsRef.current.add(freshOrder.id);
+                  void handlePrintThermalOrder(freshOrder, true);
+                }
+              }
+            }
           }
         }
         seenOrderIdsRef.current = new Set(incomingOrders.map((o) => o.id));
@@ -224,7 +301,7 @@ export function AdminDashboard({
         if (!silent) setOrdersLoading(false);
       }
     },
-    [lang, soundEnabled, user]
+    [handlePrintThermalOrder, lang, soundEnabled, user]
   );
 
   useEffect(() => {
@@ -1651,6 +1728,9 @@ export function AdminDashboard({
               errorMessage={ordersError}
               ephemeralStorage={ephemeralStorage}
               soundEnabled={soundEnabled}
+              autoPrintEnabled={autoPrintEnabled}
+              autoPrintSaving={autoPrintSaving}
+              pendingPrintOrders={pendingPrintOrders}
               busyOrderId={busyOrderId}
               onToggleSound={() => {
                 unlockAudioAlerts();
@@ -1660,6 +1740,11 @@ export function AdminDashboard({
                   return next;
                 });
               }}
+              onToggleAutoPrint={() => void handleToggleAutoPrint()}
+              onPrintReceipt={(order) => void handlePrintThermalOrder(order, false)}
+              onDismissPendingPrint={(orderId) =>
+                setPendingPrintOrders((prev) => prev.filter((o) => o.id !== orderId))
+              }
               onTestBell={() => {
                 unlockAudioAlerts();
                 playAdminNewOrderBell();
@@ -1697,7 +1782,11 @@ export function AdminDashboard({
                 } else {
                   seenOrderIdsRef.current = new Set([order.id]);
                 }
+                autoPrintedOrderIdsRef.current.add(order.id);
                 setOrders((prev) => [order, ...prev.filter((o) => o.id !== order.id)]);
+                if (autoPrintEnabledRef.current) {
+                  void handlePrintThermalOrder(order, true);
+                }
                 const loyaltyNote = loyaltyMemberCreated
                   ? lang === 'ar'
                     ? ' · تم إنشاء عضو ولاء جديد تلقائياً'
@@ -2726,6 +2815,66 @@ export function AdminDashboard({
                 </button>
               </div>
             </form>
+
+            {/* 80mm Thermal Receipt Auto-Print Settings */}
+            <div className="bg-white border border-[#E6E6E8] rounded-xl p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="space-y-1 max-w-2xl">
+                  <div className="flex items-center gap-2">
+                    <Printer className="w-4 h-4 text-[#111113]" />
+                    <h3 className="text-sm font-bold text-[#111113]">
+                      {lang === 'ar'
+                        ? 'الطباعة التلقائية للفاتورة الحرارية (80 مم)'
+                        : 'Auto-Print 80mm Thermal Receipt'}
+                    </h3>
+                  </div>
+                  <p className="text-xs text-[#5C5C62] leading-relaxed">
+                    {lang === 'ar'
+                      ? 'عند التفعيل، تُطبع فاتورة الكاشير الحرارية بعرض 80 مم تلقائياً فور وصول أي طلب جديد (إلكتروني أو يدوي). وعند الإيقاف تتوقف الطباعة التلقائية تماماً ويبقى زر «طباعة الفاتورة» اليدوي متاحاً في بطاقة كل طلب.'
+                      : 'When enabled, an 80mm thermal receipt triggers automatically for every new online or manual cashier order. When disabled, automatic printing stops completely while the manual Print Receipt button remains available on every order card.'}
+                  </p>
+                  <p className="text-[11px] text-[#71717A] leading-relaxed">
+                    {lang === 'ar'
+                      ? 'ملاحظة: في متصفح Chrome على جهاز الكاشير، تشغيله بخيار --kiosk-printing يرسل الفاتورة مباشرة للطابعة الحرارية الافتراضية دون نافذة تأكيد. وإذا منع المتصفح الطباعة التلقائية لعدم وجود تفاعل، سيظهر تنبيه فوري مع زر طباعة داخل تبويب الطلبات.'
+                      : 'Note: Launching Chrome on the cashier PC with --kiosk-printing prints silently to the default 80mm thermal printer without a dialog. If a browser blocks background auto-print, an immediate Print Now alert banner appears in the Orders tab.'}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={autoPrintEnabled}
+                  disabled={autoPrintSaving}
+                  onClick={() => void handleToggleAutoPrint()}
+                  className={`inline-flex items-center gap-2.5 px-4 py-2.5 rounded-xl border text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    autoPrintEnabled
+                      ? 'bg-[#111113] text-white border-[#111113]'
+                      : 'bg-[#FAFAFA] text-[#5C5C62] border-[#E6E6E8] hover:border-[#111113] hover:text-[#111113]'
+                  }`}
+                >
+                  <span
+                    className={`w-9 h-5 rounded-full relative transition-colors ${
+                      autoPrintEnabled ? 'bg-emerald-500' : 'bg-[#D4D4D8]'
+                    }`}
+                  >
+                    <span
+                      className={`w-4 h-4 rounded-full bg-white shadow-sm absolute top-0.5 transition-all ${
+                        autoPrintEnabled ? 'end-0.5' : 'start-0.5'
+                      }`}
+                    />
+                  </span>
+                  <span>
+                    {autoPrintEnabled
+                      ? lang === 'ar'
+                        ? 'مفعّلة'
+                        : 'Enabled'
+                      : lang === 'ar'
+                      ? 'متوقفة'
+                      : 'Disabled'}
+                  </span>
+                </button>
+              </div>
+            </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               {/* Restore Last Published Version */}

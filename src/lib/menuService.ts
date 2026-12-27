@@ -394,6 +394,16 @@ export async function updateStoreContactSettings(
   triggerPublishedRefresh();
 }
 
+export async function updateAutoPrintSetting(enabled: boolean): Promise<boolean> {
+  const res = await adminFetch('/api/admin/settings/auto-print', {
+    method: 'PATCH',
+    body: JSON.stringify({ enabled }),
+  });
+  const data = (await res.json()) as { autoPrintThermalReceipt?: boolean };
+  triggerDraftRefresh();
+  return data.autoPrintThermalReceipt ?? enabled;
+}
+
 export async function updatePromoBoardSettings(
   promoBoard: NonNullable<MenuSettings['promoBoard']>
 ): Promise<NonNullable<MenuSettings['promoBoard']>> {

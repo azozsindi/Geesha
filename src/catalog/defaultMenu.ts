@@ -975,6 +975,7 @@ export function buildDefaultSettings(updatedBy = 'system'): MenuSettings {
     instagramHandle: 'geesha_bite',
     tiktokHandle: 'geesha.bite',
     snapchatHandle: '',
+    autoPrintThermalReceipt: true,
     promoBoard: buildDefaultPromoBoard(),
   };
 }
