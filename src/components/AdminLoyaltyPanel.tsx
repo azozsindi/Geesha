@@ -252,7 +252,7 @@ export function AdminLoyaltyPanel({ lang }: AdminLoyaltyPanelProps) {
 
           <div className="bg-emerald-50/70 border border-emerald-200 rounded-lg p-3">
             <div className="flex items-center justify-between text-[11px] text-emerald-800">
-              <span>{lang === 'ar' ? 'أكواب مجانية متاحة' : 'Free Cups Available'}</span>
+              <span>{lang === 'ar' ? 'المجاني المستحق حالياً' : 'Free Rewards Available'}</span>
               <Gift className="w-3.5 h-3.5" />
             </div>
             <div className="font-mono-num text-2xl font-bold text-emerald-800 mt-1">
@@ -262,7 +262,7 @@ export function AdminLoyaltyPanel({ lang }: AdminLoyaltyPanelProps) {
 
           <div className="bg-[#111113] text-white rounded-lg p-3">
             <div className="flex items-center justify-between text-[11px] text-white/75">
-              <span>{lang === 'ar' ? 'أكواب مجانية مستردّة' : 'Free Cups Redeemed'}</span>
+              <span>{lang === 'ar' ? 'المجاني المستبدَل' : 'Free Rewards Redeemed'}</span>
               <Award className="w-3.5 h-3.5" />
             </div>
             <div className="font-mono-num text-2xl font-bold mt-1">
@@ -370,7 +370,7 @@ export function AdminLoyaltyPanel({ lang }: AdminLoyaltyPanelProps) {
                     {lang === 'ar' ? 'المجاني المتاح' : 'Free Available'}
                   </th>
                   <th className="py-3 px-3 text-start font-semibold">
-                    {lang === 'ar' ? 'إجمالي الأكواب' : 'Lifetime Cups'}
+                    {lang === 'ar' ? 'إجمالي الأختام' : 'Lifetime Stamps'}
                   </th>
                   <th className="py-3 px-4 text-end font-semibold">
                     {lang === 'ar' ? 'آخر تحديث' : 'Last Activity'}

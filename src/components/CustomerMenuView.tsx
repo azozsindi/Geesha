@@ -863,10 +863,10 @@ export function CustomerMenuView({
             </button>
             {activeMenuCategories.map((cat) => {
               const isSelected = activeCategoryId === cat.id;
-              const cleanTabLabel = formatTabLabel(
-                lang === 'ar' ? cat.nameAr : cat.nameEn,
-                lang
-              );
+              const cleanTabLabel =
+                cat.id === 'cat_signature'
+                  ? SIGNATURE_BILINGUAL_TITLE
+                  : formatTabLabel(lang === 'ar' ? cat.nameAr : cat.nameEn, lang);
               return (
                 <button
                   key={cat.id}
@@ -1041,7 +1041,7 @@ export function CustomerMenuView({
                                   </bdi>
                                 )}
                                 <span className="text-[11px] font-semibold leading-none">
-                                  {lang === 'ar' ? 'كوب' : 'Cup'}
+                                  {lang === 'ar' ? 'ختم' : 'Stamp'}
                                 </span>
                               </div>
                             );
@@ -1308,7 +1308,7 @@ export function CustomerMenuView({
                                   })()
                                 ) : (
                                   <span className="text-[11px] text-[#71717A]">
-                                    {lang === 'ar' ? 'علبة صلصة' : 'Sauce Cup'}
+                                    {lang === 'ar' ? 'صلصة' : 'Sauce'}
                                   </span>
                                 )}
                               </div>
@@ -1484,7 +1484,6 @@ export function CustomerMenuView({
 
                           <div className="text-xs sm:text-sm font-medium text-[#111113] tabular-nums flex items-center flex-wrap gap-1.5">
                             <span className="inline-flex items-center gap-1">
-                              <span>{lang === 'ar' ? 'كوب' : 'Cup'}</span>
                               <bdi dir="ltr" className="font-mono-num">
                                 700
                               </bdi>
@@ -1571,7 +1570,7 @@ export function CustomerMenuView({
                         <div className="pt-3 border-t border-[#F0F0F2] flex flex-wrap items-center justify-between gap-2">
                           <span className="text-xs text-[#5C5C62] inline-flex items-center flex-wrap gap-1">
                             <span>
-                              {lang === 'ar' ? 'إضافة علبة صلصة (' : 'Extra sauce cup ('}
+                              {lang === 'ar' ? 'إضافة صلصة (' : 'Extra sauce ('}
                             </span>
                             <bdi dir="ltr" className="font-mono-num">
                               60
@@ -2191,6 +2190,15 @@ export function CustomerMenuView({
         }`}
       >
         <div className="font-bold text-sm text-[#111113]">{t(lang, 'brandFull')}</div>
+        <div className="inline-flex items-center justify-center flex-wrap gap-1.5 text-xs font-semibold text-[#111113]">
+          <Clock className="w-3.5 h-3.5 shrink-0 text-[#52525B]" />
+          <span>
+            {workingHoursText ||
+              (lang === 'ar'
+                ? 'يوميًا 4:30 عصرًا – 6:30 صباحًا'
+                : 'Daily 4:30 PM – 6:30 AM')}
+          </span>
+        </div>
         <div>
           {lang === 'ar'
             ? 'اطلب إلكترونياً واستلم من الشباك · جميع الأسعار بالريال السعودي'

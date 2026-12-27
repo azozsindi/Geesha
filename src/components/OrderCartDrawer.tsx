@@ -43,6 +43,7 @@ import {
 } from '../lib/formatters';
 import {
   LAUNCH_CAMPAIGN_LABEL,
+  SIGNATURE_BILINGUAL_TITLE,
   formatSar,
   getActiveLaunchDiscountPercent,
   roundSar,
@@ -722,7 +723,9 @@ export function OrderCartDrawer({
                           {line.quantity}×
                         </bdi>
                         <span>
-                          {formatDisplayName(lang === 'ar' ? line.nameAr : line.nameEn)}
+                          {line.itemId === 'prod_signature'
+                            ? SIGNATURE_BILINGUAL_TITLE
+                            : formatDisplayName(lang === 'ar' ? line.nameAr : line.nameEn)}
                         </span>
                         {line.size !== 'standard' && (
                           <span className="text-xs font-normal text-[#5C5C62]">
@@ -927,7 +930,9 @@ export function OrderCartDrawer({
                       <div className="flex-1 min-w-0">
                         <div className="text-sm font-bold text-[#111113] leading-snug flex items-baseline flex-wrap gap-1.5">
                           <span>
-                            {formatDisplayName(lang === 'ar' ? item.nameAr : item.nameEn)}
+                            {item.itemId === 'prod_signature'
+                              ? SIGNATURE_BILINGUAL_TITLE
+                              : formatDisplayName(lang === 'ar' ? item.nameAr : item.nameEn)}
                           </span>
                           {item.size !== 'standard' && (
                             <span className="text-xs font-medium text-[#5C5C62]">

@@ -49,6 +49,7 @@ import {
 } from '../lib/formatters';
 import {
   LAUNCH_CAMPAIGN_LABEL,
+  SIGNATURE_BILINGUAL_TITLE,
   SIGNATURE_PRODUCT_ID,
   formatSar,
   getActiveLaunchDiscountPercent,
@@ -661,7 +662,9 @@ export function AdminManualOrderModal({
                             : 'bg-[#FAFAFA] text-[#5C5C62] border border-[#E6E6E8] hover:border-[#111113] hover:text-[#111113]'
                         }`}
                       >
-                        {formatCategoryName(lang === 'ar' ? cat.nameAr : cat.nameEn, lang)}
+                        {cat.id === 'cat_signature'
+                          ? SIGNATURE_BILINGUAL_TITLE
+                          : formatCategoryName(lang === 'ar' ? cat.nameAr : cat.nameEn, lang)}
                       </button>
                     );
                   })}
@@ -695,9 +698,9 @@ export function AdminManualOrderModal({
                         product.imageUrl && !product.isPlaceholderImage
                           ? product.imageUrl
                           : DEFAULT_PRODUCT_IMAGES[product.id] || product.imageUrl;
-                      const displayName = formatDisplayName(
-                        lang === 'ar' ? product.nameAr : product.nameEn
-                      );
+                      const displayName = isSig
+                        ? SIGNATURE_BILINGUAL_TITLE
+                        : formatDisplayName(lang === 'ar' ? product.nameAr : product.nameEn);
                       const inCartQty = cart
                         .filter((c) => c.kind === 'product' && c.itemId === product.id)
                         .reduce((s, c) => s + c.quantity, 0);
@@ -1012,7 +1015,9 @@ export function AdminManualOrderModal({
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0 text-xs">
                               <div className="font-bold text-[#111113] leading-snug">
-                                {lang === 'ar' ? item.nameAr : item.nameEn}
+                                {item.itemId === SIGNATURE_PRODUCT_ID
+                                  ? SIGNATURE_BILINGUAL_TITLE
+                                  : formatDisplayName(lang === 'ar' ? item.nameAr : item.nameEn)}
                                 {item.size !== 'standard' && (
                                   <span className="font-medium text-[#5C5C62] ms-1">
                                     ({item.size === 'large' ? (lang === 'ar' ? 'كبير' : 'Large') : lang === 'ar' ? 'صغير' : 'Small'})
@@ -1176,8 +1181,8 @@ export function AdminManualOrderModal({
                                   </div>
                                   <div className="text-[11px] text-[#5C5C62] tabular-nums">
                                     {lang === 'ar'
-                                      ? `الأختام: ${loyaltyLookup.member.stamps} / ${loyaltyLookup.stampsRequired} · أكواب مجانية: ${loyaltyLookup.member.freeCupsAvailable}`
-                                      : `Stamps: ${loyaltyLookup.member.stamps}/${loyaltyLookup.stampsRequired} · Free Cups: ${loyaltyLookup.member.freeCupsAvailable}`}
+                                      ? `الأختام: ${loyaltyLookup.member.stamps} / ${loyaltyLookup.stampsRequired} · المجاني المستحق: ${loyaltyLookup.member.freeCupsAvailable}`
+                                      : `Stamps: ${loyaltyLookup.member.stamps}/${loyaltyLookup.stampsRequired} · Free Rewards: ${loyaltyLookup.member.freeCupsAvailable}`}
                                   </div>
                                 </div>
                               </div>

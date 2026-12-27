@@ -29,7 +29,11 @@ import {
   getRiyadhDayKey,
   normalizeCampaignLabel,
 } from '../lib/formatters';
-import { LAUNCH_CAMPAIGN_LABEL, formatSar } from '../lib/pricing';
+import {
+  LAUNCH_CAMPAIGN_LABEL,
+  SIGNATURE_BILINGUAL_TITLE,
+  formatSar,
+} from '../lib/pricing';
 
 function buildWhatsAppReadyHref(order: CustomerOrder, lang: Language): string | null {
   const digits = (order.customerPhone || '').replace(/\D/g, '');
@@ -505,10 +509,10 @@ export function AdminOrdersPanel({
                     </div>
 
                     <div className="text-end shrink-0">
-                      <div className="font-mono-num text-xl font-bold text-[#111113] inline-flex items-baseline gap-1.5">
+                      <div className="font-mono-num text-xl font-bold text-[#111113] inline-flex items-baseline gap-2">
                         {order.subtotalBeforeDiscount !== undefined &&
                           order.subtotalBeforeDiscount > order.totalAmount && (
-                            <span className="text-sm font-bold text-red-600 line-through decoration-red-600 decoration-2">
+                            <span className="text-base sm:text-lg font-bold text-red-600 line-through decoration-red-600 decoration-2">
                               {formatSar(order.subtotalBeforeDiscount)}
                             </span>
                           )}
@@ -612,7 +616,9 @@ export function AdminOrdersPanel({
                               <span className="font-mono-num text-xs font-bold me-1.5">
                                 {line.quantity}×
                               </span>
-                              {formatDisplayName(lang === 'ar' ? line.nameAr : line.nameEn)}
+                              {line.itemId === 'prod_signature'
+                                ? SIGNATURE_BILINGUAL_TITLE
+                                : formatDisplayName(lang === 'ar' ? line.nameAr : line.nameEn)}
                               {line.size !== 'standard' && (
                                 <span className="text-xs font-medium text-[#5C5C62] ms-1.5">
                                   (
@@ -682,16 +688,16 @@ export function AdminOrdersPanel({
                             )}
                           </div>
 
-                          <div className="font-mono-num text-xs font-bold text-[#111113] shrink-0 mt-0.5 inline-flex items-baseline gap-1.5">
+                          <div className="font-mono-num text-sm font-bold text-[#111113] shrink-0 mt-0.5 inline-flex items-baseline gap-2">
                             {line.originalLineTotal !== undefined &&
                               line.originalLineTotal > line.lineTotal && (
-                                <span className="text-xs font-bold text-red-600 line-through decoration-red-600 decoration-2">
+                                <span className="text-xs sm:text-sm font-bold text-red-600 line-through decoration-red-600 decoration-2">
                                   {formatSar(line.originalLineTotal)}
                                 </span>
                               )}
                             <span className="inline-flex items-center gap-1">
                               <span>{formatSar(line.lineTotal)}</span>
-                              <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
+                              <SaudiRiyalSymbol className="h-[0.9em] w-auto" />
                             </span>
                           </div>
                         </div>

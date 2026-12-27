@@ -91,6 +91,7 @@ interface MenuStore {
   launchPlanMigrated?: boolean;
   legacy15SlidesCleaned?: boolean;
   signatureRebrandMigrated?: boolean;
+  cupWordingCleanupMigrated?: boolean;
 }
 
 interface AuthedRequest extends Request {
@@ -1171,6 +1172,66 @@ function normalizeCatalogStore(store: MenuStore): boolean {
 
     store.settings.publishedVersion = (store.settings.publishedVersion || 1) + 1;
     store.signatureRebrandMigrated = true;
+    changed = true;
+  }
+
+  // One-time descriptive كوب / Cup wording cleanup across live categories, Signature description, and ticker
+  if (!store.cupWordingCleanupMigrated) {
+    const cleanCats = (list: MenuCategory[]) => {
+      for (const cat of list) {
+        if (cat.id === 'cat_signature') {
+          cat.subtitleAr = '700 مل + صحن من اختيارك';
+          cat.subtitleEn = '700 ml + Bowl of your choice';
+        } else if (cat.id === 'cat_toppings') {
+          if (cat.subtitleEn && /sauce\s+cups|per\s+cup/i.test(cat.subtitleEn)) {
+            cat.subtitleEn = 'Sauces (60 ml) — 3 SAR each';
+          }
+        }
+      }
+    };
+    const cleanProds = (list: MenuProduct[]) => {
+      for (const p of list) {
+        if (p.id === LOYALTY_SIGNATURE_PRODUCT_ID) {
+          p.descriptionAr =
+            '700 مل + صحن من اختيارك. المشروب: كركدية / موهيتو إنرجي / آيس تي (خوخ أو باشن فروت) — الصحن: بان كيك / لحوح / بطاطس.';
+          p.descriptionEn =
+            '700 ml + Bowl. Drink: Hibiscus / Energy Mojito / Iced Tea (Peach or Passion Fruit) — Bowl: Pancake / Lahoh / Fries.';
+        }
+      }
+    };
+    cleanCats(store.categories);
+    cleanCats(store.publishedCategories);
+    cleanProds(store.products);
+    cleanProds(store.publishedProducts);
+
+    const pb = store.settings.promoBoard;
+    if (pb) {
+      if (pb.tickerTextAr) {
+        pb.tickerTextAr = pb.tickerTextAr
+          .replace(
+            /اشترِ\s*5\s*أكواب\s*والسادس\s*مجان(?:اً|ًا|ا|ً)+/g,
+            'ولاء قيشا سيجنتشر · اشترِ 5 واحصل على السادس مجانًا'
+          )
+          .replace(/مجانًاً+/g, 'مجانًا')
+          .replace(/5\s*أكواب/g, '5');
+      }
+      if (pb.tickerTextEn) {
+        pb.tickerTextEn = pb.tickerTextEn
+          .replace(/Buy\s+5\s+Cups,\s*Get\s+the\s+6th\s+FREE/gi, "GEESHA'S SIGNATURE Loyalty · Buy 5, Get the 6th FREE")
+          .replace(/\b5\s+Cups\b/gi, '5');
+      }
+    }
+
+    store.settings.publishedVersion = (store.settings.publishedVersion || 1) + 1;
+    store.cupWordingCleanupMigrated = true;
+    changed = true;
+  }
+
+  if (store.settings.promoBoard?.tickerTextAr?.includes('مجانًاً')) {
+    store.settings.promoBoard.tickerTextAr = store.settings.promoBoard.tickerTextAr.replace(
+      /مجانًاً+/g,
+      'مجانًا'
+    );
     changed = true;
   }
 

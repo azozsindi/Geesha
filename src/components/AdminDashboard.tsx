@@ -103,6 +103,12 @@ import {
   formatFoodSizeLabel,
   formatProductPortion,
 } from '../lib/formatters';
+import {
+  SIGNATURE_BILINGUAL_TITLE,
+  SIGNATURE_PRODUCT_ID,
+  formatSar,
+  resolveItemPricing,
+} from '../lib/pricing';
 
 type AdminTab =
   | 'orders'
@@ -1879,11 +1885,15 @@ export function AdminDashboard({
                                   />
                                 </div>
                                 <div className="min-w-0">
-                                  <div className="font-semibold text-[#111113] truncate">
-                                    {formatDisplayName(lang === 'ar' ? prod.nameAr : prod.nameEn)}
+                                  <div className="font-semibold text-[#111113]">
+                                    {prod.id === SIGNATURE_PRODUCT_ID
+                                      ? SIGNATURE_BILINGUAL_TITLE
+                                      : formatDisplayName(lang === 'ar' ? prod.nameAr : prod.nameEn)}
                                   </div>
                                   <div className="text-xs text-[#71717A] truncate">
-                                    {formatDisplayName(lang === 'ar' ? prod.nameEn : prod.nameAr)}
+                                    {prod.id === SIGNATURE_PRODUCT_ID
+                                      ? formatProductPortion(prod, lang)
+                                      : formatDisplayName(lang === 'ar' ? prod.nameEn : prod.nameAr)}
                                     {prod.needsNameReview && (
                                       <span className="text-[#111113] font-medium ms-1.5">
                                         · {t(lang, 'fieldNeedsNameReview')}
@@ -1895,19 +1905,83 @@ export function AdminDashboard({
                             </td>
                             <td className="py-3 px-3 text-xs text-[#5C5C62] whitespace-nowrap">
                               {cat
-                                ? formatCategoryName(lang === 'ar' ? cat.nameAr : cat.nameEn, lang)
+                                ? cat.id === 'cat_signature'
+                                  ? SIGNATURE_BILINGUAL_TITLE
+                                  : formatCategoryName(lang === 'ar' ? cat.nameAr : cat.nameEn, lang)
                                 : '—'}
                             </td>
                             <td className="py-3 px-3 font-mono-num font-semibold text-[#111113] whitespace-nowrap">
                               {prod.price !== null ? (
-                                <span className="inline-flex items-center gap-1">
-                                  <span>
-                                    {prod.largePrice !== null && prod.largePrice !== undefined
-                                      ? `${prod.price} / ${prod.largePrice}`
-                                      : prod.price}
-                                  </span>
-                                  <SaudiRiyalSymbol className="h-[0.9em] w-auto text-[#5C5C62]" />
-                                </span>
+                                (() => {
+                                  const activePromoBoard =
+                                    settings?.promoBoard ?? publishedSettings?.promoBoard;
+                                  const smallPricing = resolveItemPricing(
+                                    prod.price,
+                                    activePromoBoard,
+                                    { isSignatureCup: prod.id === SIGNATURE_PRODUCT_ID }
+                                  );
+                                  const largePricing = hasDualSize
+                                    ? resolveItemPricing(prod.largePrice!, activePromoBoard, {
+                                        isSignatureCup: false,
+                                      })
+                                    : null;
+
+                                  if (largePricing) {
+                                    return (
+                                      <div className="inline-flex items-baseline flex-wrap gap-1.5">
+                                        <span className="inline-flex items-baseline gap-1">
+                                          {smallPricing.isDiscounted && (
+                                            <bdi
+                                              dir="ltr"
+                                              className="text-xs sm:text-sm font-bold text-red-600 line-through decoration-red-600 decoration-2"
+                                            >
+                                              {formatSar(smallPricing.originalPrice)}
+                                            </bdi>
+                                          )}
+                                          <bdi dir="ltr" className="text-sm font-bold text-[#111113]">
+                                            {formatSar(smallPricing.finalPrice)}
+                                          </bdi>
+                                        </span>
+                                        <span className="text-[#71717A]" aria-hidden="true">
+                                          /
+                                        </span>
+                                        <span className="inline-flex items-baseline gap-1">
+                                          {largePricing.isDiscounted && (
+                                            <bdi
+                                              dir="ltr"
+                                              className="text-xs sm:text-sm font-bold text-red-600 line-through decoration-red-600 decoration-2"
+                                            >
+                                              {formatSar(largePricing.originalPrice)}
+                                            </bdi>
+                                          )}
+                                          <bdi dir="ltr" className="text-sm font-bold text-[#111113]">
+                                            {formatSar(largePricing.finalPrice)}
+                                          </bdi>
+                                        </span>
+                                        <SaudiRiyalSymbol className="h-[0.9em] w-auto text-[#5C5C62]" />
+                                      </div>
+                                    );
+                                  }
+
+                                  return (
+                                    <span className="inline-flex items-baseline gap-1.5">
+                                      {smallPricing.isDiscounted && (
+                                        <bdi
+                                          dir="ltr"
+                                          className="text-xs sm:text-sm font-bold text-red-600 line-through decoration-red-600 decoration-2"
+                                        >
+                                          {formatSar(smallPricing.originalPrice)}
+                                        </bdi>
+                                      )}
+                                      <span className="inline-flex items-center gap-1">
+                                        <bdi dir="ltr" className="text-sm font-bold text-[#111113]">
+                                          {formatSar(smallPricing.finalPrice)}
+                                        </bdi>
+                                        <SaudiRiyalSymbol className="h-[0.9em] w-auto text-[#5C5C62]" />
+                                      </span>
+                                    </span>
+                                  );
+                                })()
                               ) : (
                                 t(lang, 'priceUnspecified')
                               )}
@@ -2276,10 +2350,28 @@ export function AdminDashboard({
                           <span aria-hidden="true">·</span>
                           <span className="font-mono-num font-semibold text-[#111113]">
                             {mod.price !== null ? (
-                              <span className="inline-flex items-center gap-1">
-                                <span>{mod.price}</span>
-                                <SaudiRiyalSymbol className="h-[0.95em] w-auto text-[#5C5C62]" />
-                              </span>
+                              (() => {
+                                const mp = resolveItemPricing(
+                                  mod.price,
+                                  settings?.promoBoard ?? publishedSettings?.promoBoard
+                                );
+                                return (
+                                  <span className="inline-flex items-baseline gap-1.5">
+                                    {mp.isDiscounted && (
+                                      <bdi
+                                        dir="ltr"
+                                        className="text-xs font-bold text-red-600 line-through decoration-red-600 decoration-2"
+                                      >
+                                        {formatSar(mp.originalPrice)}
+                                      </bdi>
+                                    )}
+                                    <span className="inline-flex items-center gap-1">
+                                      <bdi dir="ltr">{formatSar(mp.finalPrice)}</bdi>
+                                      <SaudiRiyalSymbol className="h-[0.95em] w-auto text-[#5C5C62]" />
+                                    </span>
+                                  </span>
+                                );
+                              })()
                             ) : (
                               t(lang, 'priceUnspecified')
                             )}

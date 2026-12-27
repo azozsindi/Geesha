@@ -721,7 +721,7 @@ export function ProductDetailModal({
             <div className="border-t border-[#F0F0F2] pt-4">
               <div className="flex items-center justify-between gap-2 mb-3">
                 <h3 className="text-sm font-bold text-[#111113]">
-                  {lang === 'ar' ? 'إضافة علب صلصات (اختياري)' : 'Add Extra Sauce Cups (Optional)'}
+                  {lang === 'ar' ? 'إضافة صلصات (اختياري)' : 'Add Extra Sauces (Optional)'}
                 </h3>
                 <span className="text-xs font-medium text-[#71717A] inline-flex items-baseline gap-1.5">
                   {defaultSaucePriceInfo.isDiscounted && (

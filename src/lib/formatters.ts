@@ -191,7 +191,7 @@ export function formatFoodSizeLabel(
  */
 export function formatProductPortion(product: MenuProduct, lang: Language): string {
   if (product.id === 'prod_signature') {
-    return lang === 'ar' ? 'كوب 700 مل + صحن' : '700 ml Cup + Bowl';
+    return lang === 'ar' ? '700 مل + صحن' : '700 ml + Bowl';
   }
   if (product.id === 'prod_special_cheesecake') {
     return lang === 'ar' ? 'قطعة (~180 جم)' : '1 slice (~180 g)';
@@ -260,14 +260,19 @@ export function formatMenuDescription(
     result = result.replace(/\(20\s*oz\s*\/\s*26\s*oz\)/gi, lang === 'ar' ? '(صغير / كبير)' : '(Small / Large)');
   }
 
-  // Clean colloquial Signature Cup "الكاسة 700 مل / الصحن 500 مل" and "الكوب:" -> "المشروب:"
+  // Clean colloquial Signature "الكاسة 700 مل / الصحن 500 مل" and remove "كوب" / "Cup" wording
   if (lang === 'ar') {
     result = result
-      .replace(/الكاسة\s*700\s*مل\s*[/·]\s*الصحن\s*500\s*مل/g, 'كوب 700 مل + صحن')
+      .replace(/الكاسة\s*700\s*مل\s*[/·]\s*الصحن\s*500\s*مل/g, '700 مل + صحن')
+      .replace(/كوب\s*700\s*مل\s*\+\s*صحن/g, '700 مل + صحن')
       .replace(/الكوب\s*:/g, 'المشروب:');
   } else {
     result = result
-      .replace(/700\s*ml\s*Cup\s*[/·]\s*500\s*ml\s*Bowl/gi, '700 ml Cup + Bowl')
+      .replace(/700\s*ml\s*Cup\s*[/·]\s*500\s*ml\s*Bowl/gi, '700 ml + Bowl')
+      .replace(/700\s*ml\s*Cup\s*\+\s*Bowl/gi, '700 ml + Bowl')
+      .replace(/Sauce\s+Cups\s*\(60\s*ml\)\s*[—–-]\s*3\s*SAR\s*per\s*cup/gi, 'Sauces (60 ml) — 3 SAR each')
+      .replace(/\bSauce\s+Cups\b/gi, 'Sauces')
+      .replace(/\bper\s+cup\b/gi, 'each')
       .replace(/Cup\s*:/g, 'Drink:');
   }
 

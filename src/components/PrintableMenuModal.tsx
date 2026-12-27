@@ -233,7 +233,7 @@ export function PrintableMenuModal({
                     قيشا سيجنتشر | GEESHA&apos;S SIGNATURE
                   </h2>
                   <p className="text-xs font-semibold text-[#5C5C62] tabular-nums">
-                    {lang === 'ar' ? 'كوب 700 مل + صحن' : '700 ml Cup + Bowl'}
+                    {lang === 'ar' ? '700 مل + صحن' : '700 ml + Bowl'}
                   </p>
                 </div>
                 {sigProduct.price !== null && (
