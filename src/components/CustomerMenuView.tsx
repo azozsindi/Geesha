@@ -23,7 +23,6 @@ import {
   ShieldAlert,
   ShieldCheck,
   ShoppingBag,
-  Volume2,
   X,
 } from 'lucide-react';
 import {
@@ -54,17 +53,11 @@ import {
 import {
   bindAutoAudioUnlock,
   hasUnlockedAudioGesture,
-  playCustomerTestChime,
   startCustomerReadyAlarm,
   stopCustomerReadyAlarm,
   unlockAudioAlerts,
 } from '../lib/alertSound';
-import {
-  getPushCapabilities,
-  requestNotificationPermissionIfNeeded,
-  showOrderReadyBrowserNotification,
-  subscribeOrderToPush,
-} from '../lib/pushClient';
+import { showOrderReadyBrowserNotification } from '../lib/pushClient';
 import { BrandLogo } from './BrandLogo';
 import { ProductImage } from './ProductImage';
 import { ProductDetailModal } from './ProductDetailModal';
@@ -251,18 +244,11 @@ export function CustomerMenuView({
   const [loyaltyMobileExpanded, setLoyaltyMobileExpanded] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [tickerDismissed, setTickerDismissed] = useState(false);
-  const [alertsActivated, setAlertsActivated] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return getPushCapabilities().permission === 'granted';
-  });
-  const [activatingAlerts, setActivatingAlerts] = useState(false);
-  const [alertFeedbackMsg, setAlertFeedbackMsg] = useState<string | null>(null);
   const alertedReadyOrderIdRef = useRef<string | null>(null);
   const lastObservedStatusRef = useRef<{ orderId: string; status: OrderStatus } | null>(null);
   const restoredOrderIdOnMountRef = useRef<string | null>(activeReceipt?.order.id ?? null);
   const restoredStatusOnMountRef = useRef<OrderStatus | null>(activeReceipt?.order.status ?? null);
   const initialMountSyncDoneRef = useRef<boolean>(!activeReceipt);
-  const alertFeedbackTimerRef = useRef<number | null>(null);
 
   // Defer preloading the compact combo WebPs until browser is idle so first paint stays instant on mobile
   useEffect(() => {
@@ -275,14 +261,6 @@ export function CustomerMenuView({
       });
     }, 1800);
     return () => window.clearTimeout(timer);
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (alertFeedbackTimerRef.current !== null) {
-        window.clearTimeout(alertFeedbackTimerRef.current);
-      }
-    };
   }, []);
 
   const headerRef = useRef<HTMLElement | null>(null);
@@ -306,38 +284,6 @@ export function CustomerMenuView({
     setCartDrawerMode('receipt');
     setCartOpen(true);
   }, [handleDismissReadyAlert]);
-
-  const handleEnableOrderAlerts = useCallback(async () => {
-    if (activatingAlerts) return;
-    // Play loud test chime + short vibration immediately inside the user click gesture
-    playCustomerTestChime();
-    setAlertsActivated(true);
-    setActivatingAlerts(true);
-    try {
-      const caps = getPushCapabilities();
-      if (caps.supported && caps.permission === 'default') {
-        await requestNotificationPermissionIfNeeded().catch(() => 'default' as const);
-      }
-      if (activeReceipt) {
-        await subscribeOrderToPush(activeReceipt.order.id, activeReceipt.trackingToken, {
-          promptPermission: false,
-        }).catch(() => 'error' as const);
-      }
-    } finally {
-      setActivatingAlerts(false);
-      setAlertFeedbackMsg(
-        lang === 'ar'
-          ? 'تم تفعيل التنبيه بنجاح — ستسمع هذا الصوت عند جاهزية طلبك'
-          : 'Alerts enabled — you will hear this chime when your order is ready'
-      );
-      if (alertFeedbackTimerRef.current !== null) {
-        window.clearTimeout(alertFeedbackTimerRef.current);
-      }
-      alertFeedbackTimerRef.current = window.setTimeout(() => {
-        setAlertFeedbackMsg(null);
-      }, 4500);
-    }
-  }, [activatingAlerts, activeReceipt, lang]);
 
   useBodyScrollLock(orderingEnabled && readyAlertOpen && Boolean(activeReceipt));
   useEscapeKey(orderingEnabled && readyAlertOpen && Boolean(activeReceipt), handleDismissReadyAlert);
@@ -1034,138 +980,49 @@ export function CustomerMenuView({
           />
         )}
 
-      {/* Persistent Active-Order Strip: Ready Pickup Banner OR Enable Alerts Bar */}
-      {orderingEnabled &&
-        activeReceipt &&
-        activeReceipt.order.status !== 'completed' &&
-        activeReceipt.order.status !== 'cancelled' && (
-          <div
-            className={`border-b transition-colors ${
-              activeReceipt.order.status === 'ready'
-                ? 'bg-emerald-600 text-white border-emerald-700'
-                : 'bg-[#111113] text-white border-[#27272A]'
-            }`}
-          >
-            <div className="max-w-5xl mx-auto px-3.5 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
-              {activeReceipt.order.status === 'ready' ? (
-                <>
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center shrink-0">
-                      <BellRing className="w-4 h-4 text-white animate-bounce" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-xs sm:text-sm font-extrabold leading-tight flex items-center flex-wrap gap-1.5">
-                        <span>
-                          {lang === 'ar'
-                            ? 'طلبك جاهز للاستلام 🎉'
-                            : 'Your Order is Ready! 🎉'}
-                        </span>
-                        <bdi
-                          dir="ltr"
-                          className="font-mono-num bg-white text-emerald-800 px-2 py-0.5 rounded-md text-xs font-extrabold"
-                        >
-                          #{activeReceipt.order.orderNumber}
-                        </bdi>
-                      </div>
-                      <p className="text-[11px] sm:text-xs text-emerald-50 truncate">
-                        {lang === 'ar'
-                          ? `تفضّل يا ${activeReceipt.order.customerName} إلى شباك الاستلام`
-                          : `${activeReceipt.order.customerName}, please head to the pickup window`}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      unlockAudioAlerts();
-                      setCartDrawerMode('receipt');
-                      setCartOpen(true);
-                    }}
-                    className="px-3.5 py-1.5 bg-white text-emerald-800 hover:bg-emerald-50 text-xs font-extrabold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+      {/* Persistent Ready Pickup Banner (shown automatically whenever order is ready) */}
+      {orderingEnabled && activeReceipt && activeReceipt.order.status === 'ready' && (
+        <div className="bg-emerald-600 text-white border-b border-emerald-700 transition-colors">
+          <div className="max-w-5xl mx-auto px-3.5 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center shrink-0">
+                <BellRing className="w-4 h-4 text-white animate-bounce" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-xs sm:text-sm font-extrabold leading-tight flex items-center flex-wrap gap-1.5">
+                  <span>
+                    {lang === 'ar'
+                      ? 'طلبك جاهز للاستلام 🎉'
+                      : 'Your Order is Ready! 🎉'}
+                  </span>
+                  <bdi
+                    dir="ltr"
+                    className="font-mono-num bg-white text-emerald-800 px-2 py-0.5 rounded-md text-xs font-extrabold"
                   >
-                    {lang === 'ar' ? 'عرض الإيصال' : 'View Receipt'}
-                  </button>
-                </>
-              ) : (
-                <>
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="w-7 h-7 rounded-full bg-white/10 flex items-center justify-center shrink-0">
-                      <BellRing className="w-3.5 h-3.5 text-emerald-400" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold leading-tight flex items-center flex-wrap gap-1.5">
-                        <span>
-                          {activeReceipt.order.status === 'preparing'
-                            ? lang === 'ar'
-                              ? 'طلبك قيد التحضير الآن'
-                              : 'Your order is being prepared'
-                            : lang === 'ar'
-                            ? 'تم استلام طلبك'
-                            : 'Order received'}
-                        </span>
-                        <bdi
-                          dir="ltr"
-                          className="font-mono-num bg-white/15 text-white px-1.5 py-0.5 rounded text-[11px] font-bold"
-                        >
-                          #{activeReceipt.order.orderNumber}
-                        </bdi>
-                      </div>
-                      <p className="text-[11px] text-white/75 leading-snug mt-0.5">
-                        {alertFeedbackMsg
-                          ? alertFeedbackMsg
-                          : alertsActivated
-                          ? lang === 'ar'
-                            ? 'التنبيه الصوتي مفعّل — سننبّهك بصوت واضح فور جاهزية طلبك'
-                            : 'Sound alert active — we will chime loudly when your order is ready'
-                          : lang === 'ar'
-                          ? 'اضغط «تفعيل التنبيه» لتجربة الصوت وتلقي تنبيه واضح فور جاهزية طلبك'
-                          : 'Tap "Enable Alerts" to test the chime and get notified when ready'}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      disabled={activatingAlerts}
-                      onClick={() => void handleEnableOrderAlerts()}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-extrabold rounded-lg transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60 ${
-                        alertsActivated
-                          ? 'bg-emerald-500 hover:bg-emerald-400 text-[#111113]'
-                          : 'bg-white hover:bg-[#F3F3F5] text-[#111113]'
-                      }`}
-                    >
-                      <Volume2 className="w-3.5 h-3.5 shrink-0" />
-                      <span>
-                        {activatingAlerts
-                          ? lang === 'ar'
-                            ? 'جارٍ التفعيل...'
-                            : 'Enabling...'
-                          : alertsActivated
-                          ? lang === 'ar'
-                            ? 'تجربة الصوت ✓'
-                            : 'Test Sound ✓'
-                          : lang === 'ar'
-                          ? 'تفعيل التنبيه'
-                          : 'Enable Alerts'}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        unlockAudioAlerts();
-                        setCartDrawerMode('receipt');
-                        setCartOpen(true);
-                      }}
-                      className="px-2.5 py-1.5 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
-                    >
-                      {lang === 'ar' ? 'الإيصال' : 'Receipt'}
-                    </button>
-                  </div>
-                </>
-              )}
+                    #{activeReceipt.order.orderNumber}
+                  </bdi>
+                </div>
+                <p className="text-[11px] sm:text-xs text-emerald-50 truncate">
+                  {lang === 'ar'
+                    ? `تفضّل يا ${activeReceipt.order.customerName} إلى شباك الاستلام`
+                    : `${activeReceipt.order.customerName}, please head to the pickup window`}
+                </p>
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                unlockAudioAlerts();
+                setCartDrawerMode('receipt');
+                setCartOpen(true);
+              }}
+              className="px-3.5 py-1.5 bg-white text-emerald-800 hover:bg-emerald-50 text-xs font-extrabold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              {lang === 'ar' ? 'عرض الإيصال' : 'View Receipt'}
+            </button>
           </div>
-        )}
+        </div>
+      )}
 
       {/* Menu Title Intro (non-sticky so sticky chrome stays slim and never clips product cards) */}
       <div className="bg-white border-b border-[#F0F0F2]">
@@ -2823,14 +2680,6 @@ export function CustomerMenuView({
               >
                 {lang === 'ar' ? 'إغلاق التنبيه · متجه للاستلام' : 'Close Alert · Heading to Pickup'}
               </button>
-              <button
-                type="button"
-                onClick={() => playCustomerTestChime()}
-                className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-emerald-100 hover:text-white pt-1 cursor-pointer"
-              >
-                <Volume2 className="w-3.5 h-3.5 shrink-0" />
-                <span>{lang === 'ar' ? 'إعادة تشغيل صوت التنبيه' : 'Replay Alert Sound'}</span>
-              </button>
             </div>
           </div>
         </div>
@@ -2885,8 +2734,6 @@ export function CustomerMenuView({
           promoBoard={promoBoard}
           activeReceipt={activeReceipt}
           initialViewMode={cartDrawerMode}
-          alertsActivated={alertsActivated}
-          onAlertsActivated={() => setAlertsActivated(true)}
           loyaltyMember={loyaltyMember}
           onLoyaltyMemberUpdated={setLoyaltyMember}
           onOpenLoyaltyAuth={() => {

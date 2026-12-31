@@ -11,10 +11,8 @@ import {
   Plus,
   Receipt,
   RefreshCw,
-  Share,
   ShoppingBag,
   Trash2,
-  Volume2,
   X,
 } from 'lucide-react';
 import type {
@@ -27,12 +25,11 @@ import type {
   SubmittedOrderReceipt,
 } from '../types/menu';
 import { fetchOrderTrackingStatus, submitCustomerOrder } from '../lib/orderService';
-import { playCustomerTestChime, unlockAudioAlerts } from '../lib/alertSound';
+import { unlockAudioAlerts } from '../lib/alertSound';
 import {
   getPushCapabilities,
   requestNotificationPermissionIfNeeded,
   subscribeOrderToPush,
-  type PushSubscribeOutcome,
 } from '../lib/pushClient';
 import { SaudiRiyalSymbol } from './SaudiRiyalSymbol';
 import { useBodyScrollLock } from '../lib/useBodyScrollLock';
@@ -59,8 +56,6 @@ interface OrderCartDrawerProps {
   promoBoard?: PromoBoardConfig | null;
   activeReceipt: SubmittedOrderReceipt | null;
   initialViewMode?: 'cart' | 'receipt';
-  alertsActivated?: boolean;
-  onAlertsActivated?: () => void;
   loyaltyMember?: LoyaltyMemberProfile | null;
   onLoyaltyMemberUpdated?: (member: LoyaltyMemberProfile) => void;
   onOpenLoyaltyAuth?: () => void;
@@ -127,8 +122,6 @@ export function OrderCartDrawer({
   promoBoard = null,
   activeReceipt,
   initialViewMode = 'cart',
-  alertsActivated = false,
-  onAlertsActivated,
   loyaltyMember = null,
   onLoyaltyMemberUpdated,
   onOpenLoyaltyAuth,
@@ -149,11 +142,10 @@ export function OrderCartDrawer({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [fieldError, setFieldError] = useState<'name' | 'phone' | 'general' | null>(null);
-  const [pushState, setPushState] = useState<PushSubscribeOutcome | 'idle' | 'subscribing'>('idle');
-  const [localAlertsTested, setLocalAlertsTested] = useState(false);
   const [viewMode, setViewMode] = useState<'cart' | 'receipt'>(initialViewMode);
   const [refreshingStatus, setRefreshingStatus] = useState(false);
 
+  const subscribedPushOrderIdRef = useRef<string | null>(null);
   const nameFieldRef = useRef<HTMLDivElement | null>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   const phoneFieldRef = useRef<HTMLDivElement | null>(null);
@@ -267,44 +259,26 @@ export function OrderCartDrawer({
     };
   }, [activeReceipt, onReceiptStatusUpdated, open, viewMode]);
 
-  // Auto-attach Web Push subscription if permission is already granted, or detect iOS install requirement
+  // Silently attach Web Push subscription in background whenever permission is already granted
   useEffect(() => {
     if (!activeReceipt) {
-      setPushState('idle');
+      subscribedPushOrderIdRef.current = null;
       return;
     }
     const status = activeReceipt.order.status;
     if (status === 'completed' || status === 'cancelled') return;
+    if (subscribedPushOrderIdRef.current === activeReceipt.order.id) return;
 
-    const caps = getPushCapabilities();
-    if (caps.needsHomeScreenForIOS) {
-      setPushState('ios-install-required');
-      return;
-    }
-    if (!caps.supported) {
-      setPushState('unsupported');
-      return;
-    }
-    if (caps.permission === 'denied') {
-      setPushState('denied');
-      return;
-    }
-    if (caps.permission === 'granted' && pushState !== 'subscribed') {
-      let active = true;
+    const currentCaps = getPushCapabilities();
+    if (currentCaps.supported && currentCaps.permission === 'granted') {
+      subscribedPushOrderIdRef.current = activeReceipt.order.id;
       void subscribeOrderToPush(activeReceipt.order.id, activeReceipt.trackingToken, {
         promptPermission: false,
-      }).then((outcome) => {
-        if (active) setPushState(outcome);
-      });
-      return () => {
-        active = false;
-      };
+      }).catch(() => {});
     }
-  }, [activeReceipt?.order.id, activeReceipt?.order.status, activeReceipt?.trackingToken, pushState]);
+  }, [activeReceipt?.order.id, activeReceipt?.order.status, activeReceipt?.trackingToken]);
 
   if (!open) return null;
-
-  const caps = getPushCapabilities();
 
   const formatSubmitError = (err: unknown): string => {
     const raw = err instanceof Error ? err.message : '';
@@ -443,36 +417,17 @@ export function OrderCartDrawer({
       setViewMode('receipt');
       onOrderSubmitted(receipt);
 
-      // Subscribe the newly created order to background Web Push notifications immediately
-      const outcome = await subscribeOrderToPush(receipt.order.id, receipt.trackingToken, {
+      // Silently subscribe the newly created order to background Web Push notifications
+      subscribedPushOrderIdRef.current = receipt.order.id;
+      void subscribeOrderToPush(receipt.order.id, receipt.trackingToken, {
         promptPermission: false,
-      });
-      setPushState(outcome);
+      }).catch(() => {});
     } catch (err) {
       setFieldError('general');
       setErrorMsg(formatSubmitError(err));
     } finally {
       setSubmitting(false);
     }
-  };
-
-  const handleEnableBackgroundPush = async () => {
-    if (!activeReceipt) return;
-    // Play loud test chime + short vibration immediately inside the user click gesture
-    playCustomerTestChime();
-    setLocalAlertsTested(true);
-    onAlertsActivated?.();
-
-    const currentCaps = getPushCapabilities();
-    if (!currentCaps.supported || currentCaps.needsHomeScreenForIOS || currentCaps.permission === 'denied') {
-      return;
-    }
-
-    setPushState('subscribing');
-    const outcome = await subscribeOrderToPush(activeReceipt.order.id, activeReceipt.trackingToken, {
-      promptPermission: true,
-    });
-    setPushState(outcome);
   };
 
   const handleManualStatusRefresh = async () => {
@@ -707,122 +662,6 @@ export function OrderCartDrawer({
                       </div>
                     )}
                   </div>
-
-                  {isWaiting && (
-                    <div className="space-y-2.5">
-                      {(() => {
-                        const isAlertReady =
-                          pushState === 'subscribed' || alertsActivated || localAlertsTested;
-                        return (
-                          <div
-                            className={`rounded-xl border px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                              isAlertReady
-                                ? 'border-emerald-200 bg-emerald-50/70'
-                                : 'border-[#111113]/20 bg-[#FAFAFA]'
-                            }`}
-                          >
-                            <div className="flex items-start gap-2.5 min-w-0">
-                              <BellRing
-                                className={`w-4 h-4 shrink-0 mt-0.5 ${
-                                  isAlertReady ? 'text-emerald-700' : 'text-[#111113]'
-                                }`}
-                              />
-                              <div className="text-xs leading-relaxed">
-                                <div
-                                  className={`font-bold ${
-                                    isAlertReady ? 'text-emerald-900' : 'text-[#111113]'
-                                  }`}
-                                >
-                                  {pushState === 'subscribed'
-                                    ? lang === 'ar'
-                                      ? 'التنبيه الصوتي وإشعارات المتصفح مفعّلة ✓'
-                                      : 'Sound & Browser Alerts Active ✓'
-                                    : isAlertReady
-                                    ? lang === 'ar'
-                                      ? 'التنبيه الصوتي مفعّل ✓'
-                                      : 'Sound Alert Active ✓'
-                                    : lang === 'ar'
-                                    ? 'فعّل التنبيه لتسمع صوت الجاهزية بوضوح'
-                                    : 'Enable alerts for a loud pickup chime'}
-                                </div>
-                                <div
-                                  className={
-                                    isAlertReady ? 'text-emerald-800' : 'text-[#5C5C62]'
-                                  }
-                                >
-                                  {pushState === 'subscribed'
-                                    ? lang === 'ar'
-                                      ? 'ستظهر نافذة كبيرة مع صوت واضح واهتزاز وإشعار متصفح فور جاهزية طلبك.'
-                                      : 'A prominent alert, loud chime, vibration, and browser notification will fire when ready.'
-                                    : pushState === 'ios-install-required'
-                                    ? lang === 'ar'
-                                      ? 'اضغط «تفعيل التنبيه» لفتح وتجربة الصوت الآن. لإشعارات الخلفية على آيفون، أضف الموقع للشاشة الرئيسية (مشاركة ← إضافة إلى الشاشة الرئيسية).'
-                                      : 'Tap "Enable Alerts" to unlock and test the loud chime now. For iPhone background push, Add to Home Screen.'
-                                    : pushState === 'denied'
-                                    ? lang === 'ar'
-                                      ? 'إذن إشعارات المتصفح محظور، لكن التنبيه الصوتي والنافذة الكبيرة داخل الموقع يعملان بوضوح عند إبقاء الصفحة مفتوحة.'
-                                      : 'Browser notifications are blocked, but the loud in-page chime & full-screen alert still work while this page is open.'
-                                    : lang === 'ar'
-                                    ? 'اضغط «تفعيل التنبيه» لتجربة الصوت القوي وطلب إذن إشعارات المتصفح فور جاهزية طلبك.'
-                                    : 'Tap "Enable Alerts" to test the loud chime and enable browser pickup notifications.'}
-                                </div>
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-                              {!isAlertReady ? (
-                                <button
-                                  type="button"
-                                  disabled={pushState === 'subscribing'}
-                                  onClick={() => void handleEnableBackgroundPush()}
-                                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#111113] hover:bg-[#27272A] disabled:opacity-60 text-white text-xs font-extrabold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                                >
-                                  <Volume2 className="w-3.5 h-3.5 shrink-0" />
-                                  <span>
-                                    {pushState === 'subscribing'
-                                      ? lang === 'ar'
-                                        ? 'جارٍ التفعيل...'
-                                        : 'Enabling...'
-                                      : lang === 'ar'
-                                      ? 'تفعيل التنبيه'
-                                      : 'Enable Alerts'}
-                                  </span>
-                                </button>
-                              ) : (
-                                <>
-                                  {pushState !== 'subscribed' &&
-                                    pushState !== 'ios-install-required' &&
-                                    pushState !== 'unsupported' &&
-                                    pushState !== 'denied' && (
-                                      <button
-                                        type="button"
-                                        disabled={pushState === 'subscribing'}
-                                        onClick={() => void handleEnableBackgroundPush()}
-                                        className="px-2.5 py-1.5 bg-[#111113] hover:bg-[#27272A] disabled:opacity-60 text-white text-[11px] font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                                      >
-                                        {lang === 'ar' ? 'تفعيل الإشعار' : 'Enable Push'}
-                                      </button>
-                                    )}
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      playCustomerTestChime();
-                                      setLocalAlertsTested(true);
-                                      onAlertsActivated?.();
-                                    }}
-                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-[#111113] hover:text-white text-[#111113] border border-emerald-300 hover:border-[#111113] text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                                  >
-                                    <Volume2 className="w-3.5 h-3.5 shrink-0" />
-                                    <span>{lang === 'ar' ? 'تجربة الصوت' : 'Test Sound'}</span>
-                                  </button>
-                                </>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })()}
-                    </div>
-                  )}
                 </div>
               );
             })()}
@@ -1455,38 +1294,6 @@ export function OrderCartDrawer({
                     className="w-full px-3.5 py-2 text-sm bg-[#FAFAFA] focus:bg-white border border-[#E6E6E8] focus:border-[#111113] rounded-lg focus:outline-none text-[#111113] resize-none"
                   />
                 </div>
-
-                {/* Clear Notification Permission Explanation */}
-                {caps.needsHomeScreenForIOS ? (
-                  <div className="rounded-xl border border-[#E6E6E8] bg-[#FAFAFA] px-3.5 py-2.5 flex items-start gap-2.5 text-[11px] text-[#3F3F46] leading-relaxed">
-                    <Share className="w-4 h-4 text-[#111113] shrink-0 mt-0.5" />
-                    <div>
-                      <span className="font-bold text-[#111113] me-1">
-                        {lang === 'ar' ? 'تلميح لمستخدمي آيفون:' : 'iPhone Tip:'}
-                      </span>{' '}
-                      {lang === 'ar'
-                        ? 'أضف الموقع للشاشة الرئيسية (مشاركة ← إضافة إلى الشاشة الرئيسية) لتصلك إشعارات جاهزية طلبك حتى بعد إغلاق سفاري.'
-                        : 'Add this menu to your Home Screen (Share → Add to Home Screen) to get pickup notifications even after closing Safari.'}
-                    </div>
-                  </div>
-                ) : caps.supported && caps.permission === 'default' ? (
-                  <div className="rounded-xl border border-[#E6E6E8] bg-[#FAFAFA] px-3.5 py-2.5 flex items-start gap-2.5 text-[11px] text-[#3F3F46] leading-relaxed">
-                    <BellRing className="w-4 h-4 text-[#111113] shrink-0 mt-0.5" />
-                    <div>
-                      <span className="font-bold text-[#111113]">
-                        {lang === 'ar'
-                          ? 'فعّل التنبيه عشان نعلمك إذا جهز طلبك'
-                          : "Allow alerts so we'll notify you when your order is ready"}
-                      </span>
-                      <span className="block text-[#5C5C62] mt-0.5">
-                        {lang === 'ar'
-                          ? 'بعد الضغط على «إرسال الطلب» اختر «سماح» للإشعارات ليصلك التنبيه حتى لو خرجت من المتصفح.'
-                          : 'After submitting, tap Allow on the notification prompt so alerts reach you even if you leave the browser.'}
-                      </span>
-                    </div>
-                  </div>
-                ) : null}
-
               </div>
             </div>
 
