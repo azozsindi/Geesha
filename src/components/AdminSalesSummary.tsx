@@ -1,17 +1,23 @@
 import { useMemo, useState } from 'react';
 import {
   Award,
+  Banknote,
   BarChart3,
   Check,
   Copy,
+  CreditCard,
+  History,
   Receipt,
   RefreshCw,
+  RotateCcw,
   ShoppingBag,
   TrendingUp,
+  XCircle,
 } from 'lucide-react';
 import type { CustomerOrder, Language } from '../types/menu';
 import { SaudiRiyalSymbol } from './SaudiRiyalSymbol';
 import { formatDisplayName, getRiyadhDayKey } from '../lib/formatters';
+import { getOrderRefundedAmount } from '../lib/orderReasons';
 
 type SalesPeriod = 'today' | 'yesterday' | 'week' | 'all';
 
@@ -20,6 +26,7 @@ interface AdminSalesSummaryProps {
   orders: CustomerOrder[];
   loading: boolean;
   onRefresh: () => void;
+  onOpenAuditLog?: () => void;
 }
 
 interface TopItemStat {
@@ -66,6 +73,7 @@ export function AdminSalesSummary({
   orders,
   loading,
   onRefresh,
+  onOpenAuditLog,
 }: AdminSalesSummaryProps) {
   const [period, setPeriod] = useState<SalesPeriod>('today');
   const [copied, setCopied] = useState(false);
@@ -82,6 +90,11 @@ export function AdminSalesSummary({
     let completedCount = 0;
     let activeCount = 0;
     let cancelledCount = 0;
+    let cancelledTotalAmount = 0;
+    let refundsCount = 0;
+    let refundedTotalAmount = 0;
+    let refundedCashAmount = 0;
+    let refundedCardAmount = 0;
     let totalItemsSold = 0;
     let extraSaucesSold = 0;
     let cashierCompletedCount = 0;
@@ -90,27 +103,73 @@ export function AdminSalesSummary({
 
     const itemMap = new Map<string, TopItemStat>();
 
+    // Collect all refund operations whose timestamp falls inside the selected period
+    for (const order of orders) {
+      if (Array.isArray(order.refunds) && order.refunds.length > 0) {
+        for (const refund of order.refunds) {
+          if (!isOrderInPeriod(refund.refundedAt, period)) continue;
+          const amt = Math.max(0, Number(refund.amount) || 0);
+          if (amt <= 0) continue;
+          refundsCount += 1;
+          refundedTotalAmount = Number((refundedTotalAmount + amt).toFixed(2));
+          if (refund.method === 'cash') {
+            refundedCashAmount = Number((refundedCashAmount + amt).toFixed(2));
+          } else if (refund.method === 'card') {
+            refundedCardAmount = Number((refundedCardAmount + amt).toFixed(2));
+          }
+        }
+      } else if (
+        typeof order.refundedAmount === 'number' &&
+        order.refundedAmount > 0 &&
+        isOrderInPeriod(order.createdAt, period)
+      ) {
+        const amt = Number(order.refundedAmount.toFixed(2));
+        refundsCount += 1;
+        refundedTotalAmount = Number((refundedTotalAmount + amt).toFixed(2));
+      }
+    }
+
     for (const order of periodOrders) {
       if (order.status === 'cancelled') {
         cancelledCount += 1;
+        cancelledTotalAmount = Number((cancelledTotalAmount + (Number(order.totalAmount) || 0)).toFixed(2));
         continue;
       }
 
-      totalRevenue += order.totalAmount;
+      const orderRefunded = Math.min(order.totalAmount, getOrderRefundedAmount(order));
+      const netOrderAmount = Math.max(0, Number((order.totalAmount - orderRefunded).toFixed(2)));
+
+      totalRevenue = Number((totalRevenue + netOrderAmount).toFixed(2));
       if (order.status !== 'completed') {
         activeCount += 1;
-        pendingRevenue += order.totalAmount;
+        pendingRevenue = Number((pendingRevenue + netOrderAmount).toFixed(2));
         continue;
       }
 
       completedCount += 1;
-      completedRevenue += order.totalAmount;
+      completedRevenue = Number((completedRevenue + netOrderAmount).toFixed(2));
       if (order.orderSource === 'cashier') {
         cashierCompletedCount += 1;
+        let cashRefundOnOrder = 0;
+        let cardRefundOnOrder = 0;
+        if (Array.isArray(order.refunds) && order.refunds.length > 0) {
+          for (const refund of order.refunds) {
+            if (refund.method === 'cash') cashRefundOnOrder += Number(refund.amount) || 0;
+            else if (refund.method === 'card') cardRefundOnOrder += Number(refund.amount) || 0;
+          }
+        }
         if (order.paymentMethod === 'cash') {
-          cashierCashRevenue = Number((cashierCashRevenue + order.totalAmount).toFixed(2));
+          const netCash = Math.max(0, order.totalAmount - cashRefundOnOrder - (cardRefundOnOrder > 0 ? 0 : orderRefunded - cashRefundOnOrder));
+          cashierCashRevenue = Number((cashierCashRevenue + netCash).toFixed(2));
+          if (cardRefundOnOrder > 0) {
+            cashierCardRevenue = Math.max(0, Number((cashierCardRevenue - cardRefundOnOrder).toFixed(2)));
+          }
         } else if (order.paymentMethod === 'card') {
-          cashierCardRevenue = Number((cashierCardRevenue + order.totalAmount).toFixed(2));
+          const netCard = Math.max(0, order.totalAmount - cardRefundOnOrder - (cashRefundOnOrder > 0 ? 0 : orderRefunded - cardRefundOnOrder));
+          cashierCardRevenue = Number((cashierCardRevenue + netCard).toFixed(2));
+          if (cashRefundOnOrder > 0) {
+            cashierCashRevenue = Math.max(0, Number((cashierCashRevenue - cashRefundOnOrder).toFixed(2)));
+          }
         }
       }
 
@@ -226,6 +285,11 @@ export function AdminSalesSummary({
       completedCount,
       activeCount,
       cancelledCount,
+      cancelledTotalAmount,
+      refundsCount,
+      refundedTotalAmount,
+      refundedCashAmount,
+      refundedCardAmount,
       cashierCompletedCount,
       cashierCashRevenue,
       cashierCardRevenue,
@@ -234,7 +298,7 @@ export function AdminSalesSummary({
       avgOrderValue,
       topItems,
     };
-  }, [periodOrders]);
+  }, [orders, period, periodOrders]);
 
   const periodOptions: { id: SalesPeriod; labelAr: string; labelEn: string }[] = [
     { id: 'today', labelAr: 'اليوم', labelEn: 'Today' },
@@ -266,16 +330,19 @@ export function AdminSalesSummary({
         ? [
             `تقفيل مبيعات قيشا بايتز (${activePeriodLabel} · ${todayFormatted})`,
             `────────────────────`,
-            `المبيعات المُسلّمة فعلياً: ${formatMoney(stats.completedRevenue)} ر.س`,
+            `صافي المبيعات المُسلّمة: ${formatMoney(stats.completedRevenue)} ر.س`,
             stats.pendingRevenue > 0
               ? `طلبات نشطة/جاهزة غير مسلّمة بعد: ${formatMoney(stats.pendingRevenue)} ر.س`
               : '',
-            `الطلبات: ${stats.validOrderCount} (مُسلّم: ${stats.completedCount} · نشط: ${stats.activeCount} · ملغي: ${stats.cancelledCount})`,
+            `الطلبات الصالحة: ${stats.validOrderCount} (مُسلّم: ${stats.completedCount} · نشط: ${stats.activeCount})`,
             stats.cashierCompletedCount > 0
-              ? `طلبات الكاشير المُسلّمة: ${stats.cashierCompletedCount} (شبكة: ${formatMoney(stats.cashierCardRevenue)} ر.س · كاش: ${formatMoney(stats.cashierCashRevenue)} ر.س)`
+              ? `طلبات الكاشير المُسلّمة (صافي): ${stats.cashierCompletedCount} (شبكة: ${formatMoney(stats.cashierCardRevenue)} ر.س · كاش: ${formatMoney(stats.cashierCashRevenue)} ر.س)`
               : '',
             `متوسط الطلب المُسلّم: ${formatMoney(stats.avgOrderValue)} ر.س`,
             `إجمالي الوحدات المباعة (شامل الصوصات الإضافية): ${stats.totalItemsSold}`,
+            `────────────────────`,
+            `الطلبات الملغية (مستبعدة من المبيعات): ${stats.cancelledCount} طلب · بقيمة ${formatMoney(stats.cancelledTotalAmount)} ر.س`,
+            `المبالغ المسترجعة (مستبعدة من المبيعات): ${formatMoney(stats.refundedTotalAmount)} ر.س (${stats.refundsCount} عملية · كاش: ${formatMoney(stats.refundedCashAmount)} ر.س · شبكة: ${formatMoney(stats.refundedCardAmount)} ر.س)`,
             topLines ? `\nالأكثر مبيعاً:\n${topLines}` : '',
           ]
             .filter(Boolean)
@@ -283,16 +350,19 @@ export function AdminSalesSummary({
         : [
             `Geesha's Bite Sales Summary (${activePeriodLabel} · ${todayFormatted})`,
             `────────────────────`,
-            `Delivered Revenue: ${formatMoney(stats.completedRevenue)} SAR`,
+            `Net Delivered Revenue: ${formatMoney(stats.completedRevenue)} SAR`,
             stats.pendingRevenue > 0
               ? `Pending / Undelivered Orders: ${formatMoney(stats.pendingRevenue)} SAR`
               : '',
-            `Orders: ${stats.validOrderCount} (Delivered: ${stats.completedCount} · Active: ${stats.activeCount} · Cancelled: ${stats.cancelledCount})`,
+            `Valid Orders: ${stats.validOrderCount} (Delivered: ${stats.completedCount} · Active: ${stats.activeCount})`,
             stats.cashierCompletedCount > 0
-              ? `Delivered Cashier Orders: ${stats.cashierCompletedCount} (Card: ${formatMoney(stats.cashierCardRevenue)} SAR · Cash: ${formatMoney(stats.cashierCashRevenue)} SAR)`
+              ? `Delivered Cashier Orders (Net): ${stats.cashierCompletedCount} (Card: ${formatMoney(stats.cashierCardRevenue)} SAR · Cash: ${formatMoney(stats.cashierCashRevenue)} SAR)`
               : '',
             `Avg Delivered Order: ${formatMoney(stats.avgOrderValue)} SAR`,
             `Total Units Sold (incl. extra sauces): ${stats.totalItemsSold}`,
+            `────────────────────`,
+            `Cancelled Orders (Excluded): ${stats.cancelledCount} · Total Value: ${formatMoney(stats.cancelledTotalAmount)} SAR`,
+            `Refunded Amounts (Excluded): ${formatMoney(stats.refundedTotalAmount)} SAR (${stats.refundsCount} refunds · Cash: ${formatMoney(stats.refundedCashAmount)} SAR · Card: ${formatMoney(stats.refundedCardAmount)} SAR)`,
             topLines ? `\nTop Selling Items:\n${topLines}` : '',
           ]
             .filter(Boolean)
@@ -323,8 +393,8 @@ export function AdminSalesSummary({
             </h2>
             <p className="text-xs text-[#5C5C62] mt-0.5">
               {lang === 'ar'
-                ? 'إحصائية فورية لإجمالي المبيعات، الطلبات المكتملة، وأكثر الأصناف مبيعاً (تستبعد الطلبات الملغية تلقائياً).'
-                : 'Live revenue, order volume, and bestselling items (cancelled orders are automatically excluded).'}
+                ? 'إحصائية فورية لصافي المبيعات والطلبات المكتملة (الطلبات الملغية والمبالغ المسترجعة مستبعدة من المبيعات وتظهر منفصلة بالأسفل).'
+                : 'Live net revenue and order volume (cancelled orders and refunded amounts are excluded from sales and shown separately below).'}
             </p>
           </div>
 
@@ -385,8 +455,8 @@ export function AdminSalesSummary({
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-white/75">
               {lang === 'ar'
-                ? `المبيعات المُسلّمة (${activePeriodLabel})`
-                : `Delivered Revenue (${activePeriodLabel})`}
+                ? `صافي المبيعات المُسلّمة (${activePeriodLabel})`
+                : `Net Delivered Revenue (${activePeriodLabel})`}
             </span>
             <TrendingUp className="w-4 h-4 text-white/70 shrink-0" />
           </div>
@@ -394,22 +464,22 @@ export function AdminSalesSummary({
             <span>{formatMoney(stats.completedRevenue)}</span>
             <SaudiRiyalSymbol className="h-[0.72em] w-auto text-white/80" />
           </div>
-          <div className="text-[11px] text-white/70 tabular-nums inline-flex items-center flex-wrap gap-1">
+          <div className="text-[11px] text-white/70 tabular-nums space-y-0.5">
             {stats.pendingRevenue > 0 ? (
-              <>
+              <div className="inline-flex items-center flex-wrap gap-1">
                 <span>
                   {lang === 'ar'
                     ? `غير مسلّمة بعد: ${formatMoney(stats.pendingRevenue)}`
                     : `Pending pickup: ${formatMoney(stats.pendingRevenue)}`}
                 </span>
                 <SaudiRiyalSymbol className="h-[0.95em] w-auto" />
-              </>
+              </div>
             ) : (
-              <span>
+              <div>
                 {lang === 'ar'
-                  ? 'جميع الطلبات في هذه الفترة مُسلّمة'
-                  : 'All orders in this period delivered'}
-              </span>
+                  ? 'صافي بعد استبعاد الملغي والمسترجع'
+                  : 'Net after excluding cancelled & refunded'}
+              </div>
             )}
           </div>
         </div>
@@ -417,7 +487,7 @@ export function AdminSalesSummary({
         <div className="bg-white border border-[#E6E6E8] rounded-xl p-5 flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-[#71717A]">
-              {lang === 'ar' ? 'عدد الطلبات' : 'Orders Count'}
+              {lang === 'ar' ? 'عدد الطلبات الصالحة' : 'Valid Orders'}
             </span>
             <Receipt className="w-4 h-4 text-[#71717A] shrink-0" />
           </div>
@@ -427,12 +497,8 @@ export function AdminSalesSummary({
           <div className="text-[11px] text-[#5C5C62] tabular-nums space-y-0.5">
             <div>
               {lang === 'ar'
-                ? `مُسلّم: ${stats.completedCount} · نشط: ${stats.activeCount}${
-                    stats.cancelledCount > 0 ? ` · ملغي: ${stats.cancelledCount}` : ''
-                  }`
-                : `Delivered: ${stats.completedCount} · Active: ${stats.activeCount}${
-                    stats.cancelledCount > 0 ? ` · Cancelled: ${stats.cancelledCount}` : ''
-                  }`}
+                ? `مُسلّم: ${stats.completedCount} · نشط: ${stats.activeCount}`
+                : `Delivered: ${stats.completedCount} · Active: ${stats.activeCount}`}
             </div>
             {stats.cashierCompletedCount > 0 && (
               <div className="text-[#111113] font-medium">
@@ -478,6 +544,102 @@ export function AdminSalesSummary({
               : lang === 'ar'
               ? `${stats.topItems.length} أصناف مختلفة · شامل الصوصات الإضافية`
               : `${stats.topItems.length} distinct items · incl. extra sauces`}
+          </div>
+        </div>
+      </div>
+
+      {/* Separate Cancellations & Refunds Section (Excluded from Sales) */}
+      <div className="bg-white border border-[#E6E6E8] rounded-xl p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#F0F0F2]">
+          <div>
+            <h3 className="text-sm sm:text-base font-bold text-[#111113] flex items-center gap-2">
+              <RotateCcw className="w-4 h-4 text-[#991B1B]" />
+              <span>
+                {lang === 'ar'
+                  ? 'الإلغاءات والاسترجاعات (مستبعدة من المبيعات)'
+                  : 'Cancellations & Refunds (Excluded from Sales)'}
+              </span>
+            </h3>
+            <p className="text-[11px] text-[#71717A] mt-0.5">
+              {lang === 'ar'
+                ? 'لا تدخل الطلبات الملغية ولا المبالغ المسترجعة ضمن مبيعات اليوم، وتُعرض هنا بشكل منفصل للمراجعة.'
+                : 'Cancelled orders and refunded amounts are excluded from sales revenue and tracked separately here.'}
+            </p>
+          </div>
+          {onOpenAuditLog && (
+            <button
+              type="button"
+              onClick={onOpenAuditLog}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#FAFAFA] hover:bg-[#111113] text-[#111113] hover:text-white border border-[#E6E6E8] rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <History className="w-3.5 h-3.5" />
+              <span>{lang === 'ar' ? 'عرض السجل الكامل' : 'View Full Audit Log'}</span>
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {/* Cancelled Orders Card */}
+          <div className="rounded-xl border border-[#FECACA] bg-[#FEF2F2]/60 p-4 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-[#991B1B] inline-flex items-center gap-1.5">
+                <XCircle className="w-4 h-4 shrink-0" />
+                <span>
+                  {lang === 'ar'
+                    ? `الطلبات الملغية (${activePeriodLabel})`
+                    : `Cancelled Orders (${activePeriodLabel})`}
+                </span>
+              </span>
+              <span className="font-mono-num text-xs font-bold px-2 py-0.5 rounded bg-white text-[#991B1B] border border-[#FECACA]">
+                {stats.cancelledCount} {lang === 'ar' ? 'طلب' : 'orders'}
+              </span>
+            </div>
+            <div className="flex items-baseline justify-between gap-2 pt-1">
+              <div className="font-mono-num text-2xl font-bold text-[#991B1B] inline-flex items-center gap-1.5">
+                <span>{formatMoney(stats.cancelledTotalAmount)}</span>
+                <SaudiRiyalSymbol className="h-[0.72em] w-auto" />
+              </div>
+              <span className="text-[11px] font-medium text-[#7F1D1D]">
+                {lang === 'ar' ? 'القيمة الإجمالية للطلبات الملغية' : 'Total cancelled value'}
+              </span>
+            </div>
+          </div>
+
+          {/* Refunded Amounts Card */}
+          <div className="rounded-xl border border-[#FED7AA] bg-[#FFF7ED]/70 p-4 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-[#9A3412] inline-flex items-center gap-1.5">
+                <RotateCcw className="w-4 h-4 shrink-0" />
+                <span>
+                  {lang === 'ar'
+                    ? `إجمالي المبالغ المسترجعة (${activePeriodLabel})`
+                    : `Total Refunded (${activePeriodLabel})`}
+                </span>
+              </span>
+              <span className="font-mono-num text-xs font-bold px-2 py-0.5 rounded bg-white text-[#9A3412] border border-[#FED7AA]">
+                {stats.refundsCount} {lang === 'ar' ? 'عملية' : 'refunds'}
+              </span>
+            </div>
+            <div className="flex items-baseline justify-between gap-2 pt-1 flex-wrap">
+              <div className="font-mono-num text-2xl font-bold text-[#9A3412] inline-flex items-center gap-1.5">
+                <span>{formatMoney(stats.refundedTotalAmount)}</span>
+                <SaudiRiyalSymbol className="h-[0.72em] w-auto" />
+              </div>
+              <div className="inline-flex items-center gap-3 text-[11px] font-semibold text-[#7C2D12] tabular-nums">
+                <span className="inline-flex items-center gap-1">
+                  <Banknote className="w-3.5 h-3.5" />
+                  <span>
+                    {lang === 'ar' ? 'كاش:' : 'Cash:'} {formatMoney(stats.refundedCashAmount)}
+                  </span>
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <CreditCard className="w-3.5 h-3.5" />
+                  <span>
+                    {lang === 'ar' ? 'شبكة:' : 'Card:'} {formatMoney(stats.refundedCardAmount)}
+                  </span>
+                </span>
+              </div>
+            </div>
           </div>
         </div>
       </div>

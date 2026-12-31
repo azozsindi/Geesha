@@ -38,6 +38,7 @@ import {
   type AdminAuthStatus,
   type AdminUser,
   type AppView,
+  type CancelOrderDetails,
   type CustomerOrder,
   type Language,
   type MenuCategory,
@@ -45,7 +46,9 @@ import {
   type MenuProduct,
   type MenuSettings,
   type ModifierType,
+  type OrderAuditEvent,
   type OrderStatus,
+  type RecordOrderRefundPayload,
 } from '../types/menu';
 import { t } from '../i18n/translations';
 import { SaudiRiyalSymbol } from './SaudiRiyalSymbol';
@@ -81,6 +84,7 @@ import {
   clearCompletedAdminOrders,
   deleteAdminOrder,
   fetchAdminOrders,
+  recordAdminOrderRefund,
   updateAdminOrderStatus,
 } from '../lib/orderService';
 import {
@@ -97,6 +101,7 @@ import { PrintableMenuModal } from './PrintableMenuModal';
 import { AdminOrdersPanel } from './AdminOrdersPanel';
 import { AdminManualOrderModal } from './AdminManualOrderModal';
 import { AdminSalesSummary } from './AdminSalesSummary';
+import { AdminAuditLogPanel } from './AdminAuditLogPanel';
 import { AdminLoyaltyPanel } from './AdminLoyaltyPanel';
 import { AdminPromoPanel } from './AdminPromoPanel';
 import { ThermalReceiptPreviewModal } from './ThermalReceiptPreviewModal';
@@ -116,6 +121,7 @@ import {
 type AdminTab =
   | 'orders'
   | 'sales'
+  | 'audit'
   | 'loyalty'
   | 'promos'
   | 'products'
@@ -172,6 +178,7 @@ export function AdminDashboard({
 
   // Incoming Orders live state (auto-refreshed every 4s while signed in)
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
+  const [auditLog, setAuditLog] = useState<OrderAuditEvent[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [ordersError, setOrdersError] = useState<string | null>(null);
   const [ephemeralStorage, setEphemeralStorage] = useState(false);
@@ -301,6 +308,7 @@ export function AdminDashboard({
         }
         seenOrderIdsRef.current = new Set(incomingOrders.map((o) => o.id));
         setOrders(incomingOrders);
+        setAuditLog(Array.isArray(data.auditLog) ? data.auditLog : []);
         setEphemeralStorage(Boolean(data.ephemeralStorage));
         setOrdersError(null);
       } catch (err) {
@@ -322,6 +330,7 @@ export function AdminDashboard({
   useEffect(() => {
     if (!user) {
       setOrders([]);
+      setAuditLog([]);
       setOrdersError(null);
       setEphemeralStorage(false);
       seenOrderIdsRef.current = null;
@@ -1353,13 +1362,79 @@ export function AdminDashboard({
     }
   };
 
-  const handleOrderStatusChange = async (orderId: string, status: OrderStatus) => {
+  const handleOrderStatusChange = async (
+    orderId: string,
+    status: OrderStatus,
+    cancelDetails?: CancelOrderDetails
+  ) => {
     setBusyOrderId(orderId);
     try {
-      const updated = await updateAdminOrderStatus(orderId, status);
+      const { order: updated, auditEvent } = await updateAdminOrderStatus(
+        orderId,
+        status,
+        cancelDetails
+      );
       setOrders((prev) => prev.map((o) => (o.id === orderId ? updated : o)));
+      if (auditEvent) {
+        setAuditLog((prev) => [auditEvent, ...prev.filter((e) => e.id !== auditEvent.id)]);
+      }
+      if (status === 'cancelled') {
+        showNotice(
+          'success',
+          lang === 'ar'
+            ? `تم إلغاء الطلب #${updated.orderNumber} وتوثيق السبب في السجل.`
+            : `Order #${updated.orderNumber} cancelled and logged.`
+        );
+      }
     } catch (err) {
-      showNotice('error', err instanceof Error ? err.message : 'Status update failed');
+      const raw = err instanceof Error ? err.message : '';
+      const friendly =
+        raw.includes('CANCELLATION_REASON_REQUIRED')
+          ? lang === 'ar'
+            ? 'يرجى تحديد سبب الإلغاء قبل تأكيد إلغاء الطلب.'
+            : 'Please provide a cancellation reason before cancelling.'
+          : raw || 'Status update failed';
+      showNotice('error', friendly);
+      throw err;
+    } finally {
+      setBusyOrderId(null);
+    }
+  };
+
+  const handleRecordOrderRefund = async (
+    orderId: string,
+    payload: RecordOrderRefundPayload
+  ) => {
+    setBusyOrderId(orderId);
+    try {
+      const { order: updated, auditEvent } = await recordAdminOrderRefund(orderId, payload);
+      setOrders((prev) => prev.map((o) => (o.id === orderId ? updated : o)));
+      if (auditEvent) {
+        setAuditLog((prev) => [auditEvent, ...prev.filter((e) => e.id !== auditEvent.id)]);
+      }
+      showNotice(
+        'success',
+        lang === 'ar'
+          ? `تم تسجيل استرجاع ${payload.amount} ر.س (${payload.method === 'cash' ? 'كاش' : 'شبكة'}) على الطلب #${updated.orderNumber}.`
+          : `Recorded ${payload.amount} SAR (${payload.method === 'cash' ? 'Cash' : 'Card'}) refund on order #${updated.orderNumber}.`
+      );
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : '';
+      const friendly = raw.includes('ORDER_NOT_PAID')
+        ? lang === 'ar'
+          ? 'لا يمكن تسجيل استرجاع لطلب غير مدفوع.'
+          : 'Cannot record a refund on an unpaid order.'
+        : raw.includes('REFUND_EXCEEDS_ORDER_TOTAL')
+        ? lang === 'ar'
+          ? 'مبلغ الاسترجاع يتجاوز المبلغ المتبقي القابل للاسترجاع.'
+          : 'Refund amount exceeds the remaining refundable balance.'
+        : raw.includes('REFUND_REASON_REQUIRED')
+        ? lang === 'ar'
+          ? 'يرجى تحديد سبب الاسترجاع.'
+          : 'Please specify a refund reason.'
+        : raw || 'Refund failed';
+      showNotice('error', friendly);
+      throw err;
     } finally {
       setBusyOrderId(null);
     }
@@ -1406,6 +1481,12 @@ export function AdminDashboard({
       id: 'sales',
       label: lang === 'ar' ? 'ملخص المبيعات' : 'Sales Summary',
       icon: BarChart3,
+    },
+    {
+      id: 'audit',
+      label: lang === 'ar' ? 'الإلغاءات والاسترجاعات' : 'Cancellations & Refunds',
+      icon: RotateCcw,
+      badgeCount: auditLog.length,
     },
     {
       id: 'loyalty',
@@ -1766,9 +1847,11 @@ export function AdminDashboard({
                 playAdminNewOrderBell();
               }}
               onOpenSales={() => setActiveTab('sales')}
+              onOpenAuditLog={() => setActiveTab('audit')}
               onOpenManualOrder={() => setManualOrderOpen(true)}
               onRefresh={() => void loadOrders(false)}
               onChangeStatus={handleOrderStatusChange}
+              onRecordRefund={handleRecordOrderRefund}
               onDeleteOrder={handleDeleteOrder}
               onClearCompleted={handleClearCompletedOrders}
             />
@@ -1837,6 +1920,18 @@ export function AdminDashboard({
         {activeTab === 'sales' && (
           <AdminSalesSummary
             lang={lang}
+            orders={orders}
+            loading={ordersLoading}
+            onRefresh={() => void loadOrders(false)}
+            onOpenAuditLog={() => setActiveTab('audit')}
+          />
+        )}
+
+        {/* TAB 0.6: CANCELLATIONS & REFUNDS AUDIT LOG */}
+        {activeTab === 'audit' && (
+          <AdminAuditLogPanel
+            lang={lang}
+            auditLog={auditLog}
             orders={orders}
             loading={ordersLoading}
             onRefresh={() => void loadOrders(false)}

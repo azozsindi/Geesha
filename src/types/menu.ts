@@ -215,6 +215,67 @@ export type OrderPaymentMethod = 'cash' | 'card';
 
 export type OrderPaymentStatus = 'paid' | 'on_pickup';
 
+export type CancellationReasonCode =
+  | 'customer_request'
+  | 'item_unavailable'
+  | 'duplicate_order'
+  | 'wrong_order'
+  | 'no_show'
+  | 'other';
+
+export interface OrderCancellationInfo {
+  reasonCode: CancellationReasonCode;
+  reasonText: string;
+  cancelledAt: string;
+  cancelledBy: string;
+}
+
+export type RefundReasonCode =
+  | 'order_cancelled'
+  | 'customer_dissatisfied'
+  | 'item_missing'
+  | 'duplicate_charge'
+  | 'other';
+
+export interface OrderRefundRecord {
+  id: string;
+  amount: number;
+  method: OrderPaymentMethod;
+  reasonCode: RefundReasonCode;
+  reasonText: string;
+  refundedAt: string;
+  refundedBy: string;
+}
+
+export type OrderAuditEventType = 'cancellation' | 'refund';
+
+export interface OrderAuditEvent {
+  id: string;
+  type: OrderAuditEventType;
+  orderId: string;
+  orderNumber: number;
+  customerName: string;
+  orderTotal: number;
+  reasonCode: string;
+  reasonText: string;
+  performedAt: string;
+  performedBy: string;
+  refundAmount?: number;
+  refundMethod?: OrderPaymentMethod;
+}
+
+export interface CancelOrderDetails {
+  reasonCode: CancellationReasonCode;
+  reasonText: string;
+}
+
+export interface RecordOrderRefundPayload {
+  amount: number;
+  method: OrderPaymentMethod;
+  reasonCode: RefundReasonCode;
+  reasonText: string;
+}
+
 export interface CustomerOrder {
   id: string;
   orderNumber: number;
@@ -242,6 +303,9 @@ export interface CustomerOrder {
   loyaltyRedeemedFreeCups?: number;
   loyaltyDiscountAmount?: number;
   loyaltyFreeCupRefunded?: boolean;
+  cancellation?: OrderCancellationInfo;
+  refunds?: OrderRefundRecord[];
+  refundedAmount?: number;
 }
 
 export interface CartItem {

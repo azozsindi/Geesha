@@ -1,9 +1,12 @@
 import type {
+  CancelOrderDetails,
   CreateManualOrderPayload,
   CreateOrderPayload,
   CustomerOrder,
   LoyaltyMemberProfile,
+  OrderAuditEvent,
   OrderStatus,
+  RecordOrderRefundPayload,
   SubmittedOrderReceipt,
 } from '../types/menu';
 import { getAuthToken, getCurrentAdminUser, signOutAdmin } from './authClient';
@@ -92,17 +95,23 @@ async function adminOrderFetch(path: string, init: RequestInit = {}): Promise<Re
 
 export async function fetchAdminOrders(): Promise<{
   orders: CustomerOrder[];
+  auditLog: OrderAuditEvent[];
   activeCount: number;
   newCount: number;
   ephemeralStorage?: boolean;
 }> {
   const res = await adminOrderFetch('/api/admin/orders', { cache: 'no-store' });
-  return parseJson<{
+  const data = await parseJson<{
     orders: CustomerOrder[];
+    auditLog?: OrderAuditEvent[];
     activeCount: number;
     newCount: number;
     ephemeralStorage?: boolean;
   }>(res);
+  return {
+    ...data,
+    auditLog: Array.isArray(data.auditLog) ? data.auditLog : [],
+  };
 }
 
 export async function createAdminManualOrder(
@@ -125,14 +134,37 @@ export async function createAdminManualOrder(
 
 export async function updateAdminOrderStatus(
   orderId: string,
-  status: OrderStatus
-): Promise<CustomerOrder> {
+  status: OrderStatus,
+  cancelDetails?: CancelOrderDetails
+): Promise<{ order: CustomerOrder; auditEvent?: OrderAuditEvent | null }> {
+  const body: Record<string, unknown> = { status };
+  if (status === 'cancelled' && cancelDetails) {
+    body.cancellationReasonCode = cancelDetails.reasonCode;
+    body.cancellationReason = cancelDetails.reasonText;
+  }
   const res = await adminOrderFetch(`/api/admin/orders/${encodeURIComponent(orderId)}/status`, {
     method: 'PATCH',
-    body: JSON.stringify({ status }),
+    body: JSON.stringify(body),
   });
-  const data = await parseJson<{ order: CustomerOrder }>(res);
-  return data.order;
+  const data = await parseJson<{ order: CustomerOrder; auditEvent?: OrderAuditEvent | null }>(res);
+  return { order: data.order, auditEvent: data.auditEvent ?? null };
+}
+
+export async function recordAdminOrderRefund(
+  orderId: string,
+  payload: RecordOrderRefundPayload
+): Promise<{ order: CustomerOrder; auditEvent?: OrderAuditEvent | null }> {
+  const res = await adminOrderFetch(`/api/admin/orders/${encodeURIComponent(orderId)}/refund`, {
+    method: 'POST',
+    body: JSON.stringify({
+      amount: payload.amount,
+      method: payload.method,
+      reasonCode: payload.reasonCode,
+      reasonText: payload.reasonText,
+    }),
+  });
+  const data = await parseJson<{ order: CustomerOrder; auditEvent?: OrderAuditEvent | null }>(res);
+  return { order: data.order, auditEvent: data.auditEvent ?? null };
 }
 
 export async function deleteAdminOrder(orderId: string): Promise<void> {

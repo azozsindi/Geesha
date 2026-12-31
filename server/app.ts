@@ -15,15 +15,18 @@ import {
 import {
   SCHEMA_LIMITS,
   type AdminUser,
+  type CancellationReasonCode,
   type CustomerOrder,
   type MenuCategory,
   type MenuModifier,
   type MenuProduct,
   type MenuSettings,
+  type OrderAuditEvent,
   type OrderItemSize,
   type OrderLineItem,
   type OrderPaymentMethod,
   type OrderPaymentStatus,
+  type OrderRefundRecord,
   type OrderSauceRef,
   type OrderStatus,
   type PromoBoardConfig,
@@ -31,6 +34,7 @@ import {
   type PromoSlide,
   type PromoTheme,
   type PromoTickerSpeed,
+  type RefundReasonCode,
 } from '../src/types/menu.ts';
 import {
   DEFAULT_KEPT_SIGNATURE_PRICE,
@@ -126,6 +130,7 @@ interface StoredOrderRecord extends CustomerOrder {
 interface OrdersStore {
   nextOrderNumber: number;
   orders: StoredOrderRecord[];
+  auditLog?: OrderAuditEvent[];
 }
 
 const DATA_DIR = resolveWritableDataDir();
@@ -146,6 +151,7 @@ const LOYALTY_VERIFY_IP_MAX = 20;
 const ORDER_WINDOW_MS = 10 * 60 * 1000;
 const ORDER_MAX_PER_WINDOW = 25;
 const MAX_STORED_ORDERS = 500;
+const MAX_AUDIT_EVENTS = 1000;
 
 const VALID_ORDER_STATUSES: ReadonlySet<OrderStatus> = new Set([
   'new',
@@ -153,6 +159,23 @@ const VALID_ORDER_STATUSES: ReadonlySet<OrderStatus> = new Set([
   'ready',
   'completed',
   'cancelled',
+]);
+
+const VALID_CANCELLATION_REASON_CODES: ReadonlySet<CancellationReasonCode> = new Set([
+  'customer_request',
+  'item_unavailable',
+  'duplicate_order',
+  'wrong_order',
+  'no_show',
+  'other',
+]);
+
+const VALID_REFUND_REASON_CODES: ReadonlySet<RefundReasonCode> = new Set([
+  'order_cancelled',
+  'customer_dissatisfied',
+  'item_missing',
+  'duplicate_charge',
+  'other',
 ]);
 
 const loginAttempts = new Map<string, { count: number; resetAt: number }>();
@@ -1410,6 +1433,7 @@ function readOrdersFromDisk(): OrdersStore {
         cachedOrdersStore = {
           nextOrderNumber: Math.max(101, Math.floor(parsed.nextOrderNumber)),
           orders: parsed.orders,
+          auditLog: Array.isArray(parsed.auditLog) ? parsed.auditLog : [],
         };
         cachedOrdersMtimeMs = stat.mtimeMs;
         return cachedOrdersStore;
@@ -1419,7 +1443,7 @@ function readOrdersFromDisk(): OrdersStore {
     // Fall back to cached/empty store if unreadable
   }
   if (!cachedOrdersStore) {
-    cachedOrdersStore = { nextOrderNumber: 101, orders: [] };
+    cachedOrdersStore = { nextOrderNumber: 101, orders: [], auditLog: [] };
   }
   return cachedOrdersStore;
 }
@@ -1432,12 +1456,13 @@ async function loadOrdersStore(): Promise<OrdersStore> {
         const normalized: OrdersStore = {
           nextOrderNumber: Math.max(101, Math.floor(remote.nextOrderNumber)),
           orders: remote.orders,
+          auditLog: Array.isArray(remote.auditLog) ? remote.auditLog : [],
         };
         cachedOrdersStore = normalized;
         return normalized;
       }
       // Remote store is reachable but empty (first run before any orders)
-      const empty: OrdersStore = { nextOrderNumber: 101, orders: [] };
+      const empty: OrdersStore = { nextOrderNumber: 101, orders: [], auditLog: [] };
       cachedOrdersStore = empty;
       return empty;
     } catch (err) {
@@ -1454,6 +1479,9 @@ async function persistOrdersStore(store: OrdersStore): Promise<void> {
   if (store.orders.length > MAX_STORED_ORDERS) {
     store.orders = store.orders.slice(0, MAX_STORED_ORDERS);
   }
+  if (Array.isArray(store.auditLog) && store.auditLog.length > MAX_AUDIT_EVENTS) {
+    store.auditLog = store.auditLog.slice(0, MAX_AUDIT_EVENTS);
+  }
   cachedOrdersStore = store;
   try {
     writeJsonAtomic(ORDERS_STORE_PATH, store);
@@ -1466,10 +1494,71 @@ async function persistOrdersStore(store: OrdersStore): Promise<void> {
   }
 }
 
+function buildMergedAuditLog(store: OrdersStore): OrderAuditEvent[] {
+  const existing = Array.isArray(store.auditLog) ? [...store.auditLog] : [];
+  const existingCancelOrderIds = new Set<string>();
+  const existingEventIds = new Set<string>();
+
+  for (const ev of existing) {
+    existingEventIds.add(ev.id);
+    if (ev.type === 'cancellation') {
+      existingCancelOrderIds.add(ev.orderId);
+    }
+  }
+
+  // Include any legacy cancelled orders or refunds not yet present in auditLog
+  for (const order of store.orders) {
+    if (order.status === 'cancelled' && !existingCancelOrderIds.has(order.id)) {
+      const info = order.cancellation;
+      existing.push({
+        id: `aud_cancel_${order.id}`,
+        type: 'cancellation',
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        customerName: order.customerName,
+        orderTotal: order.totalAmount,
+        reasonCode: info?.reasonCode || 'other',
+        reasonText: info?.reasonText || 'إلغاء سابق بدون سبب مسجّل',
+        performedAt: info?.cancelledAt || order.updatedAt || order.createdAt,
+        performedBy: info?.cancelledBy || 'ADMIN',
+      });
+      existingCancelOrderIds.add(order.id);
+    }
+    if (Array.isArray(order.refunds)) {
+      for (const refund of order.refunds) {
+        const syntheticId = `aud_ref_${refund.id}`;
+        if (!existingEventIds.has(syntheticId) && !existingEventIds.has(refund.id)) {
+          existing.push({
+            id: syntheticId,
+            type: 'refund',
+            orderId: order.id,
+            orderNumber: order.orderNumber,
+            customerName: order.customerName,
+            orderTotal: order.totalAmount,
+            reasonCode: refund.reasonCode,
+            reasonText: refund.reasonText,
+            performedAt: refund.refundedAt,
+            performedBy: refund.refundedBy,
+            refundAmount: refund.amount,
+            refundMethod: refund.method,
+          });
+          existingEventIds.add(syntheticId);
+        }
+      }
+    }
+  }
+
+  return existing.sort((a, b) => Date.parse(b.performedAt) - Date.parse(a.performedAt));
+}
+
 function toPublicOrder(record: StoredOrderRecord): CustomerOrder {
   const { trackingToken: _hidden, pushSubscriptions, ...order } = record;
+  const refundedSum = Array.isArray(order.refunds)
+    ? roundSar(order.refunds.reduce((sum, r) => sum + (Number(r.amount) || 0), 0))
+    : roundSar(Number(order.refundedAmount) || 0);
   return {
     ...order,
+    ...(refundedSum > 0 ? { refundedAmount: refundedSum } : {}),
     hasPushSubscription: Array.isArray(pushSubscriptions) && pushSubscriptions.length > 0,
   };
 }
@@ -3223,12 +3312,13 @@ export function createApiApp(): Express {
       try {
         const ordersStore = await loadOrdersStore();
         const orders = ordersStore.orders.map(toPublicOrder);
+        const auditLog = buildMergedAuditLog(ordersStore);
         const activeCount = orders.filter(
           (o) => o.status === 'new' || o.status === 'preparing' || o.status === 'ready'
         ).length;
         const newCount = orders.filter((o) => o.status === 'new').length;
         const ephemeralStorage = Boolean(process.env.VERCEL === '1' && !isRemoteStoreConfigured());
-        res.json({ orders, activeCount, newCount, ephemeralStorage });
+        res.json({ orders, auditLog, activeCount, newCount, ephemeralStorage });
       } catch (err) {
         next(err);
       }
@@ -3453,8 +3543,51 @@ export function createApiApp(): Express {
           res.status(400).json({ error: 'CANNOT_CANCEL_COMPLETED' });
           return;
         }
+
+        const nowIso = new Date().toISOString();
+        let auditEvent: OrderAuditEvent | null = null;
+
+        if (nextStatus === 'cancelled') {
+          const rawReasonCode =
+            typeof req.body?.cancellationReasonCode === 'string'
+              ? (req.body.cancellationReasonCode.trim() as CancellationReasonCode)
+              : 'other';
+          if (!VALID_CANCELLATION_REASON_CODES.has(rawReasonCode)) {
+            res.status(400).json({ error: 'INVALID_CANCELLATION_REASON' });
+            return;
+          }
+          const reasonText = clampString(req.body?.cancellationReason, 200);
+          if (!reasonText) {
+            res.status(400).json({ error: 'CANCELLATION_REASON_REQUIRED' });
+            return;
+          }
+          const actor = req.adminUser?.username || 'ADMIN';
+          target.cancellation = {
+            reasonCode: rawReasonCode,
+            reasonText,
+            cancelledAt: nowIso,
+            cancelledBy: actor,
+          };
+
+          if (prevStatus !== 'cancelled') {
+            auditEvent = {
+              id: generateSafeId('aud_can'),
+              type: 'cancellation',
+              orderId: target.id,
+              orderNumber: target.orderNumber,
+              customerName: target.customerName,
+              orderTotal: target.totalAmount,
+              reasonCode: rawReasonCode,
+              reasonText,
+              performedAt: nowIso,
+              performedBy: actor,
+            };
+            ordersStore.auditLog = [auditEvent, ...(ordersStore.auditLog ?? [])];
+          }
+        }
+
         target.status = nextStatus;
-        target.updatedAt = new Date().toISOString();
+        target.updatedAt = nowIso;
 
         let pushSent = 0;
         if (
@@ -3531,7 +3664,113 @@ export function createApiApp(): Express {
         }
 
         await persistOrdersStore(ordersStore);
-        res.json({ order: toPublicOrder(target), pushSent });
+        res.json({ order: toPublicOrder(target), pushSent, auditEvent });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  // Admin-only Documented Refund Recording for Paid Orders (non-destructive; never deletes order)
+  app.post(
+    '/api/admin/orders/:id/refund',
+    requireAdmin,
+    async (req: AuthedRequest, res: Response, next: NextFunction) => {
+      try {
+        const ordersStore = await loadOrdersStore();
+        const target = ordersStore.orders.find((o) => o.id === req.params.id);
+        if (!target) {
+          res.status(404).json({ error: 'ORDER_NOT_FOUND' });
+          return;
+        }
+
+        const isPaid = target.paymentStatus === 'paid' || target.status === 'completed';
+        if (!isPaid) {
+          res.status(400).json({ error: 'ORDER_NOT_PAID' });
+          return;
+        }
+
+        const existingRefunds = Array.isArray(target.refunds) ? target.refunds : [];
+        const alreadyRefunded = roundSar(
+          existingRefunds.reduce((sum, r) => sum + (Number(r.amount) || 0), 0)
+        );
+        const remaining = roundSar(Math.max(0, target.totalAmount - alreadyRefunded));
+        if (remaining <= 0) {
+          res.status(400).json({ error: 'ORDER_ALREADY_FULLY_REFUNDED' });
+          return;
+        }
+
+        const parsedAmount = Number(req.body?.amount);
+        if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+          res.status(400).json({ error: 'INVALID_REFUND_AMOUNT' });
+          return;
+        }
+        const amount = roundSar(parsedAmount);
+        if (amount <= 0) {
+          res.status(400).json({ error: 'INVALID_REFUND_AMOUNT' });
+          return;
+        }
+        if (amount > remaining) {
+          res.status(400).json({ error: 'REFUND_EXCEEDS_ORDER_TOTAL' });
+          return;
+        }
+
+        const rawMethod = typeof req.body?.method === 'string' ? req.body.method.trim() : '';
+        if (rawMethod !== 'cash' && rawMethod !== 'card') {
+          res.status(400).json({ error: 'INVALID_REFUND_METHOD' });
+          return;
+        }
+        const method: OrderPaymentMethod = rawMethod;
+
+        const rawReasonCode =
+          typeof req.body?.reasonCode === 'string'
+            ? (req.body.reasonCode.trim() as RefundReasonCode)
+            : 'other';
+        if (!VALID_REFUND_REASON_CODES.has(rawReasonCode)) {
+          res.status(400).json({ error: 'INVALID_REFUND_REASON' });
+          return;
+        }
+
+        const reasonText = clampString(req.body?.reasonText ?? req.body?.reason, 200);
+        if (!reasonText) {
+          res.status(400).json({ error: 'REFUND_REASON_REQUIRED' });
+          return;
+        }
+
+        const nowIso = new Date().toISOString();
+        const actor = req.adminUser?.username || 'ADMIN';
+        const refund: OrderRefundRecord = {
+          id: generateSafeId('ref'),
+          amount,
+          method,
+          reasonCode: rawReasonCode,
+          reasonText,
+          refundedAt: nowIso,
+          refundedBy: actor,
+        };
+
+        target.refunds = [...existingRefunds, refund];
+        target.refundedAmount = roundSar(alreadyRefunded + amount);
+        target.updatedAt = nowIso;
+
+        const auditEvent: OrderAuditEvent = {
+          id: `aud_ref_${refund.id}`,
+          type: 'refund',
+          orderId: target.id,
+          orderNumber: target.orderNumber,
+          customerName: target.customerName,
+          orderTotal: target.totalAmount,
+          reasonCode: rawReasonCode,
+          reasonText,
+          performedAt: nowIso,
+          performedBy: actor,
+          refundAmount: amount,
+          refundMethod: method,
+        };
+        ordersStore.auditLog = [auditEvent, ...(ordersStore.auditLog ?? [])];
+
+        await persistOrdersStore(ordersStore);
+        res.status(201).json({ order: toPublicOrder(target), refund, auditEvent });
       } catch (err) {
         next(err);
       }
