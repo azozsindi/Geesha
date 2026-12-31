@@ -213,3 +213,80 @@ export async function subscribeOrderToPush(
     return 'failed';
   }
 }
+
+/**
+ * Shows a native browser Notification when permission is granted (works in foreground
+ * or background tabs even if server Web Push is unavailable). Deduplicates with SW push
+ * via the same `geesha-order-{orderNumber}` tag.
+ */
+export async function showOrderReadyBrowserNotification(params: {
+  orderId: string;
+  orderNumber: number;
+  customerName?: string;
+  lang: 'ar' | 'en';
+  onFocusOrder?: () => void;
+}): Promise<boolean> {
+  if (typeof window === 'undefined' || !('Notification' in window)) {
+    return false;
+  }
+  if (Notification.permission !== 'granted') {
+    return false;
+  }
+
+  const title =
+    params.lang === 'ar'
+      ? `طلبك جاهز للاستلام 🎉 — #${params.orderNumber}`
+      : `Your Order is Ready! 🎉 — #${params.orderNumber}`;
+  const body =
+    params.lang === 'ar'
+      ? `${params.customerName ? `تفضّل يا ${params.customerName}` : 'تفضّل'} إلى شباك استلام قيشا بايتز الآن.`
+      : `${params.customerName ? `${params.customerName}, please` : 'Please'} head to the Geesha's Bite pickup window now.`;
+  const tag = `geesha-order-${params.orderNumber}`;
+
+  try {
+    const reg = await getReadyServiceWorker();
+    if (reg && typeof reg.showNotification === 'function') {
+      await reg.showNotification(title, {
+        body,
+        icon: '/pwa-192x192.png',
+        badge: '/pwa-192x192.png',
+        tag,
+        requireInteraction: true,
+        dir: params.lang === 'ar' ? 'rtl' : 'ltr',
+        lang: params.lang,
+        data: {
+          url: '/?track=1',
+          orderId: params.orderId,
+          orderNumber: params.orderNumber,
+        },
+      });
+      return true;
+    }
+  } catch {
+    // Fallback to direct Notification constructor below
+  }
+
+  try {
+    const notif = new Notification(title, {
+      body,
+      icon: '/pwa-192x192.png',
+      tag,
+      requireInteraction: true,
+      dir: params.lang === 'ar' ? 'rtl' : 'ltr',
+      lang: params.lang,
+    });
+    notif.onclick = () => {
+      try {
+        window.focus();
+      } catch {
+        // Ignore focus errors
+      }
+      notif.close();
+      params.onFocusOrder?.();
+    };
+    return true;
+  } catch {
+    return false;
+  }
+}
+

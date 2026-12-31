@@ -23,6 +23,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   ShoppingBag,
+  Volume2,
   X,
 } from 'lucide-react';
 import {
@@ -52,9 +53,18 @@ import {
 } from '../catalog/defaultMenu';
 import {
   bindAutoAudioUnlock,
+  hasUnlockedAudioGesture,
+  playCustomerTestChime,
   startCustomerReadyAlarm,
   stopCustomerReadyAlarm,
+  unlockAudioAlerts,
 } from '../lib/alertSound';
+import {
+  getPushCapabilities,
+  requestNotificationPermissionIfNeeded,
+  showOrderReadyBrowserNotification,
+  subscribeOrderToPush,
+} from '../lib/pushClient';
 import { BrandLogo } from './BrandLogo';
 import { ProductImage } from './ProductImage';
 import { ProductDetailModal } from './ProductDetailModal';
@@ -120,7 +130,38 @@ function stripSizeParens(label: string): string {
 
 const ACTIVE_RECEIPT_KEY = 'geesha_active_receipt_v1';
 const CART_STORAGE_KEY = 'geesha_cart_v1';
+const READY_SOUND_PLAYED_KEY = 'geesha_ready_sound_played_v1';
+const READY_ALERT_DISMISSED_KEY = 'geesha_ready_alert_dismissed_v1';
 const RECEIPT_MAX_AGE_MS = 6 * 60 * 60 * 1000; // 6 hours
+
+function readStoredOrderIdSet(key: string): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is string => typeof item === 'string');
+  } catch {
+    return [];
+  }
+}
+
+function hasStoredOrderFlag(key: string, orderId: string): boolean {
+  return readStoredOrderIdSet(key).includes(orderId);
+}
+
+function markStoredOrderFlag(key: string, orderId: string): void {
+  if (typeof window === 'undefined' || !orderId) return;
+  try {
+    const existing = readStoredOrderIdSet(key);
+    if (existing.includes(orderId)) return;
+    const next = [...existing.slice(-24), orderId];
+    window.localStorage.setItem(key, JSON.stringify(next));
+  } catch {
+    // Ignore storage restrictions
+  }
+}
 
 function readStoredCart(): CartItem[] {
   if (typeof window === 'undefined') return [];
@@ -210,7 +251,18 @@ export function CustomerMenuView({
   const [loyaltyMobileExpanded, setLoyaltyMobileExpanded] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [tickerDismissed, setTickerDismissed] = useState(false);
+  const [alertsActivated, setAlertsActivated] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return getPushCapabilities().permission === 'granted';
+  });
+  const [activatingAlerts, setActivatingAlerts] = useState(false);
+  const [alertFeedbackMsg, setAlertFeedbackMsg] = useState<string | null>(null);
   const alertedReadyOrderIdRef = useRef<string | null>(null);
+  const lastObservedStatusRef = useRef<{ orderId: string; status: OrderStatus } | null>(null);
+  const restoredOrderIdOnMountRef = useRef<string | null>(activeReceipt?.order.id ?? null);
+  const restoredStatusOnMountRef = useRef<OrderStatus | null>(activeReceipt?.order.status ?? null);
+  const initialMountSyncDoneRef = useRef<boolean>(!activeReceipt);
+  const alertFeedbackTimerRef = useRef<number | null>(null);
 
   // Defer preloading the compact combo WebPs until browser is idle so first paint stays instant on mobile
   useEffect(() => {
@@ -225,6 +277,14 @@ export function CustomerMenuView({
     return () => window.clearTimeout(timer);
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (alertFeedbackTimerRef.current !== null) {
+        window.clearTimeout(alertFeedbackTimerRef.current);
+      }
+    };
+  }, []);
+
   const headerRef = useRef<HTMLElement | null>(null);
   const categoryBarRef = useRef<HTMLElement | null>(null);
   const menuMainRef = useRef<HTMLElement | null>(null);
@@ -234,8 +294,50 @@ export function CustomerMenuView({
 
   const handleDismissReadyAlert = useCallback(() => {
     stopCustomerReadyAlarm();
+    if (activeReceipt?.order.id) {
+      markStoredOrderFlag(READY_ALERT_DISMISSED_KEY, activeReceipt.order.id);
+      markStoredOrderFlag(READY_SOUND_PLAYED_KEY, activeReceipt.order.id);
+    }
     setReadyAlertOpen(false);
-  }, []);
+  }, [activeReceipt?.order.id]);
+
+  const handleViewReceiptFromReadyAlert = useCallback(() => {
+    handleDismissReadyAlert();
+    setCartDrawerMode('receipt');
+    setCartOpen(true);
+  }, [handleDismissReadyAlert]);
+
+  const handleEnableOrderAlerts = useCallback(async () => {
+    if (activatingAlerts) return;
+    // Play loud test chime + short vibration immediately inside the user click gesture
+    playCustomerTestChime();
+    setAlertsActivated(true);
+    setActivatingAlerts(true);
+    try {
+      const caps = getPushCapabilities();
+      if (caps.supported && caps.permission === 'default') {
+        await requestNotificationPermissionIfNeeded().catch(() => 'default' as const);
+      }
+      if (activeReceipt) {
+        await subscribeOrderToPush(activeReceipt.order.id, activeReceipt.trackingToken, {
+          promptPermission: false,
+        }).catch(() => 'error' as const);
+      }
+    } finally {
+      setActivatingAlerts(false);
+      setAlertFeedbackMsg(
+        lang === 'ar'
+          ? 'تم تفعيل التنبيه بنجاح — ستسمع هذا الصوت عند جاهزية طلبك'
+          : 'Alerts enabled — you will hear this chime when your order is ready'
+      );
+      if (alertFeedbackTimerRef.current !== null) {
+        window.clearTimeout(alertFeedbackTimerRef.current);
+      }
+      alertFeedbackTimerRef.current = window.setTimeout(() => {
+        setAlertFeedbackMsg(null);
+      }, 4500);
+    }
+  }, [activatingAlerts, activeReceipt, lang]);
 
   useBodyScrollLock(orderingEnabled && readyAlertOpen && Boolean(activeReceipt));
   useEscapeKey(orderingEnabled && readyAlertOpen && Boolean(activeReceipt), handleDismissReadyAlert);
@@ -347,7 +449,13 @@ export function CustomerMenuView({
     const syncNow = () => {
       void fetchOrderTrackingStatus(activeReceipt.order.id, activeReceipt.trackingToken)
         .then((res) => {
-          if (!cancelled && res.status !== activeReceipt.order.status) {
+          if (cancelled) return;
+          const isInitialSync = !initialMountSyncDoneRef.current;
+          initialMountSyncDoneRef.current = true;
+          if (isInitialSync && res.status === 'ready') {
+            restoredStatusOnMountRef.current = 'ready';
+          }
+          if (res.status !== activeReceipt.order.status) {
             setActiveReceipt((prev) =>
               prev ? { ...prev, order: { ...prev.order, status: res.status } } : prev
             );
@@ -355,6 +463,7 @@ export function CustomerMenuView({
         })
         .catch((err: unknown) => {
           if (cancelled) return;
+          initialMountSyncDoneRef.current = true;
           const msg = err instanceof Error ? err.message : '';
           if (msg === 'ORDER_NOT_FOUND') {
             setActiveReceipt(null);
@@ -614,19 +723,58 @@ export function CustomerMenuView({
     [defaultToppingPrice, handleAddToCart, lang, orderingEnabled, promoBoard]
   );
 
-  // Trigger Smart Buzzer alarm + overlay whenever active order enters 'ready' status
+  // Trigger Smart Buzzer alarm + persistent modal + browser notification once per transition to 'ready'
   useEffect(() => {
-    if (!orderingEnabled || !activeReceipt) return;
-    const { id, status } = activeReceipt.order;
-    if (status === 'ready' && alertedReadyOrderIdRef.current !== id) {
-      alertedReadyOrderIdRef.current = id;
-      setReadyAlertOpen(true);
-      startCustomerReadyAlarm(5);
+    if (!orderingEnabled || !activeReceipt) {
+      lastObservedStatusRef.current = null;
+      return;
+    }
+    const { id, orderNumber, customerName, status } = activeReceipt.order;
+    const prevObserved = lastObservedStatusRef.current;
+    const wasWaitingInThisSession =
+      prevObserved?.orderId === id &&
+      (prevObserved.status === 'new' || prevObserved.status === 'preparing');
+    const wasRestoredAlreadyReady =
+      restoredOrderIdOnMountRef.current === id && restoredStatusOnMountRef.current === 'ready';
+
+    lastObservedStatusRef.current = { orderId: id, status };
+
+    if (status === 'ready') {
+      const alreadyDismissed = hasStoredOrderFlag(READY_ALERT_DISMISSED_KEY, id);
+      const alreadySoundPlayed = hasStoredOrderFlag(READY_SOUND_PLAYED_KEY, id);
+
+      if (!alreadyDismissed) {
+        setReadyAlertOpen(true);
+      }
+
+      if (!alreadySoundPlayed && alertedReadyOrderIdRef.current !== id) {
+        alertedReadyOrderIdRef.current = id;
+
+        // Play loud multi-cycle chime + strong vibration ONLY on a live transition to 'ready'
+        // (or if user already interacted on page and order was not simply reopened while already ready)
+        const shouldPlayLiveAudio =
+          wasWaitingInThisSession || (!wasRestoredAlreadyReady && hasUnlockedAudioGesture());
+
+        if (shouldPlayLiveAudio) {
+          markStoredOrderFlag(READY_SOUND_PLAYED_KEY, id);
+          startCustomerReadyAlarm(3);
+          void showOrderReadyBrowserNotification({
+            orderId: id,
+            orderNumber,
+            customerName,
+            lang,
+            onFocusOrder: () => {
+              setCartDrawerMode('receipt');
+              setCartOpen(true);
+            },
+          });
+        }
+      }
     } else if (status === 'completed' || status === 'cancelled') {
       stopCustomerReadyAlarm();
       setReadyAlertOpen(false);
     }
-  }, [activeReceipt, orderingEnabled]);
+  }, [activeReceipt, lang, orderingEnabled]);
 
   const handleReceiptStatusUpdated = useCallback((status: OrderStatus) => {
     setActiveReceipt((prev) =>
@@ -807,6 +955,7 @@ export function CustomerMenuView({
               <button
                 type="button"
                 onClick={() => {
+                  unlockAudioAlerts();
                   setCartDrawerMode('receipt');
                   setCartOpen(true);
                 }}
@@ -883,6 +1032,139 @@ export function CustomerMenuView({
               handleSelectCategory('all', true);
             }}
           />
+        )}
+
+      {/* Persistent Active-Order Strip: Ready Pickup Banner OR Enable Alerts Bar */}
+      {orderingEnabled &&
+        activeReceipt &&
+        activeReceipt.order.status !== 'completed' &&
+        activeReceipt.order.status !== 'cancelled' && (
+          <div
+            className={`border-b transition-colors ${
+              activeReceipt.order.status === 'ready'
+                ? 'bg-emerald-600 text-white border-emerald-700'
+                : 'bg-[#111113] text-white border-[#27272A]'
+            }`}
+          >
+            <div className="max-w-5xl mx-auto px-3.5 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+              {activeReceipt.order.status === 'ready' ? (
+                <>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center shrink-0">
+                      <BellRing className="w-4 h-4 text-white animate-bounce" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-extrabold leading-tight flex items-center flex-wrap gap-1.5">
+                        <span>
+                          {lang === 'ar'
+                            ? 'طلبك جاهز للاستلام 🎉'
+                            : 'Your Order is Ready! 🎉'}
+                        </span>
+                        <bdi
+                          dir="ltr"
+                          className="font-mono-num bg-white text-emerald-800 px-2 py-0.5 rounded-md text-xs font-extrabold"
+                        >
+                          #{activeReceipt.order.orderNumber}
+                        </bdi>
+                      </div>
+                      <p className="text-[11px] sm:text-xs text-emerald-50 truncate">
+                        {lang === 'ar'
+                          ? `تفضّل يا ${activeReceipt.order.customerName} إلى شباك الاستلام`
+                          : `${activeReceipt.order.customerName}, please head to the pickup window`}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      unlockAudioAlerts();
+                      setCartDrawerMode('receipt');
+                      setCartOpen(true);
+                    }}
+                    className="px-3.5 py-1.5 bg-white text-emerald-800 hover:bg-emerald-50 text-xs font-extrabold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    {lang === 'ar' ? 'عرض الإيصال' : 'View Receipt'}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-7 h-7 rounded-full bg-white/10 flex items-center justify-center shrink-0">
+                      <BellRing className="w-3.5 h-3.5 text-emerald-400" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold leading-tight flex items-center flex-wrap gap-1.5">
+                        <span>
+                          {activeReceipt.order.status === 'preparing'
+                            ? lang === 'ar'
+                              ? 'طلبك قيد التحضير الآن'
+                              : 'Your order is being prepared'
+                            : lang === 'ar'
+                            ? 'تم استلام طلبك'
+                            : 'Order received'}
+                        </span>
+                        <bdi
+                          dir="ltr"
+                          className="font-mono-num bg-white/15 text-white px-1.5 py-0.5 rounded text-[11px] font-bold"
+                        >
+                          #{activeReceipt.order.orderNumber}
+                        </bdi>
+                      </div>
+                      <p className="text-[11px] text-white/75 leading-snug mt-0.5">
+                        {alertFeedbackMsg
+                          ? alertFeedbackMsg
+                          : alertsActivated
+                          ? lang === 'ar'
+                            ? 'التنبيه الصوتي مفعّل — سننبّهك بصوت واضح فور جاهزية طلبك'
+                            : 'Sound alert active — we will chime loudly when your order is ready'
+                          : lang === 'ar'
+                          ? 'اضغط «تفعيل التنبيه» لتجربة الصوت وتلقي تنبيه واضح فور جاهزية طلبك'
+                          : 'Tap "Enable Alerts" to test the chime and get notified when ready'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={activatingAlerts}
+                      onClick={() => void handleEnableOrderAlerts()}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-extrabold rounded-lg transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60 ${
+                        alertsActivated
+                          ? 'bg-emerald-500 hover:bg-emerald-400 text-[#111113]'
+                          : 'bg-white hover:bg-[#F3F3F5] text-[#111113]'
+                      }`}
+                    >
+                      <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {activatingAlerts
+                          ? lang === 'ar'
+                            ? 'جارٍ التفعيل...'
+                            : 'Enabling...'
+                          : alertsActivated
+                          ? lang === 'ar'
+                            ? 'تجربة الصوت ✓'
+                            : 'Test Sound ✓'
+                          : lang === 'ar'
+                          ? 'تفعيل التنبيه'
+                          : 'Enable Alerts'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        unlockAudioAlerts();
+                        setCartDrawerMode('receipt');
+                        setCartOpen(true);
+                      }}
+                      className="px-2.5 py-1.5 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      {lang === 'ar' ? 'الإيصال' : 'Receipt'}
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
         )}
 
       {/* Menu Title Intro (non-sticky so sticky chrome stays slim and never clips product cards) */}
@@ -2470,33 +2752,41 @@ export function CustomerMenuView({
         </div>
       )}
 
-      {/* Smart Buzzer Full-Attention Ready Alert Modal */}
+      {/* Smart Buzzer Full-Attention Ready Alert Modal (Persistent — never auto-dismisses, stays above drawer) */}
       {orderingEnabled && readyAlertOpen && activeReceipt && (
         <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
-          onClick={handleDismissReadyAlert}
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 overscroll-contain"
           role="alertdialog"
           aria-modal="true"
-          aria-label={lang === 'ar' ? 'طلبك جاهز للاستلام' : 'Your order is ready'}
+          aria-labelledby="ready-alert-modal-title"
         >
-          <div
-            className="w-full max-w-md bg-emerald-600 text-white rounded-3xl p-6 sm:p-8 text-center shadow-2xl border-2 border-emerald-300/60 space-y-5"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex justify-center">
-              <div className="w-20 h-20 rounded-full bg-white/15 flex items-center justify-center ring-8 ring-white/20 animate-pulse">
+          <div className="relative w-full max-w-md bg-emerald-600 text-white rounded-3xl p-6 sm:p-8 text-center shadow-2xl border-2 border-emerald-200/80 space-y-5">
+            <button
+              type="button"
+              onClick={handleDismissReadyAlert}
+              aria-label={lang === 'ar' ? 'إغلاق التنبيه' : 'Close alert'}
+              className="absolute top-4 end-4 w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div className="flex justify-center pt-1">
+              <div className="w-20 h-20 rounded-full bg-white/20 flex items-center justify-center ring-8 ring-white/25 animate-pulse">
                 <BellRing className="w-10 h-10 text-white animate-bounce" />
               </div>
             </div>
 
             <div className="space-y-1.5">
               <div className="text-xs font-bold uppercase tracking-wider text-emerald-100">
-                {lang === 'ar' ? 'قيشا بايتز · البيجر الذكي' : "GEESHA'S BITE · SMART BUZZER"}
+                {lang === 'ar' ? 'قيشا بايتز · تنبيه جاهزية الطلب' : "GEESHA'S BITE · ORDER READY"}
               </div>
-              <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-                {lang === 'ar' ? 'طلبك جاهز للاستلام!' : 'Your Order is Ready!'}
+              <h2
+                id="ready-alert-modal-title"
+                className="text-2xl sm:text-3xl font-extrabold tracking-tight"
+              >
+                {lang === 'ar' ? 'طلبك جاهز للاستلام 🎉' : 'Your Order is Ready! 🎉'}
               </h2>
-              <p className="text-sm text-emerald-50">
+              <p className="text-sm sm:text-base font-medium text-emerald-50">
                 {lang === 'ar'
                   ? `تفضّل يا ${activeReceipt.order.customerName} إلى شباك الاستلام`
                   : `${activeReceipt.order.customerName}, please head to the pickup window`}
@@ -2504,13 +2794,13 @@ export function CustomerMenuView({
             </div>
 
             <div className="bg-white text-[#111113] rounded-2xl py-4 px-5 shadow-inner">
-              <div className="text-[11px] font-semibold text-[#5C5C62]">
+              <div className="text-xs font-semibold text-[#5C5C62]">
                 {lang === 'ar' ? 'رقم طلبك' : 'Order Number'}
               </div>
               <div className="mt-1">
                 <bdi
                   dir="ltr"
-                  className="font-mono-num text-5xl font-extrabold tracking-tight text-emerald-700 inline-block"
+                  className="font-mono-num text-5xl sm:text-6xl font-extrabold tracking-tight text-emerald-700 inline-block"
                 >
                   #{activeReceipt.order.orderNumber}
                 </bdi>
@@ -2520,10 +2810,26 @@ export function CustomerMenuView({
             <div className="space-y-2.5 pt-1">
               <button
                 type="button"
-                onClick={handleDismissReadyAlert}
-                className="w-full py-3.5 px-5 bg-white text-emerald-800 hover:bg-emerald-50 text-sm sm:text-base font-extrabold rounded-xl transition-colors cursor-pointer"
+                onClick={handleViewReceiptFromReadyAlert}
+                className="w-full py-3.5 px-5 bg-white text-emerald-800 hover:bg-emerald-50 text-sm sm:text-base font-extrabold rounded-xl shadow-sm transition-colors cursor-pointer inline-flex items-center justify-center gap-2"
               >
-                {lang === 'ar' ? 'إيقاف التنبيه · متجه للاستلام' : 'Stop Alert · Going to Pickup'}
+                <Receipt className="w-4 h-4 shrink-0" />
+                <span>{lang === 'ar' ? 'عرض الإيصال' : 'View Receipt'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDismissReadyAlert}
+                className="w-full py-3 px-5 bg-emerald-800/80 hover:bg-emerald-900 text-white border border-white/25 text-sm font-bold rounded-xl transition-colors cursor-pointer"
+              >
+                {lang === 'ar' ? 'إغلاق التنبيه · متجه للاستلام' : 'Close Alert · Heading to Pickup'}
+              </button>
+              <button
+                type="button"
+                onClick={() => playCustomerTestChime()}
+                className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-emerald-100 hover:text-white pt-1 cursor-pointer"
+              >
+                <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                <span>{lang === 'ar' ? 'إعادة تشغيل صوت التنبيه' : 'Replay Alert Sound'}</span>
               </button>
             </div>
           </div>
@@ -2579,6 +2885,8 @@ export function CustomerMenuView({
           promoBoard={promoBoard}
           activeReceipt={activeReceipt}
           initialViewMode={cartDrawerMode}
+          alertsActivated={alertsActivated}
+          onAlertsActivated={() => setAlertsActivated(true)}
           loyaltyMember={loyaltyMember}
           onLoyaltyMemberUpdated={setLoyaltyMember}
           onOpenLoyaltyAuth={() => {
@@ -2592,6 +2900,13 @@ export function CustomerMenuView({
           onClearCart={() => setCart([])}
           onOrderSubmitted={(receipt) => {
             alertedReadyOrderIdRef.current = null;
+            restoredOrderIdOnMountRef.current = null;
+            restoredStatusOnMountRef.current = null;
+            initialMountSyncDoneRef.current = true;
+            lastObservedStatusRef.current = {
+              orderId: receipt.order.id,
+              status: receipt.order.status,
+            };
             setActiveReceipt(receipt);
             try {
               const serialized = JSON.stringify(receipt);
@@ -2614,6 +2929,7 @@ export function CustomerMenuView({
             stopCustomerReadyAlarm();
             setReadyAlertOpen(false);
             alertedReadyOrderIdRef.current = null;
+            lastObservedStatusRef.current = null;
             setActiveReceipt(null);
             setCartOpen(false);
           }}
