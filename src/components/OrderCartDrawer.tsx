@@ -9,6 +9,8 @@ import {
   Minus,
   Pencil,
   Plus,
+  Receipt,
+  RefreshCw,
   Share,
   ShoppingBag,
   Trash2,
@@ -144,6 +146,7 @@ export function OrderCartDrawer({
   const [fieldError, setFieldError] = useState<'name' | 'phone' | 'general' | null>(null);
   const [pushState, setPushState] = useState<PushSubscribeOutcome | 'idle' | 'subscribing'>('idle');
   const [viewMode, setViewMode] = useState<'cart' | 'receipt'>(initialViewMode);
+  const [refreshingStatus, setRefreshingStatus] = useState(false);
 
   const nameFieldRef = useRef<HTMLDivElement | null>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
@@ -165,10 +168,10 @@ export function OrderCartDrawer({
     }
   }, [loyaltyMember]);
 
-  // Sync viewMode when drawer opens
+  // Sync viewMode when drawer opens (always honor 'receipt' mode when opened from "My Orders")
   useEffect(() => {
     if (!open) return;
-    if (initialViewMode === 'receipt' && activeReceipt) {
+    if (initialViewMode === 'receipt') {
       setViewMode('receipt');
     } else if (cart.length > 0) {
       setViewMode('cart');
@@ -235,6 +238,11 @@ export function OrderCartDrawer({
       }
     };
 
+    // Poll immediately when drawer opens in receipt mode
+    if (open && viewMode === 'receipt') {
+      void poll();
+    }
+
     const timer = window.setInterval(() => {
       void poll();
     }, 3500);
@@ -251,7 +259,7 @@ export function OrderCartDrawer({
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [activeReceipt, onReceiptStatusUpdated]);
+  }, [activeReceipt, onReceiptStatusUpdated, open, viewMode]);
 
   // Auto-attach Web Push subscription if permission is already granted, or detect iOS install requirement
   useEffect(() => {
@@ -451,7 +459,25 @@ export function OrderCartDrawer({
     setPushState(outcome);
   };
 
-  const showingReceipt = Boolean(activeReceipt && (viewMode === 'receipt' || cart.length === 0));
+  const handleManualStatusRefresh = async () => {
+    if (!activeReceipt || refreshingStatus) return;
+    setRefreshingStatus(true);
+    try {
+      const res = await fetchOrderTrackingStatus(
+        activeReceipt.order.id,
+        activeReceipt.trackingToken
+      );
+      if (res.status !== activeReceipt.order.status) {
+        onReceiptStatusUpdated(res.status);
+      }
+    } catch {
+      // Ignore transient refresh failure
+    } finally {
+      setRefreshingStatus(false);
+    }
+  };
+
+  const showingReceipt = viewMode === 'receipt';
   const hasBothCartAndReceipt = Boolean(activeReceipt && cart.length > 0);
 
   return (
@@ -460,7 +486,15 @@ export function OrderCartDrawer({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label={lang === 'ar' ? 'سلة الطلب' : 'Your Order'}
+      aria-label={
+        showingReceipt
+          ? lang === 'ar'
+            ? 'طلباتي'
+            : 'My Orders'
+          : lang === 'ar'
+          ? 'سلة الطلب'
+          : 'Your Order'
+      }
     >
       <div
         className="w-full sm:max-w-lg bg-white rounded-t-2xl sm:rounded-2xl border border-[#E6E6E8] overflow-hidden max-h-[92dvh] flex flex-col overscroll-contain"
@@ -469,7 +503,11 @@ export function OrderCartDrawer({
         {/* Header */}
         <div className="px-5 py-4 border-b border-[#E6E6E8] flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <ShoppingBag className="w-5 h-5 text-[#111113] shrink-0" />
+            {showingReceipt ? (
+              <Receipt className="w-5 h-5 text-[#111113] shrink-0" />
+            ) : (
+              <ShoppingBag className="w-5 h-5 text-[#111113] shrink-0" />
+            )}
             <h2 className="text-base sm:text-lg font-bold text-[#111113] truncate inline-flex items-center gap-1.5">
               {showingReceipt && activeReceipt ? (
                 <>
@@ -478,6 +516,8 @@ export function OrderCartDrawer({
                     #{activeReceipt.order.orderNumber}
                   </bdi>
                 </>
+              ) : showingReceipt ? (
+                <span>{lang === 'ar' ? 'طلباتي' : 'My Orders'}</span>
               ) : (
                 <span>{lang === 'ar' ? 'طلبك' : 'Your Order'}</span>
               )}
@@ -592,6 +632,64 @@ export function OrderCartDrawer({
                     >
                       {info.hint}
                     </p>
+
+                    {/* Clear 3-Step Status Progress Indicator (New -> Preparing -> Ready) */}
+                    {(isWaiting || isReady) && (
+                      <div className="mt-4 pt-3.5 border-t border-current/15 grid grid-cols-3 gap-2 text-[11px] font-bold">
+                        {(
+                          [
+                            { id: 'new', ar: 'جديد', en: 'New', step: 1 },
+                            { id: 'preparing', ar: 'قيد التحضير', en: 'Preparing', step: 2 },
+                            { id: 'ready', ar: 'جاهز', en: 'Ready', step: 3 },
+                          ] as const
+                        ).map((s) => {
+                          const currentStep =
+                            activeReceipt.order.status === 'ready'
+                              ? 3
+                              : activeReceipt.order.status === 'preparing'
+                              ? 2
+                              : 1;
+                          const done = currentStep >= s.step;
+                          const active = currentStep === s.step;
+                          return (
+                            <div
+                              key={s.id}
+                              className={`rounded-lg py-1.5 px-2 transition-colors ${
+                                isReady
+                                  ? 'bg-white/20 text-white'
+                                  : active
+                                  ? 'bg-[#111113] text-white'
+                                  : done
+                                  ? 'bg-[#E4E4E7] text-[#111113]'
+                                  : 'bg-white text-[#A1A1AA] border border-[#E6E6E8]'
+                              }`}
+                            >
+                              {lang === 'ar' ? s.ar : s.en}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {(isWaiting || isReady) && (
+                      <div className="mt-3 flex justify-center">
+                        <button
+                          type="button"
+                          onClick={() => void handleManualStatusRefresh()}
+                          disabled={refreshingStatus}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-60 ${
+                            isReady
+                              ? 'bg-white/15 hover:bg-white/25 text-white'
+                              : 'bg-white hover:bg-[#F3F3F5] text-[#111113] border border-[#E6E6E8]'
+                          }`}
+                        >
+                          <RefreshCw
+                            className={`w-3 h-3 ${refreshingStatus ? 'animate-spin' : ''}`}
+                          />
+                          <span>{lang === 'ar' ? 'تحديث الحالة' : 'Refresh Status'}</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {isWaiting && (
@@ -791,7 +889,7 @@ export function OrderCartDrawer({
                       {line.originalLineTotal !== undefined && line.originalLineTotal > line.lineTotal && (
                         <bdi
                           dir="ltr"
-                          className="text-sm font-bold text-red-600 line-through decoration-red-600 decoration-2"
+                          className="text-sm font-medium text-red-600/90 line-through decoration-red-600/75 decoration-[1px] px-0.5"
                         >
                           {formatSar(line.originalLineTotal)}
                         </bdi>
@@ -901,6 +999,49 @@ export function OrderCartDrawer({
               </button>
             </div>
           </div>
+        ) : showingReceipt ? (
+          <div className="p-7 sm:p-8 text-center space-y-4">
+            <div className="w-14 h-14 rounded-2xl bg-[#FAFAFA] border border-[#E6E6E8] flex items-center justify-center mx-auto">
+              <Receipt className="w-7 h-7 text-[#71717A]" />
+            </div>
+            <div className="space-y-1.5">
+              <h3 className="text-base font-bold text-[#111113]">
+                {lang === 'ar' ? 'لا توجد طلبات حالياً' : 'No active orders right now'}
+              </h3>
+              <p className="text-xs sm:text-sm text-[#5C5C62] leading-relaxed max-w-xs mx-auto">
+                {lang === 'ar'
+                  ? 'بعد إرسال طلبك من المنيو، يمكنك متابعة حالته لحظياً (جديد / قيد التحضير / جاهز) وعرض الإيصال هنا في أي وقت.'
+                  : 'Once you place an order from the menu, you can track its live status (New / Preparing / Ready) and view your receipt right here.'}
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
+              {cart.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setViewMode('cart')}
+                  className="w-full sm:w-auto px-5 py-2.5 bg-[#111113] text-white text-sm font-semibold rounded-xl hover:bg-[#27272A] transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5"
+                >
+                  <ShoppingBag className="w-4 h-4 shrink-0" />
+                  <span>
+                    {lang === 'ar'
+                      ? `الانتقال للسلة (${totalCount})`
+                      : `Go to Cart (${totalCount})`}
+                  </span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className={`w-full sm:w-auto px-5 py-2.5 text-sm font-semibold rounded-xl transition-colors cursor-pointer ${
+                  cart.length > 0
+                    ? 'bg-[#FAFAFA] text-[#111113] border border-[#E6E6E8] hover:border-[#111113]'
+                    : 'bg-[#111113] text-white hover:bg-[#27272A]'
+                }`}
+              >
+                {lang === 'ar' ? 'تصفح المنيو' : 'Browse Menu'}
+              </button>
+            </div>
+          </div>
         ) : cart.length === 0 ? (
           <div className="p-8 text-center space-y-3">
             <ShoppingBag className="w-10 h-10 text-[#D4D4D8] mx-auto" />
@@ -1001,7 +1142,7 @@ export function OrderCartDrawer({
                             {(item.originalUnitPrice ?? item.unitPrice) > item.unitPrice && (
                               <bdi
                                 dir="ltr"
-                                className="text-xs sm:text-sm font-bold text-red-600 line-through decoration-red-600 decoration-2"
+                                className="text-xs sm:text-sm font-medium text-red-600/90 line-through decoration-red-600/75 decoration-[1px] px-0.5"
                               >
                                 {formatSar((item.originalUnitPrice ?? item.unitPrice) * item.quantity)}
                               </bdi>
@@ -1367,7 +1508,7 @@ export function OrderCartDrawer({
                   {originalSubtotal > finalPayableTotal && (
                     <bdi
                       dir="ltr"
-                      className="text-base sm:text-lg font-bold text-red-600 line-through decoration-red-600 decoration-2"
+                      className="text-base sm:text-lg font-medium text-red-600/90 line-through decoration-red-600/75 decoration-[1px] px-0.5"
                     >
                       {formatSar(originalSubtotal)}
                     </bdi>

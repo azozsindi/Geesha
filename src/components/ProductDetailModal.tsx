@@ -394,7 +394,7 @@ export function ProductDetailModal({
                         {smallPriceInfo.isDiscounted && (
                           <bdi
                             dir="ltr"
-                            className="text-base sm:text-xl font-bold text-red-600 line-through decoration-red-600 decoration-2"
+                            className="text-base sm:text-xl font-medium text-red-600/90 line-through decoration-red-600/75 decoration-[1px] px-0.5"
                           >
                             {formatSar(smallPriceInfo.originalPrice)}
                           </bdi>
@@ -489,10 +489,10 @@ export function ProductDetailModal({
                     {smallPriceInfo.isDiscounted && (
                       <bdi
                         dir="ltr"
-                        className={`text-base font-bold line-through decoration-2 ${
+                        className={`text-base font-medium line-through decoration-[1px] px-0.5 ${
                           selectedSize === 'small'
-                            ? 'text-red-400 decoration-red-400'
-                            : 'text-red-600 decoration-red-600'
+                            ? 'text-red-300 decoration-red-300/80'
+                            : 'text-red-600/90 decoration-red-600/75'
                         }`}
                       >
                         {formatSar(smallPriceInfo.originalPrice)}
@@ -530,10 +530,10 @@ export function ProductDetailModal({
                     {largePriceInfo.isDiscounted && (
                       <bdi
                         dir="ltr"
-                        className={`text-base font-bold line-through decoration-2 ${
+                        className={`text-base font-medium line-through decoration-[1px] px-0.5 ${
                           selectedSize === 'large'
-                            ? 'text-red-400 decoration-red-400'
-                            : 'text-red-600 decoration-red-600'
+                            ? 'text-red-300 decoration-red-300/80'
+                            : 'text-red-600/90 decoration-red-600/75'
                         }`}
                       >
                         {formatSar(largePriceInfo.originalPrice)}
@@ -728,7 +728,7 @@ export function ProductDetailModal({
                   {defaultSaucePriceInfo.isDiscounted && (
                     <bdi
                       dir="ltr"
-                      className="font-mono-num text-xs font-bold text-red-600 line-through decoration-red-600 decoration-2"
+                      className="font-mono-num text-xs font-medium text-red-600/90 line-through decoration-red-600/75 decoration-[1px] px-0.5"
                     >
                       +{formatSar(defaultSaucePriceInfo.originalPrice)}
                     </bdi>
@@ -791,10 +791,10 @@ export function ProductDetailModal({
                           {saucePriceInfo.isDiscounted && (
                             <bdi
                               dir="ltr"
-                              className={`text-xs font-bold line-through decoration-2 ${
+                              className={`text-xs font-medium line-through decoration-[1px] px-0.5 ${
                                 active
-                                  ? 'text-red-400 decoration-red-400'
-                                  : 'text-red-600 decoration-red-600'
+                                  ? 'text-red-300 decoration-red-300/80'
+                                  : 'text-red-600/90 decoration-red-600/75'
                               }`}
                             >
                               {formatSar(saucePriceInfo.originalPrice)}
@@ -859,7 +859,7 @@ export function ProductDetailModal({
                   {hasLineDiscount && (
                     <bdi
                       dir="ltr"
-                      className="font-mono-num text-sm font-bold text-red-400 line-through decoration-red-400 decoration-2"
+                      className="font-mono-num text-sm font-medium text-red-300 line-through decoration-red-300/80 decoration-[1px] px-0.5"
                     >
                       {formatSar(originalTotalPrice)}
                     </bdi>

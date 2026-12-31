@@ -18,6 +18,7 @@ import {
   Minus,
   Phone,
   Plus,
+  Receipt,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -336,7 +337,7 @@ export function CustomerMenuView({
     }
   }, [activeReceipt, orderingEnabled]);
 
-  // Immediately verify restored order status on mount & when customer taps a push notification
+  // Immediately verify restored order status on mount, on tab return (visibility/pageshow), & via background polling
   useEffect(() => {
     if (!orderingEnabled || !activeReceipt) return;
     const status = activeReceipt.order.status;
@@ -352,11 +353,33 @@ export function CustomerMenuView({
             );
           }
         })
-        .catch(() => {});
+        .catch((err: unknown) => {
+          if (cancelled) return;
+          const msg = err instanceof Error ? err.message : '';
+          if (msg === 'ORDER_NOT_FOUND') {
+            setActiveReceipt(null);
+            try {
+              window.localStorage.removeItem(ACTIVE_RECEIPT_KEY);
+              window.sessionStorage.removeItem(ACTIVE_RECEIPT_KEY);
+            } catch {
+              // Ignore storage restrictions
+            }
+          }
+        });
     };
 
     syncNow();
 
+    const pollTimer = window.setInterval(syncNow, 5000);
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncNow();
+      }
+    };
+    const handlePageShow = () => {
+      syncNow();
+    };
     const handleSwMessage = (event: MessageEvent) => {
       const data = event.data as { type?: string } | null;
       if (data && data.type === 'GEESHA_OPEN_ORDER') {
@@ -366,11 +389,16 @@ export function CustomerMenuView({
       }
     };
 
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pageshow', handlePageShow);
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.addEventListener('message', handleSwMessage);
     }
     return () => {
       cancelled = true;
+      window.clearInterval(pollTimer);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pageshow', handlePageShow);
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.removeEventListener('message', handleSwMessage);
       }
@@ -761,25 +789,78 @@ export function CustomerMenuView({
 
       {/* Brand Digital QR Menu Header */}
       <header ref={headerRef} className="bg-white border-b border-[#E6E6E8] sticky top-0 z-30">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-[72px] sm:h-16 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <BrandLogo lang={lang} heightClass="h-11 sm:h-12" className="shrink-0" />
+        <div className="max-w-5xl mx-auto px-3 sm:px-6 h-[68px] sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <BrandLogo lang={lang} heightClass="h-9 sm:h-12" className="shrink-0" />
             <div className="min-w-0 leading-tight">
-              <div className="text-sm sm:text-base font-bold text-[#111113] truncate">
+              <div className="text-xs sm:text-base font-bold text-[#111113] truncate">
                 {t(lang, 'brandFull')}
               </div>
-              <div className="text-xs text-[#52525B] truncate">
+              <div className="text-[11px] sm:text-xs text-[#52525B] truncate">
                 {lang === 'ar' ? 'قائمة الطعام الإلكترونية' : 'Digital Menu'}
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {orderingEnabled && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCartDrawerMode('receipt');
+                  setCartOpen(true);
+                }}
+                aria-label={
+                  activeReceipt
+                    ? lang === 'ar'
+                      ? `طلباتي — طلب #${activeReceipt.order.orderNumber}`
+                      : `My Orders — Order #${activeReceipt.order.orderNumber}`
+                    : lang === 'ar'
+                    ? 'طلباتي'
+                    : 'My Orders'
+                }
+                className={`relative inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-xs font-bold rounded-lg border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  activeReceipt?.order.status === 'ready'
+                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 shadow-sm'
+                    : activeReceipt &&
+                      activeReceipt.order.status !== 'completed' &&
+                      activeReceipt.order.status !== 'cancelled'
+                    ? 'bg-[#FAFAFA] hover:bg-[#F3F3F5] text-[#111113] border-[#111113]'
+                    : 'bg-[#FAFAFA] hover:bg-[#F3F3F5] text-[#111113] border-[#E6E6E8] hover:border-[#111113]'
+                }`}
+              >
+                {activeReceipt?.order.status === 'ready' ? (
+                  <BellRing className="w-3.5 h-3.5 shrink-0 animate-bounce" />
+                ) : (
+                  <Receipt className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>{lang === 'ar' ? 'طلباتي' : 'My Orders'}</span>
+                {activeReceipt &&
+                  activeReceipt.order.status !== 'completed' &&
+                  activeReceipt.order.status !== 'cancelled' && (
+                    <span
+                      className={`inline-flex items-center gap-1 font-mono-num text-[11px] font-bold px-1.5 py-0.5 rounded-md leading-none ${
+                        activeReceipt.order.status === 'ready'
+                          ? 'bg-white/20 text-white'
+                          : 'bg-[#111113] text-white'
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`w-1.5 h-1.5 rounded-full animate-pulse ${
+                          activeReceipt.order.status === 'ready' ? 'bg-white' : 'bg-emerald-400'
+                        }`}
+                      />
+                      <bdi dir="ltr">#{activeReceipt.order.orderNumber}</bdi>
+                    </span>
+                  )}
+              </button>
+            )}
             {orderingEnabled && <PWAInstallButton lang={lang} />}
             <button
               type="button"
               onClick={onToggleLanguage}
-              className="px-3.5 py-2 text-xs font-semibold text-white bg-[#111113] hover:bg-[#27272A] rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-xs font-semibold text-white bg-[#111113] hover:bg-[#27272A] rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               {t(lang, 'switchLang')}
             </button>
@@ -1251,7 +1332,7 @@ export function CustomerMenuView({
                                         {sp.isDiscounted && (
                                           <bdi
                                             dir="ltr"
-                                            className="text-sm sm:text-base font-bold text-red-600 line-through decoration-red-600 decoration-2"
+                                            className="text-sm sm:text-base font-medium text-red-600/90 line-through decoration-red-600/75 decoration-[1px] px-0.5"
                                           >
                                             {formatSar(sp.originalPrice)}
                                           </bdi>
@@ -1482,7 +1563,7 @@ export function CustomerMenuView({
                                 {sigPricing.isDiscounted && (
                                   <bdi
                                     dir="ltr"
-                                    className="text-base sm:text-lg font-bold text-red-400 line-through decoration-red-400 decoration-2"
+                                    className="text-base sm:text-lg font-medium text-red-300 line-through decoration-red-300/80 decoration-[1px] px-0.5"
                                   >
                                     {formatSar(sigPricing.originalPrice)}
                                   </bdi>
@@ -1595,7 +1676,7 @@ export function CustomerMenuView({
                             {defaultSaucePriceInfo.isDiscounted && (
                               <bdi
                                 dir="ltr"
-                                className="font-mono-num text-xs font-bold text-red-600 line-through decoration-red-600 decoration-2"
+                                className="font-mono-num text-xs font-medium text-red-600/90 line-through decoration-red-600/75 decoration-[1px] px-0.5"
                               >
                                 {formatSar(defaultSaucePriceInfo.originalPrice)}
                               </bdi>
@@ -1810,7 +1891,7 @@ export function CustomerMenuView({
                                           {smallP.isDiscounted && (
                                             <bdi
                                               dir="ltr"
-                                              className="text-sm sm:text-base font-bold text-red-600 group-hover/size:text-red-400 line-through decoration-red-600 group-hover/size:decoration-red-400 decoration-2"
+                                              className="text-sm sm:text-base font-medium text-red-600/90 group-hover/size:text-red-300 line-through decoration-red-600/75 group-hover/size:decoration-red-300/80 decoration-[1px] px-0.5"
                                             >
                                               {formatSar(smallP.originalPrice)}
                                             </bdi>
@@ -1845,7 +1926,7 @@ export function CustomerMenuView({
                                           {largeP.isDiscounted && (
                                             <bdi
                                               dir="ltr"
-                                              className="text-sm sm:text-base font-bold text-red-600 group-hover/size:text-red-400 line-through decoration-red-600 group-hover/size:decoration-red-400 decoration-2"
+                                              className="text-sm sm:text-base font-medium text-red-600/90 group-hover/size:text-red-300 line-through decoration-red-600/75 group-hover/size:decoration-red-300/80 decoration-[1px] px-0.5"
                                             >
                                               {formatSar(largeP.originalPrice)}
                                             </bdi>
@@ -1873,7 +1954,7 @@ export function CustomerMenuView({
                                           {singleP.isDiscounted && (
                                             <bdi
                                               dir="ltr"
-                                              className="text-base sm:text-lg font-bold text-red-600 line-through decoration-red-600 decoration-2"
+                                              className="text-base sm:text-lg font-medium text-red-600/90 line-through decoration-red-600/75 decoration-[1px] px-0.5"
                                             >
                                               {formatSar(singleP.originalPrice)}
                                             </bdi>
@@ -2512,6 +2593,13 @@ export function CustomerMenuView({
           onOrderSubmitted={(receipt) => {
             alertedReadyOrderIdRef.current = null;
             setActiveReceipt(receipt);
+            try {
+              const serialized = JSON.stringify(receipt);
+              window.localStorage.setItem(ACTIVE_RECEIPT_KEY, serialized);
+              window.sessionStorage.setItem(ACTIVE_RECEIPT_KEY, serialized);
+            } catch {
+              // Ignore storage restrictions
+            }
             if (receipt.loyaltyMember) {
               setLoyaltyMember(receipt.loyaltyMember);
             }

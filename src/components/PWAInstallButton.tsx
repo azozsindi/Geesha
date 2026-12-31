@@ -26,10 +26,12 @@ export function PWAInstallButton({ lang }: PWAInstallButtonProps) {
       <button
         type="button"
         onClick={() => void install()}
-        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#111113] text-white hover:bg-[#27272A] rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+        aria-label={lang === 'ar' ? 'تثبيت التطبيق' : 'Install App'}
+        title={lang === 'ar' ? 'تثبيت التطبيق' : 'Install App'}
+        className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-semibold bg-[#FAFAFA] hover:bg-[#F3F3F5] text-[#111113] border border-[#E6E6E8] hover:border-[#111113] rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
       >
         <Download className="w-3.5 h-3.5 shrink-0" />
-        <span>{lang === 'ar' ? 'تثبيت التطبيق' : 'Install App'}</span>
+        <span className="hidden sm:inline">{lang === 'ar' ? 'تثبيت التطبيق' : 'Install App'}</span>
       </button>
     );
   }
@@ -40,10 +42,12 @@ export function PWAInstallButton({ lang }: PWAInstallButtonProps) {
         <button
           type="button"
           onClick={() => setShowIOSGuide(true)}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold bg-[#FAFAFA] hover:bg-[#F3F3F5] text-[#111113] border border-[#E6E6E8] rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          aria-label={lang === 'ar' ? 'إضافة للشاشة الرئيسية' : 'Add to Home Screen'}
+          title={lang === 'ar' ? 'إضافة للشاشة الرئيسية' : 'Add to Home Screen'}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 sm:py-2 text-xs font-semibold bg-[#FAFAFA] hover:bg-[#F3F3F5] text-[#111113] border border-[#E6E6E8] hover:border-[#111113] rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
         >
           <Share className="w-3.5 h-3.5 shrink-0" />
-          <span>{lang === 'ar' ? 'إضافة للشاشة' : 'Add to Home'}</span>
+          <span className="hidden sm:inline">{lang === 'ar' ? 'إضافة للشاشة' : 'Add to Home'}</span>
         </button>
 
         {showIOSGuide && (
